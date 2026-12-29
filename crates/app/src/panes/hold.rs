@@ -38,6 +38,17 @@ impl PaneArea {
         cx.notify();
     }
 
+    /// Puts back the floating window or the capsules that the mouse holds. A divider stays where it
+    /// is.
+    pub fn cancel_hold(&mut self, cx: &mut Context<Self>) -> bool {
+        let hold = self.hold.take();
+        if let Some(Hold::Float(drag)) = &hold {
+            drag.put_back(self, cx);
+        }
+        cx.notify();
+        hold.is_some()
+    }
+
     fn end_hold(&mut self, cx: &mut Context<Self>) {
         if let Some(Hold::Capsules(drag)) = self.hold.take() {
             self.drop_capsules(drag, cx);

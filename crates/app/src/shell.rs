@@ -198,7 +198,8 @@ impl Shell {
             .sidebar
             .update(cx, |sidebar, cx| sidebar.cancel_drag(cx));
         let carried = drag::drag(cx).update(cx, |drag, cx| drag.cancel(cx));
-        if in_bar || in_sidebar || carried {
+        let in_panes = self.panes.update(cx, |panes, cx| panes.cancel_hold(cx));
+        if in_bar || in_sidebar || in_panes || carried {
             cx.stop_propagation();
         }
     }

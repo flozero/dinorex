@@ -34,6 +34,12 @@ impl FloatDrag {
             None => CursorStyle::ClosedHand,
         }
     }
+
+    pub(super) fn put_back(&self, area: &mut PaneArea, cx: &mut Context<PaneArea>) {
+        if self.has_moved {
+            area.put_float(&self.block, self.start, cx);
+        }
+    }
 }
 
 /// A floating pane that the global drag carries, and where its window was.
