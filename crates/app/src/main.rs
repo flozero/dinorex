@@ -188,8 +188,11 @@ impl Render for DropDown {
 }
 
 fn main() {
-    let screen = Screen::new(10, 2).expect("libghostty-vt");
-    println!("ghostty cells: {} rows", screen.rows.len());
+    let mut screen = Screen::new(10, 2).expect("libghostty-vt");
+    println!(
+        "ghostty cells: {} rows",
+        screen.frame().expect("render state").lines.len()
+    );
     gpui_platform::application().run(|cx: &mut App| {
         gpui_base::init(cx);
         cx.open_window(

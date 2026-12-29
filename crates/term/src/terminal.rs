@@ -1,0 +1,229 @@
+//! The handle of a terminal, for the thread that draws. Nothing here waits.
+
+use std::sync::Arc;
+
+use rex_client::{BlockId, Input, KeyAction, Mods, MouseButton, Rex, SessionId};
+use tokio::sync::{mpsc, oneshot, watch};
+
+use crate::engine::{Command, Engine, Shared, Source};
+use crate::frame::Frame;
+use crate::link::Spot;
+use crate::router::{Action, Router};
+use crate::screen::{CursorDefaults, ScrollTo};
+use crate::selection::Position;
+
+pub struct Terminal {
+    commands: mpsc::UnboundedSender<Command>,
+    frames: watch::Receiver<Arc<Frame>>,
+    shared: Arc<Shared>,
+    router: Router,
+    send: Box<dyn Fn(&Input) + Send>,
+}
+
+impl Terminal {
+    /// Opens the terminal of a block. Dropping it closes the stream.
+    pub fn open(
+        rex: &Rex,
+        session: &SessionId,
+        block: &BlockId,
+        cursor: CursorDefaults,
+    ) -> rex_client::Result<Self> {
+        let source = rex.open_terminal(session, block)?;
+        let (rex, session, block) = (rex.clone(), session.clone(), block.clone());
+        let send = move |input: &Input| {
+            // Without a connection what the user types is lost, and the frame says so.
+            if let Err(error) = rex.input(&session, &block, input) {
+                log::debug!("an input was not sent: {error}");
+            }
+        };
+        Ok(Self::start(source, send, cursor))
+    }
+
+    /// The same with any source of output, and any place to send the input.
+    pub fn start(
+        source: impl Source,
+        send: impl Fn(&Input) + Send + 'static,
+        cursor: CursorDefaults,
+    ) -> Self {
+        let (commands, receiver) = mpsc::unbounded_channel();
+        let (sender, frames) = watch::channel(Arc::default());
+        let shared = Arc::new(Shared::new());
+        let for_thread = shared.clone();
+        let run = move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .build()
+                .expect("a runtime without I/O");
+            let engine = Engine::new(source, receiver, sender, for_thread, cursor);
+            runtime.block_on(engine.run());
+        };
+        std::thread::Builder::new()
+            .name("terminal".into())
+            .spawn(run)
+            .expect("a new thread");
+        Terminal {
+            commands,
+            frames,
+            shared,
+            router: Router::default(),
+            send: Box::new(send),
+        }
+    }
+
+    /// The last frame. Call it each time you draw, and only then: it is how the terminal knows
+    /// that somebody looks. Without looks it stops making frames.
+    pub fn frame(&self) -> Arc<Frame> {
+        self.shared.mark_seen();
+        self.frames.borrow().clone()
+    }
+
+    /// Tells when there is a new frame. Each view of the terminal needs its own.
+    pub fn frames(&self) -> Frames {
+        Frames(self.frames.clone())
+    }
+
+    /// Call it with `false` when the terminal is not on screen, such as in another tab.
+    pub fn set_visible(&self, visible: bool) {
+        self.command(Command::Visible(visible));
+    }
+
+    pub fn set_cursor_defaults(&self, defaults: CursorDefaults) {
+        self.command(Command::CursorDefaults(defaults));
+    }
+
+    /// Sends a key, a text or a paste. What types also clears the selection and goes back to the
+    /// bottom. For the mouse, use the functions below.
+    pub fn input(&self, input: &Input) {
+        (self.send)(input);
+        if types(input) {
+            self.command(Command::Typed);
+        }
+    }
+
+    /// Returns false when the terminal does not use this press. Then the right button can open a
+    /// menu, and the middle one can paste.
+    ///
+    /// Do not send the click that gives the focus to the pane: its release is dropped too.
+    pub fn mouse_down(&mut self, button: MouseButton, at: Position, mods: Mods) -> bool {
+        let now = self.shared.situation();
+        let actions = self.router.press(&now, button, at, mods);
+        let used = !actions.is_empty();
+        self.act(actions);
+        used
+    }
+
+    /// Also call it when the pointer is outside the grid while a button is down.
+    pub fn mouse_move(&mut self, at: Position, mods: Mods) {
+        let now = self.shared.situation();
+        let actions = self.router.motion(&now, at, mods);
+        self.act(actions);
+    }
+
+    pub fn mouse_up(&mut self, button: MouseButton, at: Position, mods: Mods) {
+        let now = self.shared.situation();
+        let actions = self.router.release(&now, button, at, mods);
+        self.act(actions);
+    }
+
+    /// `columns` and `rows` say how far to scroll, up and left if negative. Parts of a row move
+    /// the view by pixels. Give whole rows for a view that jumps.
+    pub fn wheel(&mut self, columns: f64, rows: f64, at: Position, mods: Mods) {
+        let now = self.shared.situation();
+        let actions = self.router.wheel(&now, columns, rows, at, mods);
+        self.act(actions);
+    }
+
+    pub fn scroll(&self, to: ScrollTo) {
+        self.command(Command::Scroll(to));
+    }
+
+    pub fn select_all(&self) {
+        self.command(Command::SelectAll);
+    }
+
+    pub fn clear_selection(&self) {
+        self.command(Command::ClearSelection);
+    }
+
+    /// The text to copy. `None` without a selection.
+    pub fn selected_text(&self) -> impl Future<Output = Option<String>> + Send + use<> {
+        let (sender, receiver) = oneshot::channel();
+        self.command(Command::SelectedText(sender));
+        async { receiver.await.ok().flatten() }
+    }
+
+    /// The text around a position. [`Spot::link`] finds the link in it.
+    pub fn spot(&self, at: Position) -> impl Future<Output = Option<Spot>> + Send + use<> {
+        let (sender, receiver) = oneshot::channel();
+        self.command(Command::Spot(at, sender));
+        async { receiver.await.ok().flatten() }
+    }
+
+    fn act(&self, actions: Vec<Action>) {
+        for action in actions {
+            let command = match action {
+                Action::Program(input) => {
+                    (self.send)(&input);
+                    continue;
+                }
+                Action::Press(at, press) => Command::Press(at, press),
+                Action::Drag { at, block } => Command::Drag { at, block },
+                Action::Release(at) => Command::Release(at),
+                Action::ClearSelection => Command::ClearSelection,
+                Action::Scroll(rows) => Command::Scroll(ScrollTo::Lines(rows)),
+            };
+            self.command(command);
+        }
+    }
+
+    fn command(&self, command: Command) {
+        // The thread only ends with this handle.
+        let _ = self.commands.send(command);
+    }
+}
+
+/// See [`Terminal::frames`].
+pub struct Frames(watch::Receiver<Arc<Frame>>);
+
+impl Frames {
+    /// Waits for a frame that this view has not been told about. Works on any executor.
+    /// Returns false when the terminal is gone.
+    pub async fn changed(&mut self) -> bool {
+        self.0.changed().await.is_ok()
+    }
+}
+
+/// Whether the user typed something, and did not only hold a modifier or let a key go.
+fn types(input: &Input) -> bool {
+    const MODIFIERS: [&str; 6] = ["shift", "control", "alt", "meta", "caps_lock", "num_lock"];
+    match input {
+        Input::Key(key) => {
+            let is_modifier = MODIFIERS.iter().any(|name| key.key.starts_with(name));
+            key.action != KeyAction::Release && !key.composing && !is_modifier
+        }
+        Input::Text(_) | Input::Paste(_) => true,
+        Input::Mouse(_) | Input::Wheel(_) | Input::Focus(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rex_client::Key;
+
+    #[test]
+    fn a_modifier_or_a_release_does_not_type() {
+        let key = |name: &'static str| Input::Key(Key::press(name));
+        assert!(types(&key("key_a")));
+        assert!(types(&key("arrow_up")));
+        assert!(types(&Input::Paste("a".into())));
+        assert!(!types(&key("shift_left")));
+        assert!(!types(&key("control_right")));
+        assert!(!types(&Input::Focus(true)));
+        let release = Key {
+            action: KeyAction::Release,
+            ..Key::press("key_a")
+        };
+        assert!(!types(&Input::Key(release)));
+    }
+}
