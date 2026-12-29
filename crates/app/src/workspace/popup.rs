@@ -4,6 +4,7 @@ use super::{Named, Workspace};
 use crate::close_card::CloseCard;
 use crate::menu::{Item, Menu};
 use crate::session_popup::SessionPopup;
+use dinorex_term_view::Target;
 use gpui::{AppContext, Context, Entity, Pixels, Point, Window};
 
 /// A popup stays a little after it is closed, to fade out.
@@ -85,15 +86,12 @@ impl Workspace {
     pub fn open_terminal_menu(
         &mut self,
         pane: Named,
-        on_link: bool,
+        link: Option<&Target>,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut items = match on_link {
-            true => crate::menu::LINK.to_vec(),
-            false => Vec::new(),
-        };
+        let mut items = link.map(crate::menu::link_items).unwrap_or_default();
         items.extend(crate::menu::EDIT);
         items.extend(crate::menu::items(&pane, self, cx));
         self.target = Some(pane);

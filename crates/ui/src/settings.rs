@@ -121,6 +121,10 @@ pub struct Settings {
     pub terminal_font_size: Pixels,
     pub terminal_padding_x: Pixels,
     pub terminal_padding_y: Pixels,
+    /// A terminal that opens faster shows nothing meanwhile.
+    pub terminal_opening_grace: Duration, // guess
+    /// After this long without output, a terminal has failed to open.
+    pub terminal_opening_limit: Duration, // guess
 }
 
 impl Default for Settings {
@@ -160,7 +164,9 @@ impl Default for Settings {
             terminal_font: "JetBrains Mono".into(),
             terminal_font_size: px(13.),
             terminal_padding_x: px(10.),
-            terminal_padding_y: px(6.),
+            terminal_padding_y: px(0.),
+            terminal_opening_grace: Duration::from_millis(400),
+            terminal_opening_limit: Duration::from_secs(10),
         }
     }
 }

@@ -1,13 +1,13 @@
-//! The two questions a terminal asks, in a small card over it.
+//! The questions a terminal asks, in a small card over it.
 
 use dinorex_term::Target;
-use dinorex_ui::{Elevation, TextRole, Theme, Typography, popup};
+use dinorex_ui::{Elevation, Settings, TextRole, Theme, Typography, popup};
 use gpui::{
-    AnyElement, Context, Hsla, IntoElement, Keystroke, MouseButton, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, App, Context, Div, Hsla, IntoElement, Keystroke, MouseButton, SharedString,
+    Stateful, Window, div, prelude::*, px,
 };
-use rex_client::Input;
 
+use crate::clipboard_read::Request;
 use crate::links::target_text;
 use crate::view::{TerminalEvent, TerminalView};
 
@@ -16,6 +16,10 @@ pub enum Prompt {
     Paste(String),
     /// This link is not the one that the text shows.
     Link(Target),
+    /// Opening this file could run it.
+    Program(Target),
+    /// A program asks for the text of the clipboard.
+    ReadClipboard(Request),
 }
 
 /// How much of a paste the card shows.
@@ -26,6 +30,8 @@ impl Prompt {
         match self {
             Prompt::Paste(_) => "This paste could run commands",
             Prompt::Link(_) => "This link goes somewhere else",
+            Prompt::Program(_) => "This file could run commands",
+            Prompt::ReadClipboard(_) => "Let this program read the clipboard?",
         }
     }
 
@@ -33,6 +39,8 @@ impl Prompt {
         match self {
             Prompt::Paste(_) => "Paste",
             Prompt::Link(_) => "Open",
+            Prompt::Program(_) => "Open Anyway",
+            Prompt::ReadClipboard(_) => "Allow",
         }
     }
 
@@ -40,18 +48,16 @@ impl Prompt {
     fn details(&self) -> Vec<SharedString> {
         let text = match self {
             Prompt::Paste(text) => text.replace('\r', "\n"),
-            Prompt::Link(target) => return vec![target_text(target).into()],
+            Prompt::Link(target) | Prompt::Program(target) => {
+                return target_details(target);
+            }
+            Prompt::ReadClipboard(request) => {
+                return request.program().map(Into::into).into_iter().collect();
+            }
         };
         let mut shown = Vec::new();
         for line in text.lines().take(LINES_SHOWN) {
-            let visible = |character: char| {
-                if character.is_control() {
-                    ' '
-                } else {
-                    character
-                }
-            };
-            shown.push(line.chars().map(visible).collect::<String>().into());
+            shown.push(visible(line));
         }
         let more = text.lines().count().saturating_sub(LINES_SHOWN);
         if more > 0 {
@@ -61,16 +67,35 @@ impl Prompt {
     }
 }
 
+/// A file has its name first: the end of a long line is cut.
+fn target_details(target: &Target) -> Vec<SharedString> {
+    if let Target::File { path, .. } = target
+        && let (Some(name), Some(folder)) = (path.file_name(), path.parent())
+    {
+        let (name, folder) = (name.to_string_lossy(), folder.to_string_lossy());
+        return vec![visible(&name), visible(&folder)];
+    }
+    vec![visible(&target_text(target))]
+}
+
+/// Without the characters that hide or move the ones around them.
+fn visible(line: &str) -> SharedString {
+    let hides = |character: char| {
+        let turns = matches!(character, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+        character.is_control() || turns
+    };
+    line.replace(hides, " ").into()
+}
+
 impl TerminalView {
     /// While a question is there, keys only answer it.
-    pub(crate) fn prompt_key(
-        &mut self,
-        keystroke: &Keystroke,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn prompt_key(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) {
+        let ready = match &self.prompt {
+            Some(Prompt::ReadClipboard(request)) => request.is_seen(self.last_key),
+            _ => true,
+        };
         match keystroke.key.as_str() {
-            "enter" => self.accept_prompt(cx),
+            "enter" if ready => self.accept_prompt(cx),
             "escape" => self.cancel_prompt(cx),
             _ => {}
         }
@@ -79,11 +104,11 @@ impl TerminalView {
     fn accept_prompt(&mut self, cx: &mut Context<Self>) {
         match self.prompt.take() {
             // What was typed since the paste still waits behind it.
-            Some(Prompt::Paste(text)) => {
-                self.before_typing(cx);
-                self.terminal.input(&Input::Paste(text));
+            Some(Prompt::Paste(text)) => self.paste_now(text, cx),
+            Some(Prompt::Link(target) | Prompt::Program(target)) => {
+                cx.emit(TerminalEvent::Open(target))
             }
-            Some(Prompt::Link(target)) => cx.emit(TerminalEvent::Open(target)),
+            Some(Prompt::ReadClipboard(request)) => self.give_clipboard(request, cx),
             None => {}
         }
         self.go_on(cx);
@@ -104,39 +129,12 @@ impl TerminalView {
         let prompt = self.prompt.as_ref()?;
         let theme = Theme::get(cx);
         let (text, danger) = (theme.surfaces.text, theme.palette.danger);
-        let details = prompt.details().into_iter().map(|line| {
-            let line = if line.is_empty() { " ".into() } else { line };
-            div().truncate().child(line)
-        });
         let cancel = button("cancel", "Cancel", text)
             .on_click(cx.listener(|view, _, _, cx| view.cancel_prompt(cx)));
         let accept = button("accept", prompt.accept(), danger)
             .on_click(cx.listener(|view, _, _, cx| view.accept_prompt(cx)));
-        let card = popup(Elevation::Popup, window, cx)
-            .occlude()
-            .w(px(300.0))
-            .max_w_full()
-            .p(px(12.0))
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(
-                div()
-                    .text_role(TextRole::SessionName)
-                    .text_center()
-                    .child(prompt.title()),
-            )
-            .child(
-                div()
-                    .p(px(8.0))
-                    .rounded(px(8.0))
-                    .bg(theme.surfaces.popup_field)
-                    .text_color(theme.surfaces.text_secondary)
-                    .text_role(TextRole::Caption)
-                    .font_family(dinorex_ui::Settings::get(cx).terminal_font.clone())
-                    .children(details),
-            )
-            .child(div().flex().gap(px(8.0)).child(cancel).child(accept));
+        let buttons = vec![cancel, accept];
+        let card = card(prompt.title(), prompt.details(), buttons, window, cx);
         let layer = div()
             .absolute()
             .inset_0()
@@ -150,7 +148,46 @@ impl TerminalView {
     }
 }
 
-fn button(id: &'static str, label: &'static str, color: Hsla) -> gpui::Stateful<gpui::Div> {
+/// What a terminal has to say, over it.
+pub fn card(
+    title: &'static str,
+    details: Vec<SharedString>,
+    buttons: Vec<Stateful<Div>>,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let theme = Theme::get(cx);
+    let title = div()
+        .text_role(TextRole::SessionName)
+        .text_center()
+        .child(title);
+    let has_details = !details.is_empty();
+    let details = details.into_iter().map(|line| {
+        let line = if line.is_empty() { " ".into() } else { line };
+        div().truncate().child(line)
+    });
+    let details = div()
+        .p(px(8.0))
+        .rounded(px(8.0))
+        .bg(theme.surfaces.popup_field)
+        .text_color(theme.surfaces.text_secondary)
+        .text_role(TextRole::Caption)
+        .font_family(Settings::get(cx).terminal_font.clone())
+        .children(details);
+    popup(Elevation::Popup, window, cx)
+        .occlude()
+        .w(px(300.0))
+        .max_w_full()
+        .p(px(12.0))
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(title)
+        .when(has_details, |card| card.child(details))
+        .child(div().flex().gap(px(8.0)).children(buttons))
+}
+
+pub fn button(id: &'static str, label: &'static str, color: Hsla) -> Stateful<Div> {
     div()
         .id(id)
         .flex_1()
@@ -180,8 +217,19 @@ mod tests {
     }
 
     #[test]
+    fn the_name_of_a_file_is_not_cut() {
+        let target = Target::File {
+            path: "/a/long/folder/run.sh".into(),
+            line: None,
+            column: None,
+        };
+        let details = Prompt::Program(target).details();
+        assert_eq!(details, ["run.sh", "/a/long/folder"]);
+    }
+
+    #[test]
     fn hidden_characters_do_not_reach_the_card() {
-        let details = Prompt::Paste("a\x1bb\rc".into()).details();
-        assert_eq!(details, ["a b", "c"]);
+        let details = Prompt::Paste("a\x1bb\u{202E}\rc".into()).details();
+        assert_eq!(details, ["a b ", "c"]);
     }
 }

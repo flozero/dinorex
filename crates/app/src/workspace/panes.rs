@@ -175,12 +175,27 @@ impl Workspace {
         });
     }
 
+    /// Empties the screen and the scrollback. Only the line of the prompt stays.
+    pub fn clear_pane(&mut self, session: &SessionId, block: &BlockId, cx: &mut Context<Self>) {
+        self.call_pane(session, block, "clear", cx);
+    }
+
     /// Clears the terminal and its modes, when a program has left it in a bad state.
     pub fn reset_pane(&mut self, session: &SessionId, block: &BlockId, cx: &mut Context<Self>) {
+        self.call_pane(session, block, "reset", cx);
+    }
+
+    fn call_pane(
+        &self,
+        session: &SessionId,
+        block: &BlockId,
+        method: &'static str,
+        cx: &mut Context<Self>,
+    ) {
         let rex = self.core.read(cx).rex();
-        let reset = rex.call_block(session, block, "reset", serde_json::json!({}));
+        let call = rex.call_block(session, block, method, serde_json::json!({}));
         cx.spawn(async move |_, cx| {
-            if let Err(error) = reset.await {
+            if let Err(error) = call.await {
                 cx.update(|cx| failure::tell(&error, cx));
             }
         })

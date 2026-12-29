@@ -27,6 +27,7 @@
 //!   from the outside too: transparent colors show the seams of Powerline prompts.
 //! - [`TerminalView::set_moving`] while the pane moves, and [`TerminalView::set_block`] when a
 //!   pending block gets its id.
+//! - [`TerminalView::scroll_lines`] and [`TerminalView::scroll_pages`] for actions with a number.
 //! - [`TerminalView::set_padding`] when the header of the pane is hidden: the view then needs some
 //!   space above the text.
 //!
@@ -45,7 +46,9 @@ mod actions;
 mod blink;
 mod cell;
 mod clipboard;
+mod clipboard_read;
 mod drawing;
+mod font_size;
 mod grid;
 mod images;
 mod input;
@@ -53,10 +56,12 @@ mod keys;
 mod leader;
 mod links;
 mod mouse;
+mod opening;
 mod paint;
 mod paste;
 mod prompt;
 mod row;
+mod runnable;
 mod scroll;
 mod shape;
 mod sprite;
@@ -81,5 +86,6 @@ pub fn init(cx: &mut App) {
     if let Err(error) = added {
         log::warn!("the icon font was not added: {error}");
     }
+    font_size::init(cx);
     actions::bind(cx);
 }

@@ -307,6 +307,26 @@ fn what_is_typed_after_a_paste_comes_after_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_drop_is_a_paste_that_asks_first(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    let sent = || -> Vec<Input> { side.inputs.try_iter().collect() };
+    sent();
+    let files = gpui::ExternalPaths(["/tmp/a b".into(), "/tmp/c".into()].into_iter().collect());
+    let files = ClipboardItem {
+        entries: vec![gpui::ClipboardEntry::ExternalPaths(files)],
+    };
+    let risky = ClipboardItem::new_string("rm x\n".into());
+    side.view.update(cx, |view, cx| {
+        view.drop_item(files, cx);
+        view.drop_item(risky, cx);
+    });
+    rest(cx);
+    assert_eq!(sent(), [Input::Paste("'/tmp/a b' /tmp/c".into())]);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(sent(), []);
+}
+
+#[gpui::test]
 fn what_is_typed_does_not_answer_a_risky_paste(cx: &mut TestAppContext) {
     let ([side, _], cx) = open(["", ""], cx);
     let sent = || -> Vec<Input> { side.inputs.try_iter().collect() };
@@ -374,6 +394,100 @@ fn a_button_held_in_a_hidden_tab_is_let_go(cx: &mut TestAppContext) {
         _ => false,
     });
     assert!(!held);
+}
+
+#[gpui::test]
+fn a_terminal_that_failed_can_be_opened_again(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    let error = rex_client::Error::Stream("broken".into());
+    side.send(TerminalOutput::Ended(Some(error)));
+    side.wait(cx, |view| view.has_failed());
+    cx.simulate_keystrokes("enter");
+    side.wait(cx, |view| !view.has_failed());
+}
+
+#[gpui::test]
+fn the_size_of_all_panes_adds_to_the_one_of_a_pane(cx: &mut TestAppContext) {
+    let ([one, two], cx) = open(["", ""], cx);
+    let size = |side: &Side, cx: &mut VisualTestContext| {
+        side.view
+            .read_with(cx, |view, cx| view.font_size(cx).as_f32())
+    };
+    let start = size(&one, cx);
+    cx.simulate_keystrokes("ctrl-= ctrl-alt-= ctrl-alt-=");
+    assert_eq!((size(&one, cx), size(&two, cx)), (start + 3., start + 2.));
+    cx.simulate_keystrokes("ctrl-alt-0");
+    assert_eq!((size(&one, cx), size(&two, cx)), (start + 1., start));
+    cx.simulate_keystrokes("ctrl-0");
+    assert_eq!(size(&one, cx), start);
+}
+
+const ASK_CLIPBOARD: &str = "\x1b]52;c;?\x07";
+
+#[gpui::test]
+fn only_a_yes_gives_the_clipboard(cx: &mut TestAppContext) {
+    let ([used, other], cx) = open(["", ""], cx);
+    cx.update(|window, _| window.activate_window());
+    other.write(ASK_CLIPBOARD);
+    used.write(ASK_CLIPBOARD);
+    used.wait(cx, |view| view.prompt.is_some());
+    rest(cx);
+    assert!(!other.view.read_with(cx, |view, _| view.prompt.is_some()));
+
+    // The end of a line that the user was typing does not answer.
+    cx.simulate_keystrokes("a enter");
+    assert!(used.view.read_with(cx, |view, _| view.prompt.is_some()));
+    cx.simulate_keystrokes("escape");
+    assert!(used.view.read_with(cx, |view, _| view.prompt.is_none()));
+
+    used.write(ASK_CLIPBOARD);
+    used.wait(cx, |view| view.prompt.is_some());
+    std::thread::sleep(Duration::from_millis(600));
+    cx.simulate_keystrokes("enter");
+    assert!(used.view.read_with(cx, |view, _| view.prompt.is_none()));
+}
+
+#[gpui::test]
+fn a_large_paste_does_not_block_what_follows(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    side.inputs.try_iter().for_each(drop);
+    let large = ClipboardItem::new_string("x".repeat(1_500_000));
+    side.view.update(cx, |view, cx| {
+        view.paste_from(gpui::Task::ready(Some(large)), None, cx);
+        view.type_input(text("b"), cx);
+    });
+    rest(cx);
+    // There is no server here.
+    let failed = TerminalEvent::PasteFailed(rex_client::Error::NotConnected);
+    assert!(side.events.try_iter().any(|event| event == failed));
+    assert_eq!(side.inputs.try_iter().collect::<Vec<_>>(), [text("b")]);
+}
+
+#[gpui::test]
+fn a_script_opens_only_after_a_warning(cx: &mut TestAppContext) {
+    let path = std::env::temp_dir().join(format!("dinorex-script-{}", std::process::id()));
+    std::fs::write(&path, "#!/bin/sh\n").unwrap();
+    let shown = format!("\x1b]8;;file://{}\x07run\x1b]8;;\x07", path.display());
+    let ([side, _], cx) = open([&shown, ""], cx);
+    // The shell says that the files are the ones of this machine.
+    side.write("\x1b]7;file://localhost/tmp\x07");
+    side.wait(cx, |view| view.frame.folder.is_some());
+    let at = side.cell(1.2, 0.5, cx);
+    for answer in ["escape", "enter"] {
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        rest(cx);
+        cx.dispatch_action(crate::OpenLink);
+        side.wait(cx, |view| view.prompt.is_some());
+        assert_eq!(side.opened(), []);
+        cx.simulate_keystrokes(answer);
+    }
+    std::fs::remove_file(&path).unwrap();
+    let target = Target::File {
+        path,
+        line: None,
+        column: None,
+    };
+    assert_eq!(side.opened(), [target]);
 }
 
 #[gpui::test]

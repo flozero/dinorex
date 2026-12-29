@@ -36,6 +36,7 @@
 //! - Programs cannot ask for shift with the mouse: ghostty-vt does not say if they did. Shift
 //!   always selects.
 
+mod clipboard;
 mod engine;
 mod folder;
 mod frame;
@@ -52,6 +53,7 @@ mod terminal;
 mod tests;
 mod theme;
 
+pub use clipboard::{ClipboardQueries, ClipboardQuery};
 pub use engine::Source;
 pub use frame::{Colors, Cursor, CursorShape, Frame, Line, RowId, Scroll, Status};
 pub use image::{Image, ImageBounds, ImageLayer, Pixels, SourceRect};

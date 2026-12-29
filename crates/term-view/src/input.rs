@@ -1,6 +1,7 @@
 //! Keys, dead keys and input methods.
 
 use std::ops::Range;
+use std::time::Instant;
 
 use gpui::{
     Bounds, Context, EntityInputHandler, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, Pixels,
@@ -21,7 +22,13 @@ impl TerminalView {
     ) {
         cx.stop_propagation();
         if self.prompt.is_some() {
-            return self.prompt_key(&event.keystroke, window, cx);
+            self.prompt_key(&event.keystroke, cx);
+            self.last_key = Some(Instant::now());
+            return;
+        }
+        self.last_key = Some(Instant::now());
+        if self.has_failed() && event.keystroke.key == "enter" {
+            return self.retry(cx);
         }
         let action = if event.is_held {
             KeyAction::Repeat

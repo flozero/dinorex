@@ -15,6 +15,8 @@ use crate::sprite::Shape;
 /// The icons of Nerd Fonts, in the binary.
 const ICON_FONT: &str = "Symbols Nerd Font";
 pub const ICONS: &[u8] = include_bytes!("../assets/symbols-nerd-font/SymbolsNerdFont-Regular.ttf");
+/// Where the characters come from that the font of the user does not have.
+const FALLBACKS: [&str; 3] = ["JetBrains Mono", ICON_FONT, "Noto Color Emoji"];
 /// More words than a few full screens. Above it, start again.
 const MOST_WORDS: usize = 20_000;
 
@@ -292,10 +294,9 @@ fn cell_end(row: &Row, index: usize) -> usize {
 }
 
 fn font(family: &SharedString, bold: bool, italic: bool) -> Font {
-    let fallbacks =
-        FontFallbacks::from_fonts(vec![ICON_FONT.to_string(), "Noto Color Emoji".to_string()]);
+    let fallbacks = FALLBACKS.map(str::to_string).to_vec();
     let mut font = gpui::font(family.clone());
-    font.fallbacks = Some(fallbacks);
+    font.fallbacks = Some(FontFallbacks::from_fonts(fallbacks));
     if bold {
         font = font.bold();
     }

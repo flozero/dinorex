@@ -7,6 +7,7 @@
 mod balance;
 mod closing;
 mod emptied;
+mod known_programs;
 mod link;
 mod programs;
 mod screens;

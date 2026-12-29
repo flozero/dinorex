@@ -12,9 +12,10 @@ use crate::events::SessionInfo;
 use crate::hello::Welcome;
 use crate::ids::*;
 use crate::model::Model;
-use crate::shared::{Shared, block_payload};
+use crate::shared::{Shared, block_payload, lock};
 use crate::state::Server;
 use crate::status::Part;
+use crate::terminal::ticket;
 use crate::view::{Session, or_default};
 
 #[derive(Deserialize)]
@@ -24,6 +25,8 @@ struct Bootstrap {
     attach_all: SessionList,
     #[serde(default, deserialize_with = "or_default")]
     attached_sessions: Vec<Attached>,
+    #[serde(default, deserialize_with = "or_default")]
+    data_tickets: Vec<ticket::Given>,
 }
 
 #[derive(Deserialize)]
@@ -54,10 +57,15 @@ pub(crate) async fn start(
     let list = control.call("session.list", &json!({})).await?.payload;
     let list = parse::<SessionList>("session.list", list)?;
     let ids: Vec<&SessionId> = list.sessions.iter().map(|info| &info.session_id).collect();
-    let arguments = json!({"event_scope": "session", "attach_session_ids": ids});
+    let arguments = json!({
+        "event_scope": "session",
+        "attach_session_ids": ids,
+        "data_tickets": ticket::wanted(),
+    });
     let answer = control.call("session.bootstrap", &arguments).await?;
     let bootstrap = parse::<Bootstrap>("session.bootstrap", answer.payload)?;
 
+    lock(&shared.tickets).replace(bootstrap.data_tickets);
     let instance_id = bootstrap.server_status.instance_id;
     let server = Server {
         client_id: bootstrap.client_id,

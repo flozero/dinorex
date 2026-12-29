@@ -121,6 +121,7 @@ KEY = {"key":"key_c","mods":"ctrl","consumed_mods":"","text":"","unshifted_codep
 - Mouse also takes `pixel: {x, y}`, whole numbers. A move without a button leaves `button` out. `mods` takes `+` or `,` (P).
 - One wheel event gives one mouse report, whatever its delta (P).
 - Text without a key (input method, dead key): a `key` event with `key: "unidentified"` and the text (P).
+- A program that asks for the clipboard (OSC 52 with `?`): the question comes as is in the stream and the server does not answer. The client sends the answer with the block method `write {data}` (P).
 - Without mouse reporting, the **server** also selects: left drag sends `selection_copied` with the text, a click on a link sends `url_clicked`. The stream carries no highlight, so the client draws it (P).
 
 ### Drag and drop (P)
@@ -131,6 +132,7 @@ KEY = {"key":"key_c","mods":"ctrl","consumed_mods":"","text":"","unshifted_codep
 | Drop, file on the same machine (`host_id` equal) | `drop {at?, items:[{kind:"file", name, path}]}` returns `{}`: done |
 | Drop, file from elsewhere | Same without `path`; returns `send:[{item, ref}]`. Send a **tar** on that ref (raw bytes close with 4006) |
 | Drop text | `items:[{kind:"data", mime:"text/plain", data:BASE64}]` |
+| Large paste | A `paste` event holds up to 1 MB. Above, drop one `text/plain` item without `data`, then send it as a tar on the returned ref. Above 2 MB the server answers `refused` |
 
 ### Plugin blocks (P)
 

@@ -2,9 +2,11 @@
 
 mod decoder;
 mod frames;
+mod paste;
 pub(crate) mod readers;
 mod snapshot;
 mod stream;
+pub(crate) mod ticket;
 
 use std::sync::Arc;
 

@@ -3,22 +3,25 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dinorex_term::{CursorDefaults, Frame, Status, Terminal};
-use dinorex_ui::{Settings, TerminalColors, Theme};
+use dinorex_term::{CursorDefaults, Frame, ScrollTo, Status, Terminal};
+use dinorex_ui::{TerminalColors, Theme};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, ParentElement, Pixels,
-    Point, Render, Styled, Subscription, Task, Window, canvas, div, prelude::*, px,
+    Point, Render, Styled, Subscription, Task, Window, canvas, div, prelude::*,
 };
 use rex_client::{BlockEvent, BlockId, Input, Rex, SessionId};
 
 use crate::actions::*;
 use crate::blink::Blink;
 use crate::clipboard::Steps;
+use crate::clipboard_read;
+use crate::font_size;
 use crate::grid::{Grid, Padding};
 use crate::images::ImageCache;
 use crate::leader::{leader, set_leader};
 use crate::links::Links;
 use crate::mouse::Mouse;
+use crate::opening::Opening;
 use crate::prompt::Prompt;
 use crate::row::RowCache;
 use crate::scroll::{Glide, Scrollbar};
@@ -31,10 +34,12 @@ pub enum TerminalEvent {
     /// The program set another title. It can be empty.
     Title(Arc<str>),
     Bell,
-    /// Open this address or file. The user has already agreed if it is not what the text shows.
+    /// Open this address or file. The user has already agreed if it is not what the text shows,
+    /// or if the file could run.
     Open(dinorex_term::Target),
     /// The right button was pressed here, in the window, and the program does not use it.
-    /// If there is a link, the menu can start with [`OpenLink`] and [`CopyLink`].
+    /// If there is a link, the menu can start with [`OpenLink`] and [`CopyLink`],
+    /// and with [`RevealLink`] for a file.
     Menu {
         position: Point<Pixels>,
         link: Option<dinorex_term::Target>,
@@ -47,6 +52,8 @@ pub enum TerminalEvent {
     Closed(Option<String>),
     /// The server does not take a paste this large.
     PasteTooLarge,
+    /// A large paste did not arrive.
+    PasteFailed(rex_client::Error),
 }
 
 pub struct TerminalView {
@@ -68,10 +75,10 @@ pub struct TerminalView {
     pub(crate) inactive: bool,
     pub(crate) moving: bool,
     pub(crate) padding: Option<Padding>,
-    /// Points added to the size of the settings.
-    font_change: f32,
+    /// Points added to the size of the text, in this pane only.
+    pub(crate) font_change: f32,
     /// The program was told that it has the focus.
-    told_focus: bool,
+    pub(crate) told_focus: bool,
     /// When we last asked for the block.
     claimed: Option<Instant>,
 
@@ -85,11 +92,14 @@ pub struct TerminalView {
     pub(crate) pressed_keys: Vec<u32>,
     /// What an input method shows before it sends it.
     pub(crate) preedit: String,
+    pub(crate) opening: Opening,
     pub(crate) prompt: Option<Prompt>,
     pub(crate) steps: Steps,
+    pub(crate) last_key: Option<Instant>,
     pub(crate) copied: Option<Instant>,
 
     _frames: Task<()>,
+    _queries: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -124,14 +134,6 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
-        let mut frames = terminal.frames();
-        let frame_task = cx.spawn(async move |view, cx| {
-            while frames.changed().await {
-                if view.update(cx, |view, cx| view.frame_arrived(cx)).is_err() {
-                    return;
-                }
-            }
-        });
         let subscriptions = vec![
             cx.on_focus(&focus, window, |view, window, cx| {
                 view.claim(cx);
@@ -156,11 +158,14 @@ impl TerminalView {
                 view.rows.clear();
                 cx.notify();
             }),
+            Self::follow_font_size(cx),
         ];
-        TerminalView {
+        let mut view = TerminalView {
             rex: rex.clone(),
             session: session.clone(),
             block: block.clone(),
+            _frames: follow_frames(&terminal, cx),
+            _queries: clipboard_read::follow(&terminal, cx),
             terminal,
             focus,
             frame: Arc::default(),
@@ -183,12 +188,26 @@ impl TerminalView {
             links: Links::default(),
             pressed_keys: Vec::new(),
             preedit: String::new(),
+            opening: Opening::default(),
             prompt: None,
             steps: Steps::default(),
+            last_key: None,
             copied: None,
-            _frames: frame_task,
             _subscriptions: subscriptions,
-        }
+        };
+        view.wait_for_output(cx);
+        view
+    }
+
+    /// Shows another stream of the same block.
+    pub(crate) fn set_terminal(&mut self, terminal: Terminal, cx: &mut Context<Self>) {
+        self._frames = follow_frames(&terminal, cx);
+        self._queries = clipboard_read::follow(&terminal, cx);
+        self.terminal = terminal;
+        self.links.forget();
+        self.watch_status(cx);
+        self.wait_for_output(cx);
+        cx.notify();
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -202,14 +221,16 @@ impl TerminalView {
         }
         self.visible = visible;
         self.terminal.set_visible(visible);
-        if !visible {
+        if visible {
+            // Another window can have taken the block meanwhile: the next drawing claims it.
+            self.grid = None;
+            // A hidden terminal says nothing.
+            self.wait_for_output(cx);
+        } else {
             self.let_go();
             self.blink.set_needed(false, cx);
             self.glide.stop();
             self.images.clear(window);
-        } else {
-            // Another window can have taken the block meanwhile: the next drawing claims it.
-            self.grid = None;
         }
         cx.notify();
     }
@@ -267,6 +288,16 @@ impl TerminalView {
 
     pub fn title(&self) -> &str {
         &self.frame.title
+    }
+
+    /// Moves the view through the scrollback, up if negative.
+    pub fn scroll_lines(&mut self, lines: f64, cx: &mut Context<Self>) {
+        self.scroll_to(ScrollTo::Lines(lines), cx);
+    }
+
+    /// The same by pages: 0.5 is half a page.
+    pub fn scroll_pages(&mut self, pages: f64, cx: &mut Context<Self>) {
+        self.scroll_to(ScrollTo::Pages(pages), cx);
     }
 
     pub fn has_selection(&self) -> bool {
@@ -327,22 +358,8 @@ impl TerminalView {
         }
     }
 
-    pub(crate) fn font_size(&self, cx: &App) -> Pixels {
-        let size = Settings::get(cx).terminal_font_size + px(self.font_change);
-        size.clamp(px(1.0), px(255.0))
-    }
-
-    /// Changes the size of the text of this pane, in points.
-    pub(crate) fn change_font_size(&mut self, points: f32, cx: &mut Context<Self>) {
-        let before = self.font_size(cx);
-        self.font_change += points;
-        if self.font_size(cx) == before {
-            self.font_change -= points;
-        }
-        cx.notify();
-    }
-
     fn frame_arrived(&mut self, cx: &mut Context<Self>) {
+        self.watch_status(cx);
         cx.notify();
     }
 
@@ -385,6 +402,7 @@ impl Render for TerminalView {
             .on_action(cx.listener(|view, _: &SelectAll, _, _| view.terminal.select_all()))
             .on_action(cx.listener(|view, _: &OpenLink, _, cx| view.open_link(cx)))
             .on_action(cx.listener(|view, _: &CopyLink, _, cx| view.copy_link(cx)))
+            .on_action(cx.listener(|view, _: &RevealLink, _, cx| view.reveal_link(cx)))
             .on_action(cx.listener(Self::scroll_page_up))
             .on_action(cx.listener(Self::scroll_page_down))
             .on_action(cx.listener(Self::scroll_to_top))
@@ -395,16 +413,29 @@ impl Render for TerminalView {
             .on_action(cx.listener(|view, _: &DecreaseFontSize, _, cx| {
                 view.change_font_size(-1.0, cx);
             }))
-            .on_action(cx.listener(|view, _: &ResetFontSize, _, cx| {
-                view.font_change = 0.0;
-                cx.notify();
-            }))
+            .on_action(cx.listener(|view, _: &ResetFontSize, _, cx| view.reset_font_size(cx)))
+            .on_action(|_: &IncreaseAllFontSizes, _, cx| font_size::change_all(1.0, cx))
+            .on_action(|_: &DecreaseAllFontSizes, _, cx| font_size::change_all(-1.0, cx))
+            .on_action(|_: &ResetAllFontSizes, _, cx| font_size::reset_all(cx))
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
             .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .child(content.size_full())
+            .children(self.render_opening(window, cx))
             .children(self.render_prompt(window, cx))
     }
+}
+
+/// Draws again for each new frame, for as long as the task lives.
+fn follow_frames(terminal: &Terminal, cx: &Context<TerminalView>) -> Task<()> {
+    let mut frames = terminal.frames();
+    cx.spawn(async move |view, cx| {
+        while frames.changed().await {
+            if view.update(cx, |view, cx| view.frame_arrived(cx)).is_err() {
+                return;
+            }
+        }
+    })
 }
 
 fn server_theme(colors: &TerminalColors, dark: bool) -> rex_client::Theme {

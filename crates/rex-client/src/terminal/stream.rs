@@ -4,9 +4,6 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
-use serde::Deserialize;
-use serde_json::json;
-use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -16,11 +13,10 @@ use super::TerminalOutput;
 use super::decoder::Decoder;
 use super::frames::{self, ALREADY_OPEN, Reply, TERMINAL_PROTOCOL};
 use super::readers::{Change, Readers};
+use super::ticket;
 use crate::backoff::Backoff;
-use crate::calls::parse;
 use crate::ids::*;
-use crate::outbox::Op;
-use crate::shared::Shared;
+use crate::shared::{Shared, lock};
 use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
 use crate::{Error, Result};
 
@@ -192,31 +188,15 @@ impl Stream {
         }
     }
 
-    /// Asks for the right to open a new stream. Waits for the control connection.
+    /// The right to open a new stream. Waits for the control connection.
     async fn ticket(&self) -> Result<Vec<u8>> {
-        #[derive(Deserialize)]
-        struct Ticket {
-            ticket: String,
-        }
-        const METHOD: &str = "data.connect";
         let block = self.shared.real_id(self.block.as_str()).await?;
-        let link = self.shared.wait_link().await?;
-        let request = json!({
-            "session_id": self.session,
-            "block_id": block,
-            "data_ref_id": "terminal",
-            "subprotocol": TERMINAL_PROTOCOL,
-        });
-        // In the queue, so that it comes after the move that brings the block to this session.
-        let (sender, answer) = oneshot::channel();
-        let mut op = Op::new(self.shared.next_op(), METHOD, request);
-        op.reply = Some(sender);
-        self.shared.queue(link, op)?;
-        let answer = answer.await.map_err(|_| Error::Closed)??;
-        let ticket: Ticket = parse(METHOD, answer)?;
-        frames::hello(&ticket.ticket).ok_or(Error::BadAnswer {
-            method: METHOD.into(),
-        })
+        self.shared.wait_link().await?;
+        let ready = lock(&self.shared.tickets).take(&self.session, &block);
+        match ready {
+            Some(hello) => Ok(hello),
+            None => ticket::ask_output(&self.shared, &self.session, &block).await,
+        }
     }
 
     async fn pump(&mut self, mut socket: Socket, readers: &mut Readers) -> Stop {

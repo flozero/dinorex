@@ -44,6 +44,14 @@ fn icons(cx: &App) -> Div {
     section("Icons").child(row().flex_wrap().children(icons))
 }
 
+fn tiles(cx: &App) -> Div {
+    let colors = [0x3b71a3, 0xb0683a, 0x3f8f4a, 0x7a55d8, 0x33363b];
+    let tiles = Glyph::ALL.iter().zip(colors.into_iter().cycle());
+    let tiles =
+        tiles.map(|(glyph, color)| tile_deck(&[Tile::new(*glyph, color)], px(16.), None, cx));
+    section("Program tiles").child(row().flex_wrap().children(tiles))
+}
+
 fn popups(window: &Window, cx: &App) -> Div {
     let theme = Theme::get(cx);
     let selected = div()
@@ -153,6 +161,7 @@ impl Render for Gallery {
                     .gap(px(24.))
                     .child(buttons())
                     .child(icons(cx))
+                    .child(tiles(cx))
                     .child(popups(window, cx)),
             )
             .child(

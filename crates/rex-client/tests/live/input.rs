@@ -122,3 +122,35 @@ fn a_drag_without_mouse_reports_selects_on_the_server() {
     });
     assert!(text.starts_with("one tw"), "{text:?}");
 }
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_large_paste_arrives_in_one_piece() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    let file = server.folder.join("pasted");
+    let script = format!(
+        "stty raw -echo; printf ready; exec cat > {}",
+        file.display()
+    );
+    let (session, block) = client.session("a", &BlockSpec::command(&["sh", "-c", &script]));
+    let mut terminal = client.rex.open_terminal(&session, &block).unwrap();
+    read_until(&mut terminal, "ready");
+
+    let lines = |bytes: usize| -> String {
+        let lines = (0..bytes / 10).map(|line| format!("{line:09}\r"));
+        lines.collect()
+    };
+    let text = lines(1_500_000);
+    let paste = client.rex.paste_large(&session, &block, text.clone());
+    paste.wait().unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::fs::metadata(&file).unwrap().len() < text.len() as u64 {
+        assert!(std::time::Instant::now() < end, "the paste did not come");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(std::fs::read(&file).unwrap() == text.as_bytes());
+
+    let paste = client.rex.paste_large(&session, &block, lines(2_200_000));
+    assert_eq!(paste.wait().unwrap_err().code(), Some("refused"));
+}

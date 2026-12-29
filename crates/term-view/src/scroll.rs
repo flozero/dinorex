@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use dinorex_term::Scroll;
-use gpui::{Bounds, Pixels, point, px, size};
+use gpui::{Bounds, Pixels, Size, point, px, size};
 
 /// How fast a wheel step gets to its end: 95% in three times this.
 const WHEEL: f64 = 0.045;
@@ -100,9 +100,17 @@ pub struct Scrollbar {
     moved: Option<Instant>,
     /// Where the pointer holds the bar, from its top.
     pub held: Option<Pixels>,
+    /// The size of the window in the last drawing.
+    window: Option<Size<Pixels>>,
 }
 
 impl Scrollbar {
+    /// The bar also shows while the user resizes the window.
+    pub fn window_changed(&mut self, window: Size<Pixels>) -> bool {
+        let before = self.window.replace(window);
+        before.is_some_and(|before| before != window)
+    }
+
     pub fn show(&mut self, now: Instant) {
         self.moved = Some(now);
     }
