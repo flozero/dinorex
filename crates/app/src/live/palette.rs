@@ -349,6 +349,13 @@ fn folders_and_paths_come_from_the_server(cx: &mut TestAppContext) {
     assert_eq!(titles[1..], ["alpha", "beta it's"]);
     test.write("al");
     assert_eq!(test.titles(), ["alpha"]);
+    test.press("alt-enter");
+    let copied = test.app.cx.read_from_clipboard();
+    let copied = copied.and_then(|item| item.text());
+    assert_eq!(copied, Some(format!("{path}/alpha")));
+    test.types_in_the_terminal("copied");
+    test.press("ctrl-shift-g");
+    test.write(&format!("{path}/al"));
     test.press("tab");
     assert_eq!(test.titles().len(), 1);
     test.press("enter");
