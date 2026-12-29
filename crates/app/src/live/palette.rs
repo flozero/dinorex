@@ -23,6 +23,15 @@ impl Keyboard<'_> {
         assert_eq!(shown.as_deref(), Some(page));
     }
 
+    /// The layout of the tab, with the size of each side.
+    fn layout(&mut self) -> String {
+        self.app.workspace(0, |workspace, _, cx| {
+            let session = workspace.session(cx).unwrap();
+            let tab = workspace.tab(&session).unwrap();
+            format!("{:?}", tab.tiled().unwrap().layout)
+        })
+    }
+
     #[track_caller]
     fn is_on_question(&mut self) {
         let page = self.page().expect("a question is open");
@@ -577,4 +586,65 @@ fn a_very_large_folder_is_listed_by_what_is_typed(cx: &mut TestAppContext) {
     assert_eq!((titles.len(), titles[9].as_str()), (10, "file-11999"));
     test.press("escape");
     test.types_in_the_terminal("quick");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_palette_is_enough_for_actions_without_a_shortcut(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let run = |test: &mut Keyboard, name: &str, value: &str| {
+        test.press("ctrl-shift-p");
+        test.write(name);
+        test.press("enter");
+        if !value.is_empty() {
+            let page = test.page().unwrap_or_else(|| panic!("{name} asks nothing"));
+            assert!(page.id.starts_with("argument:"), "{name}: {}", page.id);
+            test.write(value);
+            test.press("enter");
+        }
+        let page = test.page().map(|page| (page.id, test.titles()));
+        assert_eq!(page, None, "{name}");
+    };
+    test.press("alt-d");
+    let before = test.layout();
+    run(&mut test, "resize pane", "left");
+    assert_ne!(test.layout(), before);
+    run(&mut test, "balance splits", "");
+    assert_eq!(test.layout(), before);
+
+    run(&mut test, "copy block id", "");
+    let copied = test
+        .app
+        .cx
+        .read_from_clipboard()
+        .and_then(|item| item.text());
+    assert_eq!(copied, Some(test.panes().1.to_string()));
+
+    test.write("seq 200");
+    run(&mut test, "send key", "enter");
+    let bottom = test.first_line();
+    assert!(bottom > 100.);
+    run(&mut test, "scroll by lines", "-50");
+    assert_eq!(test.first_line(), bottom - 50.);
+    run(&mut test, "scroll by pages", "20");
+    assert_eq!(test.first_line(), bottom);
+
+    run(&mut test, "close other panes", "");
+    test.app.key(0, "enter");
+    test.app.rest();
+    assert_eq!(test.panes().0.len(), 1);
+    test.types_in_the_terminal("alone");
+
+    let first = test
+        .app
+        .workspace(0, |workspace, _, _| workspace.session_id().cloned());
+    run(&mut test, "new session", "");
+    let shown = |test: &mut Keyboard| {
+        (test.app).workspace(0, |workspace, _, _| workspace.session_id().cloned())
+    };
+    assert_ne!(shown(&mut test), first);
+    run(&mut test, "previous session", "");
+    assert_eq!(shown(&mut test), first);
+    run(&mut test, "next session", "");
+    assert_ne!(shown(&mut test), first);
 }

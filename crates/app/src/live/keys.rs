@@ -99,6 +99,16 @@ impl<'a> Keyboard<'a> {
         }
     }
 
+    /// The line of the scrollback at the top of the focused pane.
+    pub fn first_line(&mut self) -> f64 {
+        self.app.animate(0);
+        self.app.rest();
+        self.app.workspace(0, |workspace, _, cx| {
+            let terminal = workspace.terminal(cx).unwrap();
+            terminal.read(cx).first_line()
+        })
+    }
+
     fn mode(&mut self) -> Option<String> {
         let mode = |workspace: &mut Workspace| workspace.keys().mode().map(str::to_owned);
         self.app.workspace(0, |workspace, _, _| mode(workspace))
@@ -274,15 +284,7 @@ fn the_default_shortcuts_of_a_terminal(cx: &mut TestAppContext) {
     test.rex.input(&session, &pane, &paste).unwrap();
     test.app.animate(0);
     test.app.rest();
-    let top = |test: &mut Keyboard| {
-        test.app.animate(0);
-        test.app.rest();
-        test.app.workspace(0, |workspace, _, cx| {
-            let terminal = workspace.terminal(cx).unwrap();
-            terminal.read(cx).first_line()
-        })
-    };
-    let bottom = top(&mut test);
+    let bottom = test.first_line();
     let mut before = bottom;
     for (keys, up) in [
         ("shift-pageup", true),
@@ -292,7 +294,7 @@ fn the_default_shortcuts_of_a_terminal(cx: &mut TestAppContext) {
         ("ctrl-shift-end", false),
     ] {
         test.press(keys);
-        let now = top(&mut test);
+        let now = test.first_line();
         assert_eq!(now < before, up, "{keys}: {before} then {now}");
         before = now;
     }
