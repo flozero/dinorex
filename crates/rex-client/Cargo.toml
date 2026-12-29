@@ -11,9 +11,10 @@ bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 log = "0.4"
 memchr = "2"
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["fs", "net", "pipe", "process", "rand"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["unbounded_depth"] }
+tar = { version = "0.4", default-features = false }
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

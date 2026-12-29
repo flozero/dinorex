@@ -1,7 +1,7 @@
 //! The output of a terminal, over its own connection.
 
 mod decoder;
-mod frames;
+pub(crate) mod frames;
 mod paste;
 pub(crate) mod readers;
 mod snapshot;

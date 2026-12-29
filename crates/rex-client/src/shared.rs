@@ -18,6 +18,7 @@ use crate::model::{Model, OpId};
 use crate::outbox::{Latest, Op, Task};
 use crate::requests::{Perform, Prompt};
 use crate::spec::{TermSize, Theme};
+use crate::watchers::Watchers;
 use crate::{Error, Result};
 
 /// News for the app.
@@ -61,6 +62,8 @@ pub(crate) struct Link {
 pub(crate) struct Shared {
     pub runtime: Handle,
     pub socket: PathBuf,
+    /// The server and this client see the same files.
+    pub same_computer: bool,
     model: Mutex<Model>,
     updates: mpsc::UnboundedSender<Update>,
     /// True while an unread `Update::Changed` is in the queue.
@@ -77,6 +80,9 @@ pub(crate) struct Shared {
     pub wishes: Mutex<HashMap<BlockId, Wish>>,
     pub streams: Mutex<crate::terminal::readers::Streams>,
     pub tickets: Mutex<crate::terminal::ticket::Tickets>,
+    /// Our blocks without a window, to close before the client leaves.
+    pub helpers: Mutex<HashMap<BlockId, SessionId>>,
+    pub watchers: Mutex<Watchers>,
     /// How many copies came, for each kind of event.
     copies: Mutex<HashMap<String, u64>>,
     next_op: AtomicU64,
@@ -92,12 +98,14 @@ impl Shared {
     pub fn new(
         runtime: Handle,
         socket: PathBuf,
+        same_computer: bool,
         updates: mpsc::UnboundedSender<Update>,
         outbox: mpsc::UnboundedSender<Task>,
     ) -> Self {
         Shared {
             runtime,
             socket,
+            same_computer,
             model: Mutex::default(),
             updates,
             change_queued: Arc::default(),
@@ -110,6 +118,8 @@ impl Shared {
             wishes: Mutex::default(),
             streams: Mutex::default(),
             tickets: Mutex::default(),
+            helpers: Mutex::default(),
+            watchers: Mutex::default(),
             copies: Mutex::default(),
             next_op: AtomicU64::new(1),
         }

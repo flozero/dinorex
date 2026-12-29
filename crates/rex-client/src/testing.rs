@@ -68,7 +68,13 @@ pub struct Parts {
 pub fn parts(place: &Place) -> Parts {
     let (update_sender, updates) = mpsc::unbounded_channel();
     let (outbox, tasks) = mpsc::unbounded_channel();
-    let shared = Shared::new(Handle::current(), place.0.clone(), update_sender, outbox);
+    let shared = Shared::new(
+        Handle::current(),
+        place.0.clone(),
+        true,
+        update_sender,
+        outbox,
+    );
     Parts {
         shared: Arc::new(shared),
         updates,

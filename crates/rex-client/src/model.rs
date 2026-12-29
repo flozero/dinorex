@@ -10,9 +10,11 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use crate::catalog::Catalog;
 use crate::change::{Change, Names};
 use crate::events::SessionInfo;
 use crate::ids::*;
+use crate::sound::SoundInUse;
 use crate::state::{ConnectionState, Server, State};
 use crate::status::{Part, Tracked};
 use crate::view::Session;
@@ -31,6 +33,8 @@ pub(crate) struct Model {
     moves: Vec<Move>,
     blocks: HashMap<BlockId, Tracked>,
     pub names: Names,
+    /// The run of the server that the catalog is from.
+    catalog_of: String,
     state: Arc<State>,
 }
 
@@ -184,6 +188,20 @@ impl Model {
 
     pub fn set_connection(&mut self, connection: ConnectionState) {
         self.state_mut().connection = connection;
+    }
+
+    /// Takes the types of blocks of this run of the server. Returns false when it knows newer ones.
+    pub fn set_catalog(&mut self, instance_id: &str, catalog: Catalog) -> bool {
+        if self.catalog_of == instance_id && !catalog.is_after(&self.state.catalog) {
+            return false;
+        }
+        self.catalog_of = instance_id.to_owned();
+        self.state_mut().catalog = Arc::new(catalog);
+        true
+    }
+
+    pub fn set_sound<T>(&mut self, change: impl FnOnce(&mut SoundInUse) -> T) -> T {
+        change(&mut self.state_mut().sound)
     }
 
     fn entry(&mut self, id: &SessionId) -> Option<&mut Entry> {

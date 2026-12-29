@@ -3,12 +3,12 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
-pub(super) const TERMINAL_PROTOCOL: &str = "rex.data.terminal.v1";
+pub(crate) const TERMINAL_PROTOCOL: &str = "rex.data.terminal.v1";
 
 type Token = [u8; 16];
 
 /// Starts a stream. `None` when the ticket is not one.
-pub(super) fn hello(ticket: &str) -> Option<Vec<u8>> {
+pub(crate) fn hello(ticket: &str) -> Option<Vec<u8>> {
     let ticket: Token = URL_SAFE_NO_PAD.decode(ticket).ok()?.try_into().ok()?;
     let mut frame = vec![0x01];
     frame.extend(ticket);
@@ -16,7 +16,7 @@ pub(super) fn hello(ticket: &str) -> Option<Vec<u8>> {
 }
 
 /// Goes on with a stream after `received` bytes.
-pub(super) fn resume(token: &Token, received: u64) -> Vec<u8> {
+pub(crate) fn resume(token: &Token, received: u64) -> Vec<u8> {
     let mut frame = vec![0x02];
     frame.extend(token);
     frame.extend(received.to_le_bytes());
@@ -24,15 +24,15 @@ pub(super) fn resume(token: &Token, received: u64) -> Vec<u8> {
 }
 
 #[derive(PartialEq)]
-pub(super) enum Reply {
+pub(crate) enum Reply {
     Welcome { token: Token, nonce: u64 },
     Rejected(u8),
 }
 
 /// The client already has a connection to this terminal.
-pub(super) const ALREADY_OPEN: u8 = 0x02;
+pub(crate) const ALREADY_OPEN: u8 = 0x02;
 
-pub(super) fn parse_reply(frame: &[u8]) -> Option<Reply> {
+pub(crate) fn parse_reply(frame: &[u8]) -> Option<Reply> {
     match frame {
         [0x82, reason, ..] => Some(Reply::Rejected(*reason)),
         // Then 3 zero bytes and how long a resume works, in milliseconds.

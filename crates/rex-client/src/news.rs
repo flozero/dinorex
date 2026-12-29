@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::calls::parse;
+use crate::catalog;
 use crate::control::{Events, Numbered};
 use crate::events::{self, Copy, Event};
 use crate::ids::*;
@@ -54,6 +55,7 @@ fn handle_event(shared: &Arc<Shared>, seq: u64, event: Event) {
         Event::BlockClosed(block) => {
             shared.model().remove_block(&block);
             lock(&shared.wishes).remove(&block);
+            lock(&shared.watchers).closed(&block);
         }
         Event::Block {
             session,
@@ -61,6 +63,12 @@ fn handle_event(shared: &Arc<Shared>, seq: u64, event: Event) {
             name,
             payload,
         } => {
+            let state = shared.model().state();
+            let me = state.server.as_ref().map(|server| &server.client_id);
+            let news = lock(&shared.watchers).send(me, &block, (name, payload));
+            let Some((name, payload)) = news else {
+                return;
+            };
             let status = shared.model().status_event(&block, &name, seq, &payload);
             match status {
                 Some(true) => shared.changed(),
@@ -69,6 +77,13 @@ fn handle_event(shared: &Arc<Shared>, seq: u64, event: Event) {
             }
         }
         Event::KeymapChanged { hash } => shared.update(Update::KeymapChanged { hash }),
+        Event::BlockTypesChanged => {
+            if let Ok(link) = shared.link() {
+                catalog::refresh(shared, link);
+            }
+            // The keymap has the keys of the blocks too. Its new hash is not known.
+            shared.update(Update::KeymapChanged { hash: None });
+        }
         Event::Perform(perform) => shared.update(Update::Perform(perform)),
         Event::Prompt(prompt) => shared.update(Update::Prompt(prompt)),
         Event::PromptEnded { call_id, reason } => {

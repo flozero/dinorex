@@ -65,7 +65,7 @@ impl Rex {
         self.ask_block(session, block, method, args)
     }
 
-    fn ask_block<T>(
+    pub(crate) fn ask_block<T>(
         &self,
         session: &SessionId,
         block: &BlockId,

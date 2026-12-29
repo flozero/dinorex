@@ -68,19 +68,43 @@
 //! as it is known, and [`Update::Created`] ties the two together. [`Rex::made_block`] and
 //! [`Rex::made_window`] say it too: nothing else tells which new pane is which.
 //!
+//! # Files, tunnels, sound
+//!
+//! Some blocks of Rex have no window: this client is their other end, and makes them when it
+//! needs them. Everything here stops when its handle is dropped.
+//!
+//! - **Files**: [`Rex::upload`] and [`Rex::download`] give a [`Transfer`], a future with its
+//!   progress and a [`TransferControl`] that cancels it. They never replace a file: the copy gets
+//!   another name, such as `a 2.txt`. A copy that fails leaves nothing, and does not start again.
+//! - **Drops and large pastes**: [`Rex::drop_on`] gives files, pictures and text to a block. The
+//!   server types the paths. [`Rex::drag`] and [`Rex::download_dragged`] go the other way.
+//! - **Tunnels**: [`Rex::open_tunnel`] gives a [`Tunnel`], which comes back by itself after a lost
+//!   connection.
+//! - **Sound**: [`Rex::speaker`] and [`Rex::microphone`]. Opening a microphone takes a
+//!   [`UserAgreed`]: make one only after asking. [`State::sound`] says what is open now.
+//! - **What the server can make**: [`State::catalog`]. [`BlockType::needs`] says what the app has
+//!   to do for a type, and [`Catalog::actions_of`] what a person can do in it.
+//!
+//! Set [`Options::same_computer`] to false when the server is on another computer: only then are
+//! dropped files copied, and only then is there sound.
+//!
 //! Try it: `cargo run -p rex-client --example watch`.
 
 mod actions;
 mod backoff;
 mod calls;
+mod catalog;
 mod chain;
 mod change;
 mod connection;
 mod control;
+mod data;
 mod edit;
 mod error;
 mod events;
+mod files;
 mod hello;
+mod helper;
 mod ids;
 mod input;
 mod json;
@@ -92,6 +116,7 @@ mod requests;
 mod rex;
 mod shared;
 mod socket;
+mod sound;
 mod spec;
 mod state;
 mod status;
@@ -99,11 +124,16 @@ mod sync;
 mod terminal;
 #[cfg(test)]
 mod testing;
+mod transfer;
+mod tunnel;
 mod view;
+mod watchers;
 
 pub use calls::{BlockDetails, CurrentSize, Reopened};
+pub use catalog::{BlockAction, BlockType, Catalog, Needs};
 pub use error::{Error, Result};
 pub use events::BlockEvent;
+pub use files::{Cell, Downloaded, DragItem, Dropped, Entry, Folder, FolderStatus, Uploaded};
 pub use ids::*;
 pub use input::{Input, Key, KeyAction, Mods, Mouse, MouseAction, MouseButton, Pixel, Wheel};
 pub use layout::{Anchor, Place, Toward};
@@ -114,10 +144,13 @@ pub use requests::{
 pub use rex::{API_REVISION, Options, Reply, Rex, Updates};
 pub use shared::Update;
 pub use socket::default_socket;
+pub use sound::{Device, Microphone, SoundFollower, SoundInUse, SoundState, Speaker, UserAgreed};
 pub use spec::{BlockSpec, NewSplit, TermSize, Theme};
 pub use state::{ConnectionState, Server, State};
 pub use status::{BlockStatus, Process, Processes, Program, ProgramState, Progress};
 pub use terminal::{StreamSize, StreamTheme, TerminalOutput, TerminalStream};
+pub use transfer::{CopyProgress, Transfer, TransferControl};
+pub use tunnel::{Listen, Route, Target, Tunnel, TunnelFollower, TunnelPhase, TunnelState};
 pub use view::{
     Availability, Block, Content, Direction, Layer, Node, Rect, SHELL_FLAVOR, Session, Side, Split,
     TERMINAL_CREATOR, Window,

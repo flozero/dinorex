@@ -3,10 +3,15 @@
 //! `cargo test -p rex-client --test live -- --ignored`
 
 mod carry;
+mod catalog;
 mod client;
+mod files;
+mod folder;
 mod input;
 mod panes;
 mod reconnect;
 mod server;
 mod sessions;
+mod sound;
 mod terminal;
+mod tunnel;

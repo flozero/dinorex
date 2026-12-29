@@ -21,7 +21,7 @@ const OUTPUT: &str = "terminal";
 const MARGIN: Duration = Duration::from_secs(2);
 
 /// Asks for a ticket. Returns the first message of the connection.
-pub(super) async fn ask(
+pub(crate) async fn ask(
     shared: &Shared,
     session: &SessionId,
     block: &str,
