@@ -8,6 +8,7 @@ use crate::hints;
 use crate::palette;
 use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
 use crate::server_view::{empty_view, lost_connection};
+use crate::settings;
 use crate::sidebar::Sidebar;
 use crate::window_frame::{FLOATING_INSET, content_size, window_frame};
 use crate::windows::{self, WindowMemory};
@@ -63,6 +64,22 @@ pub fn notify(notice: Notice, cx: &mut App) {
                 shell
                     .workspace
                     .update(cx, |workspace, cx| workspace.notify(notice, cx))
+            });
+        }
+    });
+}
+
+/// What the notices on this topic said is over, in every window.
+pub fn dismiss(topic: &'static str, cx: &mut App) {
+    cx.defer(move |cx| {
+        for window in cx.windows() {
+            let Some(window) = window.downcast::<Shell>() else {
+                continue;
+            };
+            // It fails only when the window has just closed.
+            let _ = window.update(cx, |shell, _, cx| {
+                let notices = shell.workspace.read(cx).notices().clone();
+                notices.update(cx, |notices, cx| notices.dismiss_topic(topic, cx));
             });
         }
     });
@@ -225,7 +242,13 @@ impl Shell {
             .top(margins.top)
             .bottom(margins.bottom)
             .left(margins.left)
-            .right(margins.right);
+            .right(margins.right)
+            .child(notices);
+        // A question must stay over the settings, that can ask it.
+        let over = match self.workspace.read(cx).settings().is_some() {
+            true => deferred(over).with_priority(1).into_any_element(),
+            false => over.into_any_element(),
+        };
         div()
             .relative()
             .flex_none()
@@ -237,7 +260,7 @@ impl Shell {
             .pr(margins.right)
             .child(content)
             .children(lost)
-            .child(over.child(notices))
+            .child(over)
             .when(folded, |view| view.child(self.unfold_button(cx)))
             .into_any_element()
     }
@@ -377,6 +400,7 @@ impl Render for Shell {
         };
         let hints = hints::layer(&self.workspace, around_panes, window, cx);
         let palette = palette::layer(&self.workspace, window, cx);
+        let settings = settings::layer(&self.workspace, window, cx);
 
         let content = div()
             .id("workspace")
@@ -391,6 +415,7 @@ impl Render for Shell {
             )
             .children(side)
             .children(bar)
+            .children(settings)
             .children(hints)
             .children(popup)
             .children(palette)

@@ -20,6 +20,7 @@ mod prompts;
 mod remote;
 mod reorder;
 mod server_view;
+mod settings;
 mod shell;
 mod sidebar;
 mod tab_parts;
@@ -86,7 +87,8 @@ fn open(memory: Memory, folder: Option<PathBuf>, cx: &mut App) {
             remote::start(&core, cx);
             prompts::start(&core, cx);
             palette::recent_paths::init(memory.recent_paths.clone(), cx);
-            windows::restore(core, memory, cx)
+            windows::restore(core, memory, cx);
+            settings::follow_mistakes(cx)
         }
         Err(error) => {
             eprintln!("dinorex: {error}");

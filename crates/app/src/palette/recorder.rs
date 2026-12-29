@@ -23,7 +23,7 @@ pub struct Recorder {
 }
 
 #[derive(Debug, PartialEq)]
-enum Heard {
+pub enum Heard {
     Nothing,
     Cancel,
     Save,
@@ -54,7 +54,7 @@ impl Recorder {
     }
 
     /// What uses these keys already.
-    fn others(&self, cx: &App) -> Vec<Binding> {
+    pub fn others(&self, cx: &App) -> Vec<Binding> {
         if self.keys.is_empty() {
             return Vec::new();
         }
@@ -69,7 +69,7 @@ impl Recorder {
     }
 
     /// `is_used`: the keys recorded until now do something else.
-    fn press(&mut self, press: &Press, is_used: bool) -> Heard {
+    pub fn press(&mut self, press: &Press, is_used: bool) -> Heard {
         if press.held {
             return Heard::Nothing;
         }
@@ -110,7 +110,7 @@ impl Recorder {
         Heard::Nothing
     }
 
-    fn save(&self, cx: &mut App) -> Result<(), String> {
+    pub fn save(&self, cx: &mut App) -> Result<(), String> {
         let shortcuts = keymap::shared(cx).clone();
         shortcuts.update(cx, |shortcuts, cx| {
             if let Some(old) = &self.old {
@@ -201,13 +201,19 @@ impl Recorder {
 }
 
 impl Workspace {
-    /// Gives a key to the recorder. Returns false when nothing is recorded.
+    /// Gives a key to the recorder, of the palette or of the settings. Returns false when nothing
+    /// is recorded.
     pub(crate) fn record(
         &mut self,
         press: &Press,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(screen) = self.settings().cloned()
+            && screen.update(cx, |screen, cx| screen.hear(press, window, cx))
+        {
+            return true;
+        }
         let Some(palette) = &mut self.palette else {
             return false;
         };

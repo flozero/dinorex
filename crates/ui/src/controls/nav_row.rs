@@ -1,7 +1,7 @@
 //! A page in the list beside the settings.
 
 use super::focus_ring;
-use crate::{Glyph, TextRole, Theme, Typography};
+use crate::{Glyph, TextRole, Theme, Tooltip, Typography};
 use gpui::{
     App, ClickEvent, ElementId, FontWeight, IntoElement, ParentElement, RenderOnce, SharedString,
     Styled, Window, div, prelude::*, px, rgb, white,
@@ -21,6 +21,7 @@ pub fn nav_row(
         icon,
         color,
         label: label.into(),
+        tooltip: None,
         selected: false,
         on_click: None,
     }
@@ -32,11 +33,18 @@ pub struct NavRow {
     icon: Glyph,
     color: u32,
     label: SharedString,
+    tooltip: Option<SharedString>,
     selected: bool,
     on_click: Option<OnClick>,
 }
 
 impl NavRow {
+    /// For a row without its label.
+    pub fn tooltip(mut self, tooltip: Option<impl Into<SharedString>>) -> Self {
+        self.tooltip = tooltip.map(Into::into);
+        self
+    }
+
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -75,6 +83,9 @@ impl RenderOnce for NavRow {
             .map(|row| match self.selected {
                 true => row.bg(text.opacity(0.08)).font_weight(FontWeight::SEMIBOLD),
                 false => row.hover(|row| row.bg(text.opacity(0.04))),
+            })
+            .when_some(self.tooltip, |row, tooltip| {
+                row.tooltip(Tooltip::new(tooltip).build())
             })
             .when_some(self.on_click, |row, on_click| row.on_click(on_click))
             .child(tile)

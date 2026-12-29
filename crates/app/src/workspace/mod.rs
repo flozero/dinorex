@@ -32,6 +32,7 @@ use crate::hints::Hints;
 use crate::keymap::{self, Keys};
 use crate::palette::{Openers, Palette};
 use crate::prompts;
+use crate::settings::Panel;
 use crate::windows::{self, WindowMemory};
 use carry::Sent;
 use dinorex_term_view::TerminalView;
@@ -73,6 +74,7 @@ pub struct Workspace {
     popup: Option<OpenPopup>,
     pub(crate) palette: Option<Palette>,
     pub openers: Openers,
+    pub(crate) panel: Panel,
     /// What the question on screen is about, and where its button is.
     asked: Option<(Named, Target)>,
     /// Finds out whether a close needs a question.
@@ -161,6 +163,7 @@ impl Workspace {
             popup: None,
             palette: None,
             openers: Openers::default(),
+            panel: Panel::default(),
             asked: None,
             asking: None,
             notices: cx.new(|_| NoticeArea::new(shortcut)),
@@ -209,8 +212,11 @@ impl Workspace {
         &self.focus
     }
 
-    /// Gives the keyboard back to the panes.
+    /// Gives the keyboard back to the panes, or to the settings that are over them.
     pub fn take_focus(&self, window: &mut Window, cx: &mut App) {
+        if let Some(settings) = self.settings() {
+            return settings.focus_handle(cx).focus(window, cx);
+        }
         let focus = self.keyboard.as_ref().unwrap_or(&self.focus);
         focus.focus(window, cx);
     }

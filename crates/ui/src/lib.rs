@@ -52,7 +52,7 @@ pub use settings::*;
 pub use terminal_colors::TerminalColors;
 pub use text_field::{text_field, text_field_colored};
 pub use theme::{Palette, Surfaces, Theme};
-pub use themes::{Themes, preview_theme};
+pub use themes::{Themes, preview_theme, try_theme};
 pub use tooltip::Tooltip;
 pub use typography::{ICON_FONT, TextRole, Typography, UI_FONT, text_width, ui_font_size};
 pub use working::{Working, working};

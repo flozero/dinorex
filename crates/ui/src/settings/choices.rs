@@ -33,6 +33,8 @@ macro_rules! choices {
         }
 
         impl $kind {
+            pub const ALL: &[Self] = &[$(Self::$variant,)+];
+            /// The same, in the same order, as a list shows them.
             pub const CHOICES: &[Choice] = &[$(Choice { name: $name, label: $label },)+];
 
             pub fn name(self) -> &'static str {

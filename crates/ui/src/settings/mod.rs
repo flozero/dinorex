@@ -35,7 +35,7 @@ pub use store::{
     preview_settings, reset_setting, reset_settings, settings_file, settings_problem,
     update_settings,
 };
-pub use value::{Choice, Stored};
+pub use value::{Choice, Stored, number};
 
 use gpui::{App, Global, Pixels, SharedString, px};
 use std::time::Duration;

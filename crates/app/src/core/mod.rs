@@ -146,6 +146,10 @@ impl Core {
         &self.state
     }
 
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
     pub fn rex(&self) -> &Rex {
         &self.rex
     }

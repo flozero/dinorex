@@ -16,7 +16,10 @@ pub fn import_theme(file: &Path, folder: &Path) -> Result<ThemeFile, String> {
         return Err(format!("There is already a theme \"{}\".", theme.name));
     }
     write(&copy, &theme)?;
-    Ok(theme)
+    Ok(ThemeFile {
+        file: Some(copy),
+        ..theme
+    })
 }
 
 fn write(file: &Path, theme: &ThemeFile) -> Result<(), String> {
@@ -48,7 +51,25 @@ pub fn save_theme(
     if theme.name != name {
         rename_in_settings(&theme.name, &saved.name, cx);
     }
+    add_theme(
+        ThemeFile {
+            file: Some(file),
+            ..saved
+        },
+        cx,
+    );
     Ok(())
+}
+
+/// Shows a theme that was just written, without waiting for the folder to tell.
+pub fn add_theme(theme: ThemeFile, cx: &mut App) {
+    let themes = cx.global_mut::<Themes>();
+    themes.of_user.retain(|other| other.name != theme.name);
+    themes.of_user.push(theme);
+    themes
+        .of_user
+        .sort_by_key(|theme| theme.name.to_lowercase());
+    crate::refresh_theme(cx);
 }
 
 fn check_name(name: &str, theme: &ThemeFile, themes: &Themes) -> Result<(), String> {
@@ -58,7 +79,7 @@ fn check_name(name: &str, theme: &ThemeFile, themes: &Themes) -> Result<(), Stri
     if name.contains('/') || name.starts_with('.') || name.ends_with('~') || has_ending(name) {
         return Err(format!("A file cannot have the name \"{name}\"."));
     }
-    let is_same = theme.name.to_lowercase() == name.to_lowercase();
+    let is_same = theme.file.is_some() && theme.name.to_lowercase() == name.to_lowercase();
     match themes.find(name) {
         Some(_) if !is_same => Err(format!("There is already a theme \"{name}\".")),
         _ => Ok(()),

@@ -6,6 +6,7 @@ use super::do_it::*;
 use super::needs::Need::{self, *};
 use super::{Action, Category, Refuse, Run};
 use crate::palette::{ActionList, GoTo, InsertPath};
+use crate::settings::{Route, copy_debug_info};
 use crate::workspace::Workspace;
 use dinorex_term_view::{self as term, TerminalView};
 use rex_client::Toward::{Down, Left, Right, Up};
@@ -22,6 +23,17 @@ const fn action(
         title,
         category,
         keywords,
+        run,
+        ..Action::EMPTY
+    }
+}
+
+impl Action {
+    pub(super) const EMPTY: Self = Self {
+        name: "",
+        title: "",
+        category: Category::App,
+        keywords: "",
         params: &[],
         repeats: false,
         asks: false,
@@ -30,11 +42,10 @@ const fn action(
         opens_page: false,
         needs: &[],
         refuse: None,
-        run,
-    }
-}
+        run: |_, _, _, _| {},
+        setting: None,
+    };
 
-impl Action {
     const fn takes(mut self, params: &'static [Param]) -> Self {
         self.params = params;
         self
@@ -102,6 +113,14 @@ pub const ACTIONS: &[Action] = &[
     action("client.server.restart", "Restart Server…", Category::App, "stop start daemon reboot", restart_server),
     action("client.url.open", "Open URL", Category::App, "link web browser address", open_url).takes(&[needs("url", Kind::Text)]).only_if(no_address),
     action("client.version.copy", "Copy Version Info", Category::App, "about build number release", copy_version),
+
+    // Settings
+    action("client.settings", "Settings…", Category::Settings, "preferences options configure", open_settings).takes(&[may_have("page", Kind::Text)]).only_if(no_such_page),
+    action("client.diagnostics", "Server and Diagnostics…", Category::Settings, "status logs mistakes problems", |w, _, window, cx| w.open_settings(Route::named("server"), window, cx)),
+    action("client.debug.copy", "Copy Debug Info", Category::Settings, "report bug versions clipboard", |w, _, _, cx| copy_debug_info(&w.core().clone(), cx)),
+    action("client.theme.change", "Change Theme…", Category::Settings, "colors palette choose", change_theme).takes(&[may_have("name", Kind::Text)]).only_if(no_such_theme).opens_page(),
+    action("client.theme.import", "Import Theme", Category::Settings, "ghostty iterm file colors", import_theme).takes(&[needs("path", Kind::Text)]),
+    action("client.appearance.switch_mode", "Switch between Light and Dark", Category::Settings, "appearance night day scheme", switch_mode).takes(&[may_have("mode", Kind::OneOf(&["light", "dark", "toggle"]))]),
 
     // Session
     action("session.new", "New Session", Category::Session, "create add", |w, _, _, cx| w.new_session(None, cx)).needs(&[Server, AllTabs]),

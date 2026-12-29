@@ -23,11 +23,11 @@ mod iterm;
 mod of_user;
 
 pub(crate) use ghostty::color_of;
-pub use of_user::{free_name, import_theme, remove_theme, save_theme};
+pub use of_user::{add_theme, free_name, import_theme, remove_theme, save_theme};
 
 use crate::color::{hue, is_dark};
 use crate::settings::files;
-use crate::{Settings, TerminalColors, Theme};
+use crate::{ColorScheme, Settings, TerminalColors, Theme};
 use futures::StreamExt;
 use gpui::{App, Global, SharedString};
 use std::path::{Path, PathBuf};
@@ -58,6 +58,15 @@ impl ThemeFile {
     /// Whether it goes with the dark themes.
     pub fn is_dark(&self) -> bool {
         is_dark(hue(self.colors.background))
+    }
+
+    /// The same colors under another name, without a file yet.
+    pub fn copy(&self, name: SharedString) -> Self {
+        Self {
+            name,
+            file: None,
+            ..self.clone()
+        }
     }
 }
 
@@ -153,15 +162,29 @@ fn find<'a>(themes: &'a [ThemeFile], name: &str) -> Option<&'a ThemeFile> {
 /// Shows a theme before the user chooses it, in the place of the light or the dark one: the one
 /// that is on screen. See [`crate::cancel_preview`] and [`crate::keep_preview`].
 pub fn preview_theme(name: &str, cx: &mut App) {
-    let name = SharedString::from(name.to_owned());
     let dark = Theme::get(cx).dark;
+    crate::preview_settings(cx, |settings| use_theme(settings, name, dark));
+}
+
+/// The same for the light or the dark one, whatever is on screen: the window turns light or dark
+/// until the end of the preview.
+pub fn try_theme(name: &str, dark: bool, cx: &mut App) {
     crate::preview_settings(cx, |settings| {
-        settings.follow_omarchy = false;
-        match dark {
-            true => settings.dark_theme = name,
-            false => settings.light_theme = name,
-        }
+        use_theme(settings, name, dark);
+        settings.color_scheme = match dark {
+            true => ColorScheme::Dark,
+            false => ColorScheme::Light,
+        };
     });
+}
+
+fn use_theme(settings: &mut Settings, name: &str, dark: bool) {
+    let name = SharedString::from(name.to_owned());
+    settings.follow_omarchy = false;
+    match dark {
+        true => settings.dark_theme = name,
+        false => settings.light_theme = name,
+    }
 }
 
 /// Shows the colors of a theme that is not saved yet. `None` ends it.

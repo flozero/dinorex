@@ -111,6 +111,8 @@ const LINES: &[Line] = &[
     both("cmd+w", "alt+w", "client.close"),
     both("shift+cmd+.", "ctrl+shift+.", "client.notice.dismiss"),
 
+    both("cmd+,", "ctrl+,", "client.settings"),
+    both("shift+cmd+,", "ctrl+shift+,", "client.diagnostics"),
     both("cmd+n", "alt+n", "session.new"),
     both("shift+cmd+p", "ctrl+shift+p", "client.palette.toggle"),
     both("cmd+k", "alt+k", "session.switch"),

@@ -122,9 +122,10 @@ pub fn reset_setting(name: &str, cx: &mut App) -> Result<(), String> {
 }
 
 /// Gives all these settings their default values again.
-pub fn reset_settings(settings: impl Iterator<Item = &'static Setting> + Clone, cx: &mut App) {
+pub fn reset_settings(settings: impl Iterator<Item = &'static Setting>, cx: &mut App) {
+    let settings: Vec<_> = settings.collect();
     update_settings(cx, |now| {
-        for setting in settings.clone() {
+        for setting in &settings {
             setting.reset(now);
         }
     });
