@@ -4,8 +4,8 @@ use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
 use collections::FxHashMap;
 use gpui::{
-    AtlasTextureId, Bounds, DevicePixels, GpuSpecs, PaintedPath, PrimitiveBatch, ScaledPixels,
-    Scene, Size, get_gamma_correction_ratios, quad_depth, quad_depth_scale,
+    AtlasTextureId, Bounds, DevicePixels, GpuSpecs, PaintedPath, PrimitiveBatch, RoundedClip,
+    ScaledPixels, Scene, Size, get_gamma_correction_ratios, quad_depth, quad_depth_scale,
 };
 use log::warn;
 #[cfg(not(target_family = "wasm"))]
@@ -159,6 +159,8 @@ struct InstanceAllocation {
 }
 
 struct InstanceBindings {
+    // HERDR: every pipeline can look up the scene's rounded clips.
+    globals: wgpu::BindGroup,
     quads: InstanceBinding,
     shadows: InstanceBinding,
     path_tiles: PathTileBinding,
@@ -200,7 +202,6 @@ struct WgpuResources {
     atlas_sampler: wgpu::Sampler,
     atlas_texture_bind_groups: FxHashMap<AtlasTextureId, CachedTextureBindGroup>,
     globals_buffer: wgpu::Buffer,
-    globals_bind_group: wgpu::BindGroup,
     instance_data: InstanceData,
 }
 
@@ -537,10 +538,7 @@ impl WgpuRendererCore {
         device: &wgpu::Device,
         uses_webgl_instance_data: bool,
     ) -> WgpuBindGroupLayouts {
-        let globals =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("globals_layout"),
-                entries: &[
+        let mut globals_entries = vec![
                     wgpu::BindGroupLayoutEntry {
                         binding: 0,
                         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -565,8 +563,7 @@ impl WgpuRendererCore {
                         },
                         count: None,
                     },
-                ],
-            });
+        ];
 
         let instance_data_entry = wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -586,6 +583,18 @@ impl WgpuRendererCore {
             },
             count: None,
         };
+
+        // WebGL has no storage buffers, and does without rounded clips.
+        if !uses_webgl_instance_data {
+            globals_entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                ..instance_data_entry
+            });
+        }
+        let globals = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("globals_layout"),
+            entries: &globals_entries,
+        });
 
         let instances = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("instances_layout"),
@@ -1421,28 +1430,6 @@ impl WgpuRendererCore {
                 device.limits().min_storage_buffer_offset_alignment as u64,
             )
         };
-        let globals_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("globals_bind_group"),
-            layout: &bind_group_layouts.globals,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &globals_buffer,
-                        offset: 0,
-                        size: NonZeroU64::new(globals_size),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &globals_buffer,
-                        offset: gamma_offset,
-                        size: NonZeroU64::new(gamma_size),
-                    }),
-                },
-            ],
-        });
         let max_texture_size = device.limits().max_texture_dimension_2d;
 
         Self {
@@ -1454,7 +1441,6 @@ impl WgpuRendererCore {
                 atlas_sampler,
                 atlas_texture_bind_groups: FxHashMap::default(),
                 globals_buffer,
-                globals_bind_group,
                 instance_data,
             },
             atlas,
@@ -1619,7 +1605,7 @@ impl WgpuRendererCore {
                 }),
                 ..Default::default()
             });
-            pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
+            pass.set_bind_group(0, &instance_bindings.globals, &[]);
 
             self.draw_instances(
                 &instance_bindings.quads,
@@ -1773,12 +1759,12 @@ impl WgpuRendererCore {
         scene: &Scene,
         instance_offset: &mut u64,
     ) -> Result<InstanceBindings> {
+        // Quads must stay first in the buffer, see `record_frame`.
+        let quads =
+            self.write_instance_binding("quads_bind_group", instance_offset, &scene.quads)?;
         Ok(InstanceBindings {
-            quads: self.write_instance_binding(
-                "quads_bind_group",
-                instance_offset,
-                &scene.quads,
-            )?,
+            globals: self.write_globals_binding(scene, instance_offset)?,
+            quads,
             shadows: self.write_instance_binding(
                 "shadows_bind_group",
                 instance_offset,
@@ -2046,6 +2032,51 @@ impl WgpuRendererCore {
             bind_group,
             first_instance: allocation.first_instance,
         })
+    }
+
+    fn write_globals_binding(
+        &mut self,
+        scene: &Scene,
+        instance_offset: &mut u64,
+    ) -> Result<wgpu::BindGroup> {
+        // A binding holds at least one record, even if no primitive names it.
+        let unused = [RoundedClip::default()];
+        let clips = match scene.rounded_clips() {
+            [] => &unused,
+            clips => clips,
+        };
+        let clips = self.write_instance_data(instance_offset, clips)?;
+        let resources = self.resources();
+        let uniform = |offset, size| {
+            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: &resources.globals_buffer,
+                offset,
+                size: NonZeroU64::new(size as u64),
+            })
+        };
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform(0, std::mem::size_of::<GlobalParams>()),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: uniform(self.gamma_offset, std::mem::size_of::<GammaParams>()),
+            },
+        ];
+        if !self.uses_webgl_instance_data {
+            entries.push(wgpu::BindGroupEntry {
+                binding: 2,
+                resource: self.instance_binding_resource(&clips),
+            });
+        }
+        Ok(resources
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("globals_bind_group"),
+                layout: &resources.bind_group_layouts.globals,
+                entries: &entries,
+            }))
     }
 
     fn write_path_tiles(
@@ -2653,7 +2684,7 @@ mod tests {
     use super::*;
     use gpui::{
         BorderStyle, ColorSpace, ContentMask, Corners, Edges, Hsla, MonochromeSprite, PathCurve,
-        PathPaint, PathTile, Point, PolychromeSprite, Quad, Shadow, Size, SubpixelSprite,
+        PathPaint, PathTile, Point, PolychromeSprite, Quad, RoundedClipId, Shadow, Size, SubpixelSprite,
         Underline, linear_color_stop, linear_gradient,
     };
     #[cfg(target_os = "linux")]
@@ -2688,6 +2719,8 @@ mod tests {
             border_color: color,
             corner_radii: Corners::default(),
             border_widths: Edges::default(),
+            clip: RoundedClipId::NONE,
+            pad: [0; 3],
         }
     }
 
@@ -2837,15 +2870,16 @@ mod tests {
 
     #[test]
     fn webgl_record_sizes_match_shader_word_strides() {
-        assert_eq!(std::mem::size_of::<Quad>(), 40 * 4);
-        assert_eq!(std::mem::size_of::<Shadow>(), 28 * 4);
+        assert_eq!(std::mem::size_of::<Quad>(), 44 * 4);
+        assert_eq!(std::mem::size_of::<Shadow>(), 32 * 4);
         assert_eq!(std::mem::size_of::<PathTile>(), 14 * 4);
         assert_eq!(std::mem::size_of::<PathCurve>(), 10 * 4);
         assert_eq!(std::mem::size_of::<PathPaint>(), 28 * 4);
         assert_eq!(std::mem::size_of::<Underline>(), 16 * 4);
-        assert_eq!(std::mem::size_of::<MonochromeSprite>(), 28 * 4);
+        assert_eq!(std::mem::size_of::<MonochromeSprite>(), 30 * 4);
         assert_eq!(std::mem::size_of::<SubpixelSprite>(), 28 * 4);
         assert_eq!(std::mem::size_of::<PolychromeSprite>(), 24 * 4);
+        assert_eq!(std::mem::size_of::<RoundedClip>(), 14 * 4);
     }
 
     #[test]
@@ -2915,6 +2949,8 @@ mod tests {
                 bottom: 32.0.into(),
                 left: 33.0.into(),
             },
+            clip: RoundedClipId::NONE,
+            pad: [0; 3],
         };
 
         let bytes = unsafe { WgpuRendererCore::instance_bytes(std::slice::from_ref(&quad)) };
@@ -2962,6 +2998,10 @@ mod tests {
                 31.0_f32.to_bits(),
                 32.0_f32.to_bits(),
                 33.0_f32.to_bits(),
+                0,
+                0,
+                0,
+                0,
             ]
         );
     }

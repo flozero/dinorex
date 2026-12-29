@@ -4,6 +4,7 @@ use crate::DebugFrameOverlayMode;
 use crate::Inspector;
 #[cfg(feature = "profiler")]
 use crate::profiler;
+use crate::scene_effects::SceneTransform;
 use crate::subscription::SingleSubscriberSet;
 use crate::taffy::TaffyLayoutEngine;
 use crate::{
@@ -17,7 +18,7 @@ use crate::{
     MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent, PaintedPath, Path,
     Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow,
     Point, PolychromeSprite, Priority, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams,
-    RenderImage, RenderImageParams, RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR,
+    RenderImage, RenderImageParams, RenderSvgParams, Replay, ResizeEdge, RoundedClip, RoundedClipId, SMOOTH_SVG_SCALE_FACTOR,
     SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size,
     SpriteAnimation, SpriteAnimationId, StrikethroughStyle, Style, SubpixelSprite, Subscription,
     SystemWindowTab, SystemWindowTabController, TabStopMap, Task, TextInputConfiguration,
@@ -3735,7 +3736,7 @@ impl Window {
     fn underline(&self, origin: Point<Pixels>, width: Pixels, style: &UnderlineStyle) -> Underline {
         Underline {
             order: 0,
-            pad: 0,
+            clip: RoundedClipId::NONE,
             bounds: self.underline_bounds(origin, width, style),
             content_mask: self.snapped_content_mask(),
             color: style
@@ -4741,6 +4742,82 @@ impl Window {
         }
     }
 
+    /// HERDR: like [`Self::with_content_mask`], and also hides what `f` paints
+    /// outside the rounded corners of `bounds`.
+    pub fn with_rounded_clip<R>(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let radii = corner_radii.clamp_radii_for_quad_size(bounds.size);
+        self.with_clip(bounds, radii, Edges::default(), f)
+    }
+
+    /// HERDR: like [`Self::with_content_mask`], and also fades what `f` paints
+    /// out over the given distance from each edge of `bounds`.
+    pub fn with_fading_edges<R>(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        fade: Edges<Pixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.with_clip(bounds, Corners::default(), fade, f)
+    }
+
+    fn with_clip<R>(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        fade: Edges<Pixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.with_content_mask(Some(ContentMask { bounds }), |window| {
+            if corner_radii == Corners::default() && fade == Edges::default() {
+                return f(window);
+            }
+            let scale_factor = window.scale_factor();
+            let clip = RoundedClip {
+                bounds: window.cover_bounds(bounds),
+                corner_radii: corner_radii.scale(scale_factor),
+                fade: fade.scale(scale_factor),
+                ..Default::default()
+            };
+            let outer = window.next_frame.scene.enter_rounded_clip(clip);
+            let result = f(window);
+            window.next_frame.scene.leave_rounded_clip(outer);
+            result
+        })
+    }
+
+    /// HERDR: paints what `f` paints scaled around `center`, for animations.
+    /// Layout and mouse areas keep their unscaled place. Call it in prepaint and
+    /// in paint with the same values, so that cached views notice the change.
+    pub fn with_scale<R>(
+        &mut self,
+        center: Point<Pixels>,
+        scale: f32,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.invalidator.debug_assert_paint_or_prepaint();
+        if scale == 1. {
+            return f(self);
+        }
+        // A scale of 0 has no inverse for the content mask.
+        let scale = scale.max(0.001);
+        let scale_factor = self.scale_factor();
+        let transform = SceneTransform::around(center.scale(scale_factor), scale);
+        let mask = ContentMask {
+            bounds: transform.unapply(self.content_mask().bounds, scale_factor),
+        };
+        self.content_mask_stack.push(mask);
+        let outer = self.next_frame.scene.enter_transform(transform);
+        let result = f(self);
+        self.next_frame.scene.leave_transform(outer);
+        self.content_mask_stack.pop();
+        result
+    }
+
     /// Updates the global element offset relative to the current offset. This is used to implement
     /// scrolling. This method should only be called during the prepaint phase of element drawing.
     pub fn with_element_offset<R>(
@@ -4773,7 +4850,8 @@ impl Window {
         result
     }
 
-    pub(crate) fn with_element_opacity<R>(
+    /// Multiplies the opacity of everything `f` paints.
+    pub fn with_element_opacity<R>(
         &mut self,
         opacity: Option<f32>,
         f: impl FnOnce(&mut Self) -> R,
@@ -5156,12 +5234,13 @@ impl Window {
                 // Leave room for the tail of the blur.
                 bounds: shape_bounds.dilate(blur_radius * 3.),
                 content_mask,
-                corner_radii: Corners::default(),
+                corner_radii: corner_radii.scale(scale_factor),
                 color: shadow.color.opacity(opacity),
                 shape_bounds,
                 shape_corner_radii: corner_radii.scale(scale_factor),
                 inset: false.into(),
-                pad: 0,
+                clip: RoundedClipId::NONE,
+                element_bounds: self.snap_bounds(bounds),
             });
         }
     }
@@ -5206,7 +5285,8 @@ impl Window {
                 shape_bounds: self.cover_bounds(hole),
                 shape_corner_radii: hole_corner_radii.scale(scale_factor),
                 inset: true.into(),
-                pad: 0,
+                clip: RoundedClipId::NONE,
+                element_bounds,
             });
         }
     }
@@ -5277,6 +5357,8 @@ impl Window {
             corner_radii: quad.corner_radii.scale(self.scale_factor()),
             border_widths: snapped_border_widths,
             border_style: quad.border_style,
+            clip: RoundedClipId::NONE,
+            pad: [0; 3],
         };
         self.insert_quad(quad);
     }
@@ -5381,6 +5463,19 @@ impl Window {
         let content_mask = self.content_mask();
         let opacity = self.element_opacity();
         let color: Background = color.into();
+        // HERDR: paths are cut into tiles for their final size.
+        let transform = self.next_frame.scene.current_transform();
+        let (path, content_mask) = if transform.is_unit() {
+            (path, content_mask)
+        } else {
+            let offset = transform.offset.map(|value| value.0 / scale_factor);
+            let bounds = transform.bounds(content_mask.bounds.scale(scale_factor));
+            let bounds = bounds.map(|value| Pixels(value.0 / scale_factor));
+            (
+                path.transformed(transform.scale, offset),
+                ContentMask { bounds },
+            )
+        };
         self.next_frame.scene.insert_primitive(PaintedPath::new(
             path,
             scale_factor,
@@ -5424,7 +5519,7 @@ impl Window {
 
         self.next_frame.scene.insert_primitive(Underline {
             order: 0,
-            pad: 0,
+            clip: RoundedClipId::NONE,
             bounds,
             content_mask: self.snapped_content_mask(),
             thickness: self.snap_stroke(style.thickness),
@@ -5498,7 +5593,7 @@ impl Window {
             if subpixel_rendering {
                 self.next_frame.scene.insert_primitive(SubpixelSprite {
                     order: 0,
-                    pad: 0,
+                    clip: RoundedClipId::NONE,
                     bounds,
                     content_mask,
                     color: color.opacity(element_opacity),
@@ -5514,6 +5609,8 @@ impl Window {
                     color: color.opacity(element_opacity),
                     tile,
                     transformation: TransformationMatrix::unit(),
+                    clip: RoundedClipId::NONE,
+                    pad: 0,
                 });
             }
         }
@@ -5616,7 +5713,7 @@ impl Window {
 
             self.next_frame.scene.insert_primitive(PolychromeSprite {
                 order: 0,
-                pad: 0,
+                clip: RoundedClipId::NONE,
                 grayscale: false.into(),
                 bounds,
                 corner_radii: Default::default(),
@@ -5709,6 +5806,8 @@ impl Window {
             color: color.opacity(element_opacity),
             tile,
             transformation,
+            clip: RoundedClipId::NONE,
+            pad: 0,
         };
         match animation {
             Some(animation) => self
@@ -5821,7 +5920,7 @@ impl Window {
 
         self.next_frame.scene.insert_primitive(PolychromeSprite {
             order: 0,
-            pad: 0,
+            clip: RoundedClipId::NONE,
             grayscale: grayscale.into(),
             bounds: visible_bounds_snapped,
             content_mask,
@@ -10972,7 +11071,7 @@ mod tests {
         assert_eq!(actual.thickness, expected.thickness);
         assert_eq!(actual.wavy, expected.wavy);
         assert_eq!(actual.color, expected.color);
-        assert_eq!(actual.pad, expected.pad);
+        assert_eq!(actual.clip, expected.clip);
     }
 
     fn underline_device_columns(underlines: &[Underline]) -> Vec<i32> {

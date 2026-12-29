@@ -46,3 +46,9 @@ fn load_mono_sprite(instance_id: u32) -> MonochromeSprite {
 fn load_poly_sprite(instance_id: u32) -> PolychromeSprite {
     return b_poly_sprites[instance_id];
 }
+
+@group(0) @binding(2) var<storage, read> b_rounded_clips: array<RoundedClip>;
+
+fn load_rounded_clip(index: u32) -> RoundedClip {
+    return b_rounded_clips[index];
+}
