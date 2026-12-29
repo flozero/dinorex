@@ -52,6 +52,8 @@ pub enum TerminalEvent {
     Closed(Option<String>),
     /// The server does not take a paste this large.
     PasteTooLarge,
+    /// The program that asked for the clipboard is not there any more: it was not given.
+    ClipboardKept,
     /// A large paste did not arrive.
     PasteFailed(rex_client::Error),
 }

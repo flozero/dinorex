@@ -26,7 +26,12 @@ pub fn follow(terminal: &Terminal, cx: &Context<TerminalView>) -> Task<()> {
     let mut queries = terminal.clipboard_queries();
     cx.spawn(async move |view, cx| {
         while let Some(query) = queries.next().await {
-            let asked = view.update(cx, |view, cx| view.ask_to_read_clipboard(query, cx));
+            let Ok(program) = view.read_with(cx, |view, _| view.running()) else {
+                return;
+            };
+            let program = program.await;
+            let request = Request { query, program };
+            let asked = view.update(cx, |view, cx| view.ask_to_read_clipboard(request, cx));
             if asked.is_err() {
                 return;
             }
@@ -37,25 +42,20 @@ pub fn follow(terminal: &Terminal, cx: &Context<TerminalView>) -> Task<()> {
 impl TerminalView {
     /// Only a program of the terminal in use can ask, and one thing at a time. The others get no
     /// answer, as with a refusal.
-    fn ask_to_read_clipboard(&mut self, query: ClipboardQuery, cx: &mut Context<Self>) {
+    fn ask_to_read_clipboard(&mut self, request: Request, cx: &mut Context<Self>) {
         if self.told_focus && self.question.is_none() {
-            let program = self.program();
-            self.ask(Prompt::ReadClipboard(Request { query, program }), cx);
+            self.ask(Prompt::ReadClipboard(request), cx);
         }
     }
 
-    fn program(&self) -> Option<Process> {
-        let state = self.rex.state();
-        state.blocks.get(&self.block)?.process.clone()
+    /// The program in the foreground now. The state of the client can be a little behind.
+    fn running(&self) -> impl Future<Output = Option<Process>> + use<> {
+        let processes = self.rex.processes(&self.session, &self.block);
+        async move { processes.await.ok()?.foreground }
     }
 
     /// The user said yes.
     pub(crate) fn give_clipboard(&mut self, request: Request, cx: &mut Context<Self>) {
-        let pid = |program: Option<Process>| program.map(|program| program.pid);
-        // The answer would be typed in the shell or in another program.
-        if pid(request.program) != pid(self.program()) {
-            return;
-        }
         let read = match request.query.is_primary() {
             true => cx.read_from_primary_async(),
             false => {
@@ -64,15 +64,24 @@ impl TerminalView {
                     .spawn(async move { read.await.ok().flatten() })
             }
         };
-        let query = request.query;
         cx.spawn(async move |view, cx| {
             let text = read.await.as_ref().and_then(ClipboardItem::text);
-            let answer = query.answer(&STANDARD.encode(text.unwrap_or_default()));
-            let Ok(written) = view.read_with(cx, |view, _| {
-                let data = json!({ "data": answer });
+            let answer = STANDARD.encode(text.unwrap_or_default());
+            let data = json!({ "data": request.query.answer(&answer) });
+            // Last, because reading can take time: the answer would be typed in the shell or in
+            // another program.
+            let Ok(running) = view.read_with(cx, |view, _| view.running()) else {
+                return;
+            };
+            if !is_same(request.program.as_ref(), running.await.as_ref()) {
+                let _ = view.update(cx, |_, cx| cx.emit(TerminalEvent::ClipboardKept));
+                return;
+            }
+            let write = |view: &TerminalView| {
                 view.rex
                     .call_block(&view.session, &view.block, "write", data)
-            }) else {
+            };
+            let Ok(written) = view.read_with(cx, |view, _| write(view)) else {
                 return;
             };
             match written.await {
@@ -85,4 +94,9 @@ impl TerminalView {
         })
         .detach();
     }
+}
+
+/// Two programs that nobody knows are not the same one.
+fn is_same(asked: Option<&Process>, running: Option<&Process>) -> bool {
+    asked.is_some_and(|asked| running.is_some_and(|running| running.pid == asked.pid))
 }

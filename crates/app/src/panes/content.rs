@@ -144,6 +144,12 @@ impl PaneContent {
                 self.workspace
                     .update(cx, |workspace, cx| workspace.notify(notice, cx));
             }
+            TerminalEvent::ClipboardKept => {
+                let notice = Notice::new(NoticeKind::Warning, "Clipboard Not Shared")
+                    .detail("The program that asked for it is not there any more.");
+                self.workspace
+                    .update(cx, |workspace, cx| workspace.notify(notice, cx));
+            }
             TerminalEvent::PasteFailed(error) => crate::failure::tell(error, cx),
             // Titles, bells and ends of programs are in the state of the core.
             _ => {}

@@ -502,7 +502,11 @@ fn only_a_yes_gives_the_clipboard(cx: &mut TestAppContext) {
     used.wait(cx, |view| view.question.is_some());
     calm();
     cx.simulate_keystrokes("enter");
-    assert!(used.view.read_with(cx, |view, _| view.question.is_none()));
+    assert!(!is_asked(&used, cx));
+    // Without a server nobody knows which program it is.
+    rest(cx);
+    let mut events = used.events.try_iter();
+    assert!(events.any(|event| event == TerminalEvent::ClipboardKept));
 }
 
 #[gpui::test]
