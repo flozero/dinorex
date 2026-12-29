@@ -6,6 +6,9 @@ use crate::keymap::{self, Key};
 use gpui::{App, ClipboardItem};
 use serde_json::json;
 
+/// After this long, the client gives up on an answer.
+const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// An app with one session of this many tabs, whose panes run `cat`.
 pub struct Keyboard<'a> {
     server: Server,
@@ -535,6 +538,35 @@ fn the_shortcuts_of_init_lua_come_back_with_the_connection(cx: &mut TestAppConte
         ["pane.zoom", "client.tab.new"].map(|action| actions::shortcut(action, cx).unwrap())
     });
     assert_eq!(shown.map(|keys| keys.to_string()), ["Alt+J", "Alt+T"]);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn shortcuts_without_an_answer_are_asked_again(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    let rex = TestApp::other(&server);
+    let (session, _) = session(&rex, 1);
+    let mut app = TestApp::open(&proxy.socket, vec![showing(&session)], cx);
+    app.rest();
+    proxy.mute();
+    let init = "rex.bind('alt+j', 'pane.zoom')";
+    std::fs::write(server.folder.join("init.lua"), init).unwrap();
+    reload(&rex);
+    app.rest();
+    // The question is lost, but not the connection.
+    std::thread::sleep(CALL_TIMEOUT + Duration::from_secs(1));
+    proxy.slow_down(Duration::ZERO);
+    app.rest();
+    let zoom = |app: &mut TestApp| {
+        let shown = app.cx.update(|cx| actions::shortcut("pane.zoom", cx));
+        shown.map(|keys| keys.to_string())
+    };
+    assert_ne!(zoom(&mut app).as_deref(), Some("Alt+J"));
+    app.cx.executor().advance_clock(Duration::from_secs(1));
+    app.rest();
+    assert!(app.state().is_connected());
+    assert_eq!(zoom(&mut app).as_deref(), Some("Alt+J"));
 }
 
 #[gpui::test]
