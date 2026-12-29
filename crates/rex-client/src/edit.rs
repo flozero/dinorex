@@ -37,9 +37,10 @@ impl Session {
         if window.blocks().next().is_none() {
             self.remove_window(&window_id);
         } else if window.focused_block.as_ref() == Some(id) {
-            let last_used = recent.iter().rev().find(|other| window.contains(other));
-            let next = last_used.or(window.blocks().next().map(|block| &block.id));
-            if let Some(next) = next.cloned() {
+            let visible = window.last_visible(recent, None);
+            // With only minimized blocks left, focus shows one of them again.
+            let used = recent.iter().rev().find(|other| window.contains(other));
+            if let Some(next) = visible.or(used.cloned()) {
                 window.focus(&next);
             }
         }
@@ -169,9 +170,13 @@ impl Window {
         self.block(block).is_some()
     }
 
-    /// The block after this one in layout order, or the one before.
+    /// The block after this one in layout order, or the one before. Minimized ones do not count.
     pub(crate) fn step(&self, from: &BlockId, forward: bool, wrap: bool) -> Option<&BlockId> {
-        let blocks: Vec<&BlockId> = self.blocks().map(|block| &block.id).collect();
+        let visible = self.layers.iter().filter(|layer| !layer.is_minimized());
+        let blocks: Vec<&BlockId> = visible
+            .flat_map(|layer| &layer.blocks)
+            .map(|block| &block.id)
+            .collect();
         let at = blocks.iter().position(|id| *id == from)?;
         let last = blocks.len() - 1;
         let to = match (forward, wrap) {
@@ -188,8 +193,11 @@ impl Window {
     }
 
     /// The zoom of the layout ends when another block of the layout takes focus. The zoom of a
-    /// floating layer ends when any other block does.
+    /// floating layer ends when any other block does. A minimized layer shows again.
     pub(crate) fn focus(&mut self, block: &BlockId) {
+        if let Some(layer) = self.layer_of_mut(block) {
+            layer.state = None;
+        }
         let in_layout = self.tiled().is_some_and(|layer| layer.contains(block));
         if in_layout && self.tiled_zoomed_block.as_ref() != Some(block) {
             self.tiled_zoomed_block = None;
@@ -209,7 +217,7 @@ impl Window {
         self.zoomed_block = zoomed;
     }
 
-    fn take(&mut self, id: &BlockId) -> Option<Block> {
+    pub(crate) fn take(&mut self, id: &BlockId) -> Option<Block> {
         let layer = self.layer_of_mut(id)?;
         let at = layer.blocks.iter().position(|block| block.id == *id)?;
         let block = layer.blocks.remove(at);
@@ -229,7 +237,7 @@ impl Window {
 
 impl Layer {
     /// Places everything again and keeps `blocks` in layout order.
-    fn tidy(&mut self) {
+    pub(crate) fn tidy(&mut self) {
         let Some(layout) = &mut self.layout else {
             return;
         };

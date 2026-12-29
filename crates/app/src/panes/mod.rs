@@ -3,35 +3,47 @@
 //! [`PaneArea`] follows the layout of the server and draws a frame for each pane. In a frame, the
 //! header and the content are views of their own: each draws again only when it changes.
 
+mod capsules;
 mod content;
 mod divider;
 mod drops;
 mod ended;
+mod floating;
 mod header;
+mod hold;
+mod layers;
 mod made;
 mod motion;
 pub mod places;
+mod surface;
 mod tab;
 mod unavailable;
 
+pub use layers::{floated_place, new_place};
 pub use places::{Places, even_ratios, split_around};
 
 use crate::drag::{Carried, LIFTED_OPACITY, drag, zone};
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::settings::ShownWhen;
 use dinorex_ui::{HighlightAnimation, Metrics, Motion, Settings, Theme, hairline};
-use divider::Drag;
+use floating::{Afloat, corners_of, moves_window, placed, rounded};
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, Modifiers, MouseButton, MouseDownEvent, Pixels, Size,
-    StyleRefinement, Window, div, prelude::*, px,
+    AnyElement, App, Bounds, Context, Corners, Entity, Modifiers, MouseButton, MouseDownEvent,
+    Pixels, Size, StyleRefinement, Window, div, prelude::*, px,
 };
 use gpui_base::motion::transition;
+use hold::Hold;
+use layers::Layers;
 use made::new_ids;
-use motion::PaneFrame;
-use rex_client::{BlockId, Made, Node, Session, SessionId, Window as Tab, WindowId};
+use motion::{Frames, PaneFrame, Target};
+use rex_client::{BlockId, LayerId, Made, Session, SessionId, Window as Tab, WindowId};
 use std::collections::HashMap;
 use std::sync::Arc;
+use surface::FloatPlace;
 use tab::{Pane, TabPanes};
+
+/// Of the corners of a pane.
+type Radii = Corners<Pixels>;
 
 /// Room for the button that opens a folded sidebar, over the header under it.
 pub const FOLDED_BUTTON_ROOM: Pixels = px(34.);
@@ -55,7 +67,9 @@ pub struct PaneArea {
     shown: Option<WindowId>,
     /// The tab of the last drawing. Another one shows its panes in place, without motion.
     drawn: Option<WindowId>,
-    drag: Option<Drag>,
+    hold: Option<Hold>,
+    hovered_capsule: Option<LayerId>,
+    afloat: Option<Afloat>,
 }
 
 impl PaneArea {
@@ -72,7 +86,9 @@ impl PaneArea {
             tabs: Vec::new(),
             shown: None,
             drawn: None,
-            drag: None,
+            hold: None,
+            hovered_capsule: None,
+            afloat: None,
         };
         this.follow(window, cx);
         this
@@ -115,8 +131,9 @@ impl PaneArea {
             .as_ref()
             .and_then(|session| Some((session, workspace.read(cx).tab(session)?)))
             .filter(|(_, tab)| !workspace.read(cx).is_elsewhere(&tab.id, cx))
-            .and_then(|(session, tab)| Some((session, tab, tab.tiled()?.layout.as_ref()?)));
-        let shown = found.map(|(_, tab, _)| tab.id.clone());
+            .map(|(session, tab)| (session, tab, Layers::of(tab)))
+            .filter(|(_, _, layers)| !layers.is_empty());
+        let shown = found.as_ref().map(|(_, tab, _)| tab.id.clone());
 
         let rex = workspace.read(cx).core().read(cx).rex().clone();
         let made = |id: &WindowId| rex.made_window(id);
@@ -136,15 +153,15 @@ impl PaneArea {
         self.shown = shown;
         // `None`: the keys go where they go now.
         let mut keyboard = Some(None);
-        if let Some((session, tab, layout)) = found {
+        if let Some((session, tab, layers)) = &found {
             if self.tab(&tab.id).is_none() {
-                let panes = TabPanes::new(tab.id.clone(), layout.clone());
+                let panes = TabPanes::new(tab.id.clone(), layers.clone());
                 self.tabs.push(panes);
             }
-            let moved = self.moved_here(&session.id, tab, layout, cx);
+            let moved = self.moved_here(&session.id, tab, layers, cx);
             if let Some(panes) = self.tab(&tab.id) {
                 panes.arriving.extend(moved);
-                let follows = panes.follow(&workspace, &session.id, tab, layout, window, cx);
+                let follows = panes.follow(&workspace, &session.id, tab, layers, window, cx);
                 keyboard = follows.then(|| panes.keyboard(tab, cx));
             }
         }
@@ -153,8 +170,8 @@ impl PaneArea {
             panes.set_visible(is_shown, window, cx);
             let mut sessions = state.sessions.iter();
             let tab = sessions.find_map(|session| session.window(&panes.id));
-            if !is_shown && let Some(layout) = tab.and_then(|tab| tab.tiled()?.layout.as_ref()) {
-                panes.follow_hidden(&rex, layout, window, cx);
+            if let Some(tab) = tab.filter(|_| !is_shown) {
+                panes.follow_hidden(&rex, &Layers::of(tab), window, cx);
             }
         }
         if let Some(keyboard) = keyboard {
@@ -172,12 +189,12 @@ impl PaneArea {
         &mut self,
         session: &SessionId,
         tab: &Tab,
-        layout: &Node,
+        layers: &Layers,
         cx: &App,
     ) -> HashMap<BlockId, Pane> {
         let mut moved = HashMap::new();
         for other in self.tabs.iter_mut().filter(|other| other.id != tab.id) {
-            for block in layout.blocks() {
+            for block in layers.blocks() {
                 if let Some(pane) = other.give(block, session, cx) {
                     moved.insert(block.clone(), pane);
                 }
@@ -190,9 +207,16 @@ impl PaneArea {
         self.tabs.iter_mut().find(|tab| tab.id == *id)
     }
 
+    fn shown_tab(&self) -> Option<&TabPanes> {
+        let mut tabs = self.tabs.iter();
+        tabs.find(|tab| Some(&tab.id) == self.shown.as_ref())
+    }
+
+    /// `around` is the floating window that it is in.
     fn frame(
         &self,
         frame: &PaneFrame,
+        around: Option<Bounds<Pixels>>,
         tab: &TabPanes,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -214,13 +238,26 @@ impl PaneArea {
             ),
         };
         let bounds = frame.bounds;
+        let floats = frame.layer.is_some();
+        let radii = match around {
+            Some(around) => corners_of(bounds, around, metrics.floating_radius),
+            None if floats => Corners::all(metrics.floating_radius),
+            None => Corners::all(metrics.pane_radius),
+        };
+        // The surface under a floating pane has the fill and the edge.
+        let fill = match floats {
+            true => surfaces.pane.opacity(0.),
+            false => fill,
+        };
         let header = metrics.pane_header;
         // Hidden, the headers come over the terminals.
         let content_top = match settings.pane_headers {
+            _ if floats => header,
             ShownWhen::Always => header,
             _ => px(0.),
         };
         let (left, right) = self.corners(bounds);
+        let floating = frame.block.clone();
 
         let full = StyleRefinement::default().size_full();
         let header_view = div()
@@ -229,6 +266,12 @@ impl PaneArea {
             .w(frame.header_width - left - right)
             .h(header)
             .opacity(header_opacity)
+            .when(floats && !frame.leaving, |header| {
+                let press = cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.press_float(&floating, event, window, cx)
+                });
+                header.on_mouse_down(MouseButton::Left, press)
+            })
             .child(pane.header.clone().cached(full.clone()));
         let content = div()
             .absolute()
@@ -241,7 +284,7 @@ impl PaneArea {
             // The press only gives the focus. The program does not get it.
             false => content.capture_any_mouse_down(self.press(&frame.block, true, cx)),
         };
-        let edge = (metrics.pane_gap > px(0.)).then(|| {
+        let edge = (metrics.pane_gap > px(0.) && !floats).then(|| {
             div()
                 .absolute()
                 .inset_0()
@@ -263,19 +306,14 @@ impl PaneArea {
             (None, None) => None,
         };
         let hovered = pane.header.clone();
-        let carried = drag(cx).read(cx).carried();
+        let carried = drag(cx).read(cx).lifted();
         let lifted = match carried.is_some_and(|carried| carried.is_pane(&state.block)) {
             true => LIFTED_OPACITY,
             false => 1.,
         };
-        let place = div()
+        let place = rounded(placed(bounds), radii)
             .id(gpui::SharedString::from(frame.block.to_string()))
-            .absolute()
-            .left(bounds.left())
-            .top(bounds.top())
-            .w(bounds.size.width)
-            .h(bounds.size.height)
-            .rounded(metrics.pane_radius)
+            .when(floats, |place| place.occlude())
             .overflow_hidden()
             .opacity(frame.opacity * lifted)
             .bg(fill)
@@ -289,7 +327,7 @@ impl PaneArea {
                     .child(header_view),
             )
             .children(edge)
-            .children(self.highlight(&state.block, state.focused, window, cx));
+            .children(self.highlight(&state.block, state.focused, radii, window, cx));
         if frame.leaving {
             // Its buttons do nothing any more.
             let cover = div().absolute().inset_0().occlude();
@@ -299,7 +337,7 @@ impl PaneArea {
             .on_hover(move |is_hovered, _, cx| {
                 hovered.update(cx, |header, cx| header.set_pane_hovered(*is_hovered, cx))
             })
-            .capture_any_mouse_down(self.pick_up(&state.session, &state.block))
+            .capture_any_mouse_down(self.press_with_keys(&state.block, cx))
             .on_mouse_down(MouseButton::Left, self.press(&frame.block, false, cx));
         let place = place.child(self.drop_target(&state.block, &pane.content, cx));
         let follows = settings_follow_mouse(cx) && !state.focused;
@@ -344,6 +382,8 @@ impl PaneArea {
                 this.workspace
                     .update(cx, |workspace, cx| workspace.close_palette(window, cx));
                 this.focus(&block, window, cx);
+                this.workspace
+                    .update(cx, |workspace, cx| workspace.raise_pane(&block, cx));
             });
             if only {
                 cx.stop_propagation();
@@ -352,28 +392,53 @@ impl PaneArea {
     }
 
     /// With Ctrl, the whole pane can be dragged, not only its header. What is under the pointer
-    /// gets the press too: it can be a click on a link.
-    fn pick_up(
+    /// gets the press too: it can be a click on a link. With Alt too, a floating window moves.
+    fn press_with_keys(
         &self,
-        session: &SessionId,
         block: &BlockId,
+        cx: &mut Context<Self>,
     ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + use<> {
-        let carried = Carried::Pane(session.clone(), block.clone());
-        let workspace = self.workspace.clone();
+        let block = block.clone();
+        let this = cx.entity();
         move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
-            if event.button != MouseButton::Left || event.modifiers != Modifiers::control() {
-                return;
-            }
-            workspace.update(cx, |workspace, cx| {
-                let load = workspace.load(carried.clone(), event.position, cx);
-                drag(cx).update(cx, |drag, cx| drag.press(load, window, cx));
-            });
+            this.update(cx, |this, cx| {
+                this.pressed_with_keys(&block, event, window, cx)
+            })
+        }
+    }
+
+    fn pressed_with_keys(
+        &mut self,
+        block: &BlockId,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keys = event.modifiers;
+        if event.button != MouseButton::Left {
+            return;
+        }
+        let float = self.float_of(block);
+        let is_alone = float.is_some_and(|float| float.places.panes.len() == 1);
+        let moves = moves_window(keys);
+        if float.is_some() && (moves || (is_alone && keys == Modifiers::control())) {
+            self.press_float(block, event, window, cx);
+        } else if (moves || keys == Modifiers::control())
+            && let Some(session) = self.workspace.read(cx).session(cx)
+        {
+            self.pick_up(session, block, event, window, cx);
+        }
+        if moves {
+            // The program does not get it.
+            self.focus(block, window, cx);
+            cx.stop_propagation();
         }
     }
 
     /// The terminal of a pane that is carried does not hold the mouse any more.
     fn follow_carried(&mut self, cx: &mut Context<Self>) {
         cx.notify();
+        self.leave_afloat(cx);
         let Some(Carried::Pane(_, block)) = drag(cx).read(cx).carried().cloned() else {
             return;
         };
@@ -389,11 +454,67 @@ impl PaneArea {
         });
     }
 
+    /// What the mouse holds follows it at once.
+    fn is_moving_by_hand(&self, cx: &App) -> bool {
+        let is_carried = drag(cx).read(cx).carried().is_some();
+        self.hold.is_some() || (self.afloat.is_some() && is_carried)
+    }
+
+    /// Everything to draw, from back to front.
+    fn layers(
+        &self,
+        frames: &Frames,
+        tab: &TabPanes,
+        target: &Target,
+        is_moving: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut layers = Vec::new();
+        // Under the window that is carried, over everything else.
+        let afloat = self.afloat.as_ref();
+        let afloat = afloat.and_then(|afloat| target.float_of(&afloat.block));
+        let level = afloat.map_or(u16::MAX, |float| target.level_of_layer(&float.id));
+        let preview = self.drop_preview(target, window, cx);
+        layers.extend(preview.map(|preview| (level, preview)));
+        for frame in &frames.surfaces {
+            layers.push((frame.level, self.surface(frame, tab, window, cx)));
+        }
+        for frame in &frames.panes {
+            let mut surfaces = frames.surfaces.iter();
+            let around = surfaces.find(|surface| Some(&surface.layer) == frame.layer.as_ref());
+            // In front of its window, a zoomed pane is one of its own.
+            let around = around.filter(|_| target.front.as_ref() != Some(&frame.block));
+            let around = around.map(|around| around.surface.bounds);
+            let view = self.frame(frame, around, tab, window, cx);
+            layers.extend(view.map(|view| (frame.level, view)));
+        }
+        layers.extend(self.moving_highlight(&frames.panes, tab, window, cx));
+        if !is_moving {
+            for (float, divider) in target.dividers() {
+                let level = float.map_or(1, |float| target.level_of_layer(&float.id));
+                layers.push((level, self.handle(divider, cx)));
+            }
+            let is_free = |float: &&FloatPlace| {
+                let mut panes = float.places.panes.iter();
+                !float.is_minimized && !panes.any(|(block, _)| target.front.as_ref() == Some(block))
+            };
+            for float in target.floats.iter().filter(is_free) {
+                let level = target.level_of_layer(&float.id);
+                layers.push((level, self.float_edges(float, cx)));
+            }
+        }
+        // What has the same level stays in this order.
+        layers.sort_by_key(|(level, _)| *level);
+        layers.into_iter().map(|(_, view)| view).collect()
+    }
+
     /// The line around the focused pane, when the user wants one.
     fn highlight(
         &self,
         block: &BlockId,
         focused: bool,
+        radii: Radii,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -413,7 +534,7 @@ impl PaneArea {
             ),
             _ => shown,
         };
-        Some(line(cx).inset_0().opacity(shown).into_any_element())
+        Some(line(radii, cx).inset_0().opacity(shown).into_any_element())
     }
 
     /// The same line, when it goes from pane to pane.
@@ -423,7 +544,7 @@ impl PaneArea {
         tab: &TabPanes,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<(u16, AnyElement)> {
         let settings = Settings::get(cx);
         if !settings.pane_highlight || settings.pane_highlight_animation != HighlightAnimation::Move
         {
@@ -433,15 +554,21 @@ impl PaneArea {
             let pane = tab.pane(&frame.block);
             pane.is_some_and(|pane| pane.content.read(cx).state().focused)
         };
-        let bounds = frames.iter().find(focused)?.bounds;
+        let focused = frames.iter().find(focused)?;
+        let (bounds, level) = (focused.bounds, focused.level);
         let policy = Motion::PaneSplit.transition(settings.animation);
         let bounds = transition("highlight", bounds, policy, window, cx);
-        let line = line(cx)
+        let metrics = Metrics::get(cx);
+        let radius = match focused.layer {
+            Some(_) => metrics.floating_radius,
+            None => metrics.pane_radius,
+        };
+        let line = line(Corners::all(radius), cx)
             .left(bounds.left())
             .top(bounds.top())
             .w(bounds.size.width)
             .h(bounds.size.height);
-        Some(line.into_any_element())
+        Some((level, line.into_any_element()))
     }
 }
 
@@ -449,11 +576,10 @@ fn settings_follow_mouse(cx: &App) -> bool {
     Settings::get(cx).focus_follows_mouse
 }
 
-fn line(cx: &App) -> gpui::Div {
+fn line(radii: Radii, cx: &App) -> gpui::Div {
     let color = Settings::get(cx).pane_highlight_color.color(Theme::get(cx));
-    div()
+    rounded(div(), radii)
         .absolute()
-        .rounded(Metrics::get(cx).pane_radius)
         .border_2()
         .border_color(color.opacity(Settings::get(cx).pane_highlight_opacity))
 }
@@ -470,47 +596,34 @@ impl Render for PaneArea {
         let mut tab = self.tabs.swap_remove(place);
 
         let same_tab = self.drawn.replace(tab.id.clone()).as_ref() == Some(&tab.id);
-        let animate = same_tab && self.drag.is_none();
-        tab.place(&self.room, Metrics::get(cx).into(), animate);
+        let animate = same_tab && !self.is_moving_by_hand(cx);
+        tab.place(&self.room, self.capsule_row(cx), &Metrics::get(cx), animate);
         let style = Settings::get(cx).animation;
         let motion = tab.motion.as_mut().expect("just placed");
         let frames = motion.frames(style, window, cx);
         let moving = motion.is_moving();
-        let handles_shown = !moving && motion.target().zoomed.is_none();
-        let dividers = motion.target().places.dividers.clone();
+        let target = motion.target().clone();
         tab.drop_gone();
 
-        let views: Vec<_> = frames
-            .iter()
-            .filter_map(|frame| self.frame(frame, &tab, window, cx))
-            .collect();
-        let highlight = self.moving_highlight(&frames, &tab, window, cx);
-        let handles: Vec<_> = dividers
-            .iter()
-            .filter(|_| handles_shown)
-            .map(|divider| self.handle(divider, cx))
-            .collect();
-
+        let layers = self.layers(&frames, &tab, &target, moving, window, cx);
         let moving = moving || self.room.area != self.room.content_area;
-        if tab.is_moving() != moving {
+        let asleep = tab.at_rest(moving);
+        if !tab.is_told(moving, &asleep) {
             let id = tab.id.clone();
             let this = cx.entity();
             // The panes cannot be told in the middle of a drawing.
             window.defer(cx, move |window, cx| {
                 this.update(cx, |this, cx| {
                     if let Some(tab) = this.tab(&id) {
-                        tab.set_moving(moving, window, cx);
+                        tab.set_moving(moving, asleep, window, cx);
                     }
                 })
             });
         }
         self.tabs.push(tab);
         let margin = Metrics::get(cx).pane_margin;
-        area.children(views)
-            .children(highlight)
-            .children(handles)
-            .children(self.follow_drag(cx))
-            .children(self.drop_preview(window, cx))
+        area.children(layers)
+            .children(self.follow_hold(cx))
             .child(zone(&cx.entity()).absolute().inset(-margin))
     }
 }

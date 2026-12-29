@@ -3,67 +3,175 @@
 //! The content of a pane has one size for the whole motion, the larger of the two ends, and the
 //! frame around it uncovers or covers it. So a terminal changes size once, never on the way.
 
-use super::places::Places;
-use dinorex_ui::{AnimationStyle, Motion};
-use gpui::{App, Bounds, Pixels, Size, Window, point, px, size};
+use super::layers::Layers;
+use super::places::{Divider, Places, Sizes};
+use super::surface::{self, FloatPlace, Row, Surface, SurfaceFrame, SurfaceStep};
+use dinorex_ui::{AnimationStyle, Metrics, Motion};
+use gpui::{App, Bounds, Pixels, Point, Size, Window, point, px, size};
 use gpui_base::motion::{Interpolate, MotionStatus, TransitionState};
-use rex_client::{BlockId, Content, Direction, Node, Toward};
+use rex_client::{BlockId, Content, Direction, LayerId, Node, Toward};
 use std::collections::HashMap;
 
 /// A pane that opens or closes is never thinner: it fades instead.
 const THINNEST: Pixels = px(32.);
 
+/// Panes are drawn from the lowest level to the highest one, floating layers from this one on.
+const FLOATS: u16 = 10;
+const CAPSULES: u16 = 1000;
+const FRONT: u16 = 2000;
+/// Over the surface of its layer.
+const FRONT_PANE: u16 = 3000;
+
 /// Where the panes of a tab must be.
 #[derive(Clone, Debug)]
 pub struct Target {
-    pub layout: Node,
+    pub layers: Layers,
     pub area: Size<Pixels>,
-    /// The places without zoom.
+    /// The places of the layout, without zoom.
     pub places: Places,
     /// The same, in the area the content must be ready for.
     pub contents: Places,
     pub content_area: Size<Pixels>,
+    /// The zoomed pane of the layout, behind the floating ones.
     pub zoomed: Option<BlockId>,
+    /// The zoomed floating pane, in front of everything.
+    pub front: Option<BlockId>,
+    /// From back to front.
+    pub floats: Vec<FloatPlace>,
 }
 
 impl Target {
+    pub fn new(
+        layers: &Layers,
+        row: Row,
+        area: Size<Pixels>,
+        content_area: Size<Pixels>,
+        metrics: &Metrics,
+    ) -> Self {
+        let sizes = Sizes::from(*metrics);
+        let places = |area| {
+            let places = layers.tiled.as_ref();
+            places.map_or_else(Places::default, |layout| Places::new(layout, area, sizes))
+        };
+        Self {
+            layers: layers.clone(),
+            area,
+            places: places(area),
+            contents: places(content_area),
+            content_area,
+            zoomed: None,
+            front: None,
+            floats: FloatPlace::all(layers, row, area, content_area, metrics),
+        }
+    }
+
     fn is_like(&self, other: &Self) -> bool {
         self.places.panes == other.places.panes
             && self.contents.panes == other.contents.panes
             && self.zoomed == other.zoomed
+            && self.front == other.front
             && self.area == other.area
+            && self.floats == other.floats
     }
 
     fn pose(&self, block: &BlockId) -> Option<Pose> {
-        let (rect, content) = match self.zoomed.as_ref() == Some(block) {
-            true => (
-                Bounds::new(point(px(0.), px(0.)), self.area),
-                self.content_area,
-            ),
-            false => (self.places.of(block)?, self.contents.of(block)?.size),
-        };
-        let shown = self.zoomed.as_ref().is_none_or(|zoomed| zoomed == block);
-        Some(Pose {
+        let whole = Bounds::new(Point::default(), self.area);
+        let pose = |rect, content, shown| Pose {
             rect,
             content,
             opacity: if shown { 1. } else { 0. },
             content_opacity: 1.,
-        })
+        };
+        if self.front.as_ref() == Some(block) {
+            return Some(pose(whole, self.content_area, true));
+        }
+        if let Some(float) = self.float_of(block) {
+            let content = float.contents.of(block)?.size;
+            return Some(pose(float.places.of(block)?, content, !float.is_minimized));
+        }
+        if self.zoomed.as_ref() == Some(block) {
+            return Some(pose(whole, self.content_area, true));
+        }
+        let content = self.contents.of(block)?.size;
+        Some(pose(self.places.of(block)?, content, self.zoomed.is_none()))
+    }
+
+    /// Without zoom.
+    pub fn place_of(&self, block: &BlockId) -> Option<Bounds<Pixels>> {
+        let float = self.floats.iter().find_map(|float| float.places.of(block));
+        float.or_else(|| self.places.of(block))
+    }
+
+    pub fn float_of(&self, block: &BlockId) -> Option<&FloatPlace> {
+        self.floats.iter().find(|float| float.has(block))
+    }
+
+    /// Every divider that shows. The ones of a layer are drawn with it.
+    pub fn dividers(&self) -> impl Iterator<Item = (Option<&FloatPlace>, &Divider)> {
+        let tiled = self
+            .places
+            .dividers
+            .iter()
+            .filter(|_| self.zoomed.is_none());
+        let floats = self.floats.iter().filter(|float| !float.is_minimized);
+        let floats = floats.flat_map(|float| {
+            let dividers = float.places.dividers.iter();
+            dividers.map(move |divider| (Some(float), divider))
+        });
+        tiled.map(|divider| (None, divider)).chain(floats)
     }
 
     fn blocks(&self) -> impl Iterator<Item = &BlockId> {
-        self.places.panes.iter().map(|(block, _)| block)
+        let floats = self.floats.iter().flat_map(|float| &float.places.panes);
+        self.places
+            .panes
+            .iter()
+            .chain(floats)
+            .map(|(block, _)| block)
+    }
+
+    fn level(&self, block: &BlockId) -> u16 {
+        if self.front.as_ref() == Some(block) {
+            return FRONT_PANE;
+        }
+        match self.float_of(block) {
+            Some(float) => self.level_of_layer(&float.id),
+            None if self.zoomed.as_ref() == Some(block) => 2,
+            None => 1,
+        }
+    }
+
+    /// Of the floating layer at that place in `floats`.
+    pub fn level_of(&self, index: usize) -> u16 {
+        let float = &self.floats[index];
+        let is_front = self.front.as_ref().is_some_and(|front| float.has(front));
+        let level = match float.is_minimized {
+            true => CAPSULES,
+            false if is_front && float.places.panes.len() == 1 => FRONT,
+            false => FLOATS,
+        };
+        level + index as u16
+    }
+
+    pub fn level_of_layer(&self, layer: &LayerId) -> u16 {
+        let index = self.floats.iter().position(|float| float.id == *layer);
+        index.map_or(0, |index| self.level_of(index))
     }
 
     fn rename(&mut self, old: &BlockId, new: &BlockId) {
-        let panes = self.places.panes.iter_mut().chain(&mut self.contents.panes);
-        for (block, _) in panes {
+        let mut places = vec![&mut self.places, &mut self.contents];
+        for float in &mut self.floats {
+            places.extend([&mut float.places, &mut float.contents]);
+        }
+        for (block, _) in places.into_iter().flat_map(|places| &mut places.panes) {
             if block == old {
                 *block = new.clone();
             }
         }
-        if self.zoomed.as_ref() == Some(old) {
-            self.zoomed = Some(new.clone());
+        for zoomed in [&mut self.zoomed, &mut self.front] {
+            if zoomed.as_ref() == Some(old) {
+                *zoomed = Some(new.clone());
+            }
         }
     }
 }
@@ -88,8 +196,17 @@ pub struct PaneFrame {
     pub opacity: f32,
     pub content_opacity: f32,
     pub leaving: bool,
+    /// The floating layer it is in.
+    pub layer: Option<LayerId>,
     /// The frames are drawn in this order.
-    pub level: u8,
+    pub level: u16,
+}
+
+/// What to draw for a tab.
+#[derive(Clone, Debug, Default)]
+pub struct Frames {
+    pub panes: Vec<PaneFrame>,
+    pub surfaces: Vec<SurfaceFrame>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,6 +215,8 @@ enum Role {
     /// Opens from this edge, or closes to it.
     Enters(Toward),
     Leaves(Toward),
+    /// A floating pane closes in its place.
+    Closes,
 }
 
 #[derive(Clone, Debug)]
@@ -106,19 +225,23 @@ struct Step {
     role: Role,
     from: Pose,
     to: Pose,
-    level: u8,
+    layer: Option<LayerId>,
+    level: u16,
 }
 
 struct Plan {
     motion: Motion,
     clock: Option<TransitionState<f32>>,
     steps: Vec<Step>,
+    surfaces: Vec<SurfaceStep>,
 }
 
 pub struct PaneMotion {
     target: Target,
     /// The panes on screen in the last frame, with the ones that leave.
     now: HashMap<BlockId, Pose>,
+    /// The same for the floating layers.
+    surfaces: HashMap<LayerId, Surface>,
     plan: Option<Plan>,
 }
 
@@ -127,6 +250,7 @@ impl PaneMotion {
         let mut motion = Self {
             target,
             now: HashMap::new(),
+            surfaces: HashMap::new(),
             plan: None,
         };
         motion.settle();
@@ -149,9 +273,9 @@ impl PaneMotion {
     /// Goes to another layout, from what is on screen now. A new area is taken at once: the
     /// window changes size, or the sidebar already moves.
     pub fn go_to(&mut self, target: Target, animate: bool) {
+        self.adopt_layers(&target);
         if target.is_like(&self.target) {
-            self.target.layout = target.layout;
-            self.target.places.dividers = target.places.dividers;
+            self.target = target;
             return;
         }
         let old = std::mem::replace(&mut self.target, target);
@@ -160,19 +284,58 @@ impl PaneMotion {
             return self.settle();
         }
         let new = &self.target;
-        let same_panes = old.places.panes.len() == new.places.panes.len()
-            && old.blocks().all(|block| new.places.of(block).is_some());
-        let motion = match (same_panes, old.zoomed == new.zoomed) {
-            (false, _) => Motion::PaneSplit,
-            (true, false) => Motion::PaneZoom,
-            (true, true) => Motion::PaneMove,
+        let same_panes = old.blocks().count() == new.blocks().count()
+            && old.blocks().all(|block| new.place_of(block).is_some());
+        let same_zoom = old.zoomed == new.zoomed && old.front == new.front;
+        let is_hidden = |target: &Target, id: &LayerId| {
+            let mut floats = target.floats.iter();
+            floats.any(|float| float.id == *id && float.is_minimized)
+        };
+        let same_capsules = new
+            .floats
+            .iter()
+            .all(|float| float.is_minimized == is_hidden(&old, &float.id));
+        let motion = match (same_panes, same_capsules, same_zoom) {
+            (false, ..) => Motion::PaneSplit,
+            (true, false, _) => Motion::PaneMinimize,
+            (true, true, false) => Motion::PaneZoom,
+            (true, true, true) => Motion::PaneMove,
         };
         let steps = self.steps(&old, motion);
+        let now = |block: &BlockId| self.now.get(block).map(|pose| pose.rect);
+        let surfaces = surface::steps(&self.surfaces, now, &old, &self.target);
         self.plan = Some(Plan {
             motion,
             clock: None,
             steps,
+            surfaces,
         });
+    }
+
+    /// The server gave its id to a layer made here: it is the same layer, with the same panes.
+    fn adopt_layers(&mut self, target: &Target) {
+        for new in &target.floats {
+            let is_known = |float: &FloatPlace| float.id == new.id;
+            if self.target.floats.iter().any(is_known) {
+                continue;
+            }
+            let mut blocks = new.places.panes.iter();
+            let was = self.target.floats.iter_mut().find(|float| {
+                let is_there = target.floats.iter().any(|other| other.id == float.id);
+                !is_there && blocks.any(|(block, _)| float.has(block))
+            });
+            let Some(was) = was else { continue };
+            let old = std::mem::replace(&mut was.id, new.id.clone());
+            if let Some(surface) = self.surfaces.remove(&old) {
+                self.surfaces.insert(new.id.clone(), surface);
+            }
+            let Some(plan) = &mut self.plan else { continue };
+            let surfaces = plan.surfaces.iter_mut().map(|step| &mut step.layer);
+            let panes = plan.steps.iter_mut().filter_map(|step| step.layer.as_mut());
+            for layer in surfaces.chain(panes).filter(|layer| **layer == old) {
+                *layer = new.id.clone();
+            }
+        }
     }
 
     fn settle(&mut self) {
@@ -180,6 +343,8 @@ impl PaneMotion {
         let target = &self.target;
         let pose = |block: &BlockId| Some((block.clone(), target.pose(block)?));
         self.now = target.blocks().filter_map(pose).collect();
+        let surfaces = surface::settled(target).into_iter();
+        self.surfaces = surfaces.map(|frame| (frame.layer, frame.surface)).collect();
     }
 
     fn steps(&self, old: &Target, motion: Motion) -> Vec<Step> {
@@ -187,50 +352,65 @@ impl PaneMotion {
         let mut steps = Vec::new();
         for block in new.blocks() {
             let Some(to) = new.pose(block) else { continue };
-            let zooms = |target: &Target| target.zoomed.as_ref() == Some(block);
-            let in_front = zooms(new) || (motion == Motion::PaneZoom && zooms(old));
-            let (role, from) = match self.now.get(block) {
-                Some(now) => (Role::Stays, *now),
-                None => match beside(&new.layout, block) {
-                    Some((edge, others)) => {
-                        let rect = folded(to.rect, edge, edge_of(&others, edge, &old.places));
-                        let from = Pose {
-                            rect,
-                            content_opacity: 0.,
-                            ..to
-                        };
-                        (Role::Enters(edge), from)
-                    }
-                    None => (Role::Stays, to),
-                },
+            let beside = new
+                .layers
+                .layout_of(block)
+                .and_then(|layout| beside(layout, block));
+            let float = new.float_of(block);
+            let (role, from) = match (self.now.get(block), beside) {
+                (Some(now), _) => (Role::Stays, *now),
+                (None, Some((edge, others))) => {
+                    let rect = folded(to.rect, edge, edge_of(&others, edge, old));
+                    let from = Pose {
+                        rect,
+                        content_opacity: 0.,
+                        ..to
+                    };
+                    (Role::Enters(edge), from)
+                }
+                (None, None) if float.is_some() => (Role::Stays, to.closed()),
+                (None, None) => (Role::Stays, to),
+            };
+            // What comes to the front, or leaves it, stays there on the way.
+            let was = match old.place_of(block) {
+                Some(_) if motion != Motion::PaneSplit => old.level(block),
+                _ => 0,
             };
             steps.push(Step {
                 block: block.clone(),
                 role,
                 from,
                 to,
-                level: if in_front { 2 } else { 1 },
+                layer: float.map(|float| float.id.clone()),
+                level: new.level(block).max(was),
             });
         }
         for (block, now) in &self.now {
-            if new.places.of(block).is_some() {
+            if new.place_of(block).is_some() {
                 continue;
             }
             let goes_on = self.plan.as_ref().and_then(|plan| {
                 let is_it = |step: &&Step| step.block == *block;
                 let step = plan.steps.iter().find(is_it)?;
-                matches!(step.role, Role::Leaves(_)).then_some((step.role, step.to))
+                let is_leaving = matches!(step.role, Role::Leaves(_) | Role::Closes);
+                is_leaving.then_some((step.role, step.to))
             });
-            let (role, to) = match (goes_on, beside(&old.layout, block)) {
+            let float = old.float_of(block);
+            let beside = old
+                .layers
+                .layout_of(block)
+                .and_then(|layout| beside(layout, block));
+            let (role, to) = match (goes_on, beside) {
                 (Some(going), _) => going,
                 (None, Some((edge, others))) => {
                     let to = Pose {
-                        rect: folded(now.rect, edge, edge_of(&others, edge, &new.places)),
+                        rect: folded(now.rect, edge, edge_of(&others, edge, new)),
                         content_opacity: 0.,
                         ..*now
                     };
                     (Role::Leaves(edge), to)
                 }
+                (None, None) if float.is_some() => (Role::Closes, now.closed()),
                 (None, None) => continue,
             };
             steps.push(Step {
@@ -238,7 +418,8 @@ impl PaneMotion {
                 role,
                 from: *now,
                 to,
-                level: 0,
+                layer: float.map(|float| float.id.clone()),
+                level: float.map_or(0, |float| old.level_of_layer(&float.id)),
             });
         }
         // Panes that leave are not in a set order: a stable one keeps the frames the same.
@@ -247,12 +428,7 @@ impl PaneMotion {
     }
 
     /// The panes to draw now. Asks for the next frame while they move.
-    pub fn frames(
-        &mut self,
-        style: AnimationStyle,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Vec<PaneFrame> {
+    pub fn frames(&mut self, style: AnimationStyle, window: &mut Window, cx: &mut App) -> Frames {
         if let Some(plan) = &mut self.plan {
             let transition = plan.motion.transition(style);
             let clock = plan.clock.get_or_insert_with(|| {
@@ -267,24 +443,36 @@ impl PaneMotion {
             self.settle();
         }
         let target = &self.target;
-        let shown = target.blocks().filter_map(|block| {
-            let pose = target.pose(block).filter(|pose| pose.opacity > 0.)?;
-            Some(frame(block, Role::Stays, pose, 1))
-        });
-        shown.collect()
+        let mut panes = Vec::new();
+        for block in target.blocks() {
+            let Some(pose) = target.pose(block).filter(|pose| pose.opacity > 0.) else {
+                continue;
+            };
+            let layer = target.float_of(block).map(|float| float.id.clone());
+            panes.push(frame(block, Role::Stays, pose, layer, target.level(block)));
+        }
+        Frames {
+            panes,
+            surfaces: surface::settled(target),
+        }
     }
 
-    fn frames_at(&mut self, progress: f32) -> Vec<PaneFrame> {
+    fn frames_at(&mut self, progress: f32) -> Frames {
+        let mut frames = Frames::default();
         let Some(plan) = &self.plan else {
-            return Vec::new();
+            return frames;
         };
-        let mut frames = Vec::new();
+        for step in &plan.surfaces {
+            let frame = step.at(progress);
+            self.surfaces.insert(frame.layer.clone(), frame.surface);
+            frames.surfaces.push(frame);
+        }
         for step in &plan.steps {
             let pose = step.at(progress);
             self.now.insert(step.block.clone(), pose);
-            let frame = frame(&step.block, step.role, pose, step.level);
+            let frame = frame(&step.block, step.role, pose, step.layer.clone(), step.level);
             if frame.opacity > 0. {
-                frames.push(frame);
+                frames.panes.push(frame);
             }
         }
         frames
@@ -314,7 +502,7 @@ impl Step {
             // From the size it has, also when this motion interrupts another one.
             Role::Stays => from.content.max(&to.content),
             Role::Enters(_) => to.content,
-            Role::Leaves(_) => from.content,
+            Role::Leaves(_) | Role::Closes => from.content,
         };
         Pose {
             rect,
@@ -325,7 +513,18 @@ impl Step {
     }
 }
 
-fn frame(block: &BlockId, role: Role, pose: Pose, level: u8) -> PaneFrame {
+impl Pose {
+    /// Of a floating pane before it opens, or once it has closed.
+    fn closed(self) -> Self {
+        Self {
+            rect: surface::closed(self.rect),
+            opacity: 0.,
+            ..self
+        }
+    }
+}
+
+fn frame(block: &BlockId, role: Role, pose: Pose, layer: Option<LayerId>, level: u16) -> PaneFrame {
     let mut frame = PaneFrame {
         block: block.clone(),
         bounds: pose.rect,
@@ -333,7 +532,8 @@ fn frame(block: &BlockId, role: Role, pose: Pose, level: u8) -> PaneFrame {
         header_width: pose.rect.size.width,
         opacity: pose.opacity,
         content_opacity: pose.content_opacity,
-        leaving: matches!(role, Role::Leaves(_)),
+        leaving: matches!(role, Role::Leaves(_) | Role::Closes),
+        layer,
         level,
     };
     if let Role::Enters(edge) | Role::Leaves(edge) = role {
@@ -355,7 +555,7 @@ fn fade(from: f32, to: f32, progress: f32) -> f32 {
     from + (to - from) * smooth(done)
 }
 
-fn smooth(progress: f32) -> f32 {
+pub fn smooth(progress: f32) -> f32 {
     let progress = progress.clamp(0., 1.);
     progress * progress * (3. - 2. * progress)
 }
@@ -380,8 +580,8 @@ fn beside<'a>(layout: &'a Node, block: &BlockId) -> Option<(Toward, Vec<&'a Bloc
 }
 
 /// How far these panes go on that side.
-fn edge_of(blocks: &[&BlockId], edge: Toward, places: &Places) -> Option<Pixels> {
-    let rects = blocks.iter().filter_map(|block| places.of(block));
+fn edge_of(blocks: &[&BlockId], edge: Toward, target: &Target) -> Option<Pixels> {
+    let rects = blocks.iter().filter_map(|block| target.place_of(block));
     let ends = rects.map(|rect| end(rect, edge));
     match edge {
         Toward::Left | Toward::Up => ends.reduce(Pixels::min),
@@ -436,30 +636,61 @@ fn attached(rect: Bounds<Pixels>, edge: Toward, thickness: Pixels) -> Bounds<Pix
 
 #[cfg(test)]
 mod tests {
-    use super::super::places::Sizes;
+    use super::super::layers::Float;
     use super::super::places::tests::{at, block, split, three};
     use super::*;
+    use dinorex_ui::{Density, MinimizedCorner};
+    use rex_client::Rect;
+
+    const ROW: Row = Row {
+        corner: MinimizedCorner::BottomRight,
+        carried: point(px(0.), px(0.)),
+    };
+
+    fn metrics() -> Metrics {
+        let mut metrics = Metrics::new(Density::Comfortable);
+        metrics.pane_min = size(px(20.), px(10.));
+        metrics
+    }
+
+    fn all(layers: &Layers) -> Target {
+        let area = size(px(208.), px(108.));
+        Target::new(layers, ROW, area, area, &metrics())
+    }
 
     fn target(layout: Node, zoomed: Option<&str>) -> Target {
-        let area = size(px(208.), px(108.));
-        let sizes = Sizes {
-            gap: px(8.),
-            min: size(px(20.), px(10.)),
+        let layers = Layers {
+            tiled: Some(layout),
+            floats: Vec::new(),
         };
-        let places = Places::new(&layout, area, sizes);
         Target {
-            contents: places.clone(),
-            places,
-            layout,
-            area,
-            content_area: area,
             zoomed: zoomed.map(BlockId::new),
+            ..all(&layers)
         }
     }
 
-    fn find(frames: &[PaneFrame], name: &str) -> PaneFrame {
+    /// `a` in the layout, and `f` over it.
+    fn floating(id: &str, is_minimized: bool) -> Layers {
+        let float = Float {
+            id: LayerId::new(id),
+            layout: block("f"),
+            bounds: Rect {
+                x: 0.25,
+                y: 0.5,
+                w: 0.5,
+                h: 0.5,
+            },
+            is_minimized,
+        };
+        Layers {
+            tiled: Some(block("a")),
+            floats: vec![float],
+        }
+    }
+
+    fn find(frames: &Frames, name: &str) -> PaneFrame {
         let block = BlockId::new(name);
-        let found = frames.iter().find(|frame| frame.block == block);
+        let found = frames.panes.iter().find(|frame| frame.block == block);
         found.expect("a pane on screen").clone()
     }
 
@@ -479,7 +710,7 @@ mod tests {
         motion.go_to(target(two(), None), true);
         let start = motion.frames_at(0.);
         assert_eq!(find(&start, "a").bounds, at(0., 0., 208., 108.));
-        assert_eq!(start.len(), 1, "the new pane is not visible yet");
+        assert_eq!(start.panes.len(), 1, "the new pane is not visible yet");
 
         for progress in [0.2, 0.5, 0.9] {
             let frames = motion.frames_at(progress);
@@ -535,12 +766,12 @@ mod tests {
         let early = motion.frames_at(0.25);
         assert_eq!(find(&early, "a").opacity, 0.5);
         assert_eq!(find(&early, "b").content, size(px(208.), px(108.)));
-        assert_eq!(early.last().unwrap().block, BlockId::new("b"));
-        assert_eq!(motion.frames_at(0.6).len(), 1);
+        assert_eq!(early.panes.last().unwrap().block, BlockId::new("b"));
+        assert_eq!(motion.frames_at(0.6).panes.len(), 1);
 
         motion.settle();
         motion.go_to(target(three(), None), true);
-        assert_eq!(motion.frames_at(0.4).len(), 1);
+        assert_eq!(motion.frames_at(0.4).panes.len(), 1);
         assert_eq!(find(&motion.frames_at(0.75), "a").opacity, 0.5);
     }
 
@@ -565,5 +796,90 @@ mod tests {
         wider.contents = Places::default();
         motion.go_to(wider, true);
         assert!(!motion.is_moving());
+    }
+
+    #[test]
+    fn a_floated_pane_leaves_its_place_with_its_surface() {
+        let two = split("all", Direction::Horizontal, 0.5, block("a"), block("f"));
+        let mut motion = PaneMotion::new(target(two, None));
+        motion.go_to(all(&floating("l", false)), true);
+        let start = motion.frames_at(0.);
+        assert_eq!(find(&start, "f").bounds, at(108., 0., 100., 108.));
+        assert_eq!(start.surfaces[0].surface.bounds, at(108., 0., 100., 108.));
+        assert_eq!(start.surfaces[0].surface.opacity, 0.);
+        let end = motion.frames_at(1.);
+        assert_eq!(find(&end, "f").bounds, at(52., 54., 104., 54.));
+        assert_eq!(end.surfaces[0].surface.bounds, at(52., 54., 104., 54.));
+        assert!(find(&end, "f").level > find(&end, "a").level);
+
+        // Docked again, it stays in front until it is there.
+        motion.settle();
+        let two = split("all", Direction::Horizontal, 0.5, block("a"), block("f"));
+        motion.go_to(target(two, None), true);
+        let middle = motion.frames_at(0.5);
+        assert!(find(&middle, "f").level > find(&middle, "a").level);
+        assert!(middle.surfaces[0].is_leaving);
+        motion.settle();
+        assert!(motion.surfaces.is_empty());
+    }
+
+    #[test]
+    fn a_minimized_layer_goes_to_its_capsule_with_its_content_as_large_as_before() {
+        let mut motion = PaneMotion::new(all(&floating("l", false)));
+        motion.go_to(all(&floating("l", true)), true);
+        assert_eq!(motion.plan.as_ref().unwrap().motion, Motion::PaneMinimize);
+        let early = find(&motion.frames_at(0.25), "f");
+        assert_eq!(early.content, size(px(104.), px(54.)));
+        assert_eq!(early.opacity, 0.5);
+        let end = motion.frames_at(1.);
+        assert!(
+            end.panes
+                .iter()
+                .all(|frame| frame.block != BlockId::new("f"))
+        );
+        let capsule = metrics().capsule;
+        assert_eq!(end.surfaces[0].surface.bounds.size, capsule);
+        assert_eq!(end.surfaces[0].surface.radius, capsule.height / 2.);
+        assert_eq!(end.surfaces[0].surface.capsule, 1.);
+        motion.settle();
+        assert!(motion.has(&BlockId::new("f")), "it is still open");
+    }
+
+    #[test]
+    fn a_zoomed_floating_pane_is_in_front_of_everything() {
+        let mut layers = floating("l", false);
+        let mut other = layers.floats[0].clone();
+        other.id = LayerId::new("m");
+        other.layout = block("g");
+        layers.floats.push(other);
+        let mut motion = PaneMotion::new(all(&layers));
+        let zoomed = Target {
+            front: Some(BlockId::new("f")),
+            ..all(&layers)
+        };
+        motion.go_to(zoomed, true);
+        let end = motion.frames_at(1.);
+        assert_eq!(find(&end, "f").bounds, at(0., 0., 208., 108.));
+        assert!(find(&end, "f").level > find(&end, "g").level);
+        let surface = |id: &str| {
+            let mut surfaces = end.surfaces.iter();
+            let found = surfaces.find(|frame| frame.layer == LayerId::new(id));
+            found.unwrap().clone()
+        };
+        assert_eq!(surface("l").surface.bounds, at(0., 0., 208., 108.));
+        assert!(surface("l").level > find(&end, "g").level);
+        assert!(surface("l").level <= find(&end, "f").level);
+    }
+
+    #[test]
+    fn a_layer_that_gets_its_real_id_does_not_move() {
+        let mut motion = PaneMotion::new(target(block("a"), None));
+        motion.go_to(all(&floating("pending", false)), true);
+        let before = motion.frames_at(0.5).surfaces;
+        motion.go_to(all(&floating("real", false)), true);
+        let after = motion.frames_at(0.5).surfaces;
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].layer, LayerId::new("real"));
+        assert_eq!(after[0].surface, before[0].surface);
     }
 }

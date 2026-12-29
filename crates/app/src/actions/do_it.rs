@@ -375,10 +375,11 @@ pub fn swap_pane(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
 pub fn no_divider(args: &Args, w: &Workspace, cx: &App) -> WhyNot {
     let (session, block) = w.current_pane(cx)?;
     let session = w.find(&session, cx)?;
-    let layout = session.window_of(&block)?.tiled()?.layout.as_ref()?;
+    let layer = session.window_of(&block)?.layer_of(&block)?;
     let (direction, _) = side(args.direction()?);
-    let split = split_around(layout, &block, direction);
-    split.is_none().then_some("No divider can move that way.")
+    let split = split_around(layer.layout.as_ref()?, &block, direction);
+    // A floating window changes size itself.
+    (split.is_none() && layer.is_tiled()).then_some("No divider can move that way.")
 }
 
 /// The amount is a percentage of the split.
@@ -388,6 +389,24 @@ pub fn resize(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
         let amount = args.number("amount").unwrap_or(USUAL);
         w.resize_pane(toward, amount as f32 / 100., cx);
     }
+}
+
+pub fn cannot_float(_: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    let (session, block) = w.current_pane(cx)?;
+    let session = w.find(&session, cx)?;
+    let tab = session.window_of(&block)?;
+    let is_last = tab.tiled().is_none_or(|layer| layer.blocks.len() < 2);
+    (is_last && !tab.floats(&block)).then_some("The last pane of the layout cannot float.")
+}
+
+pub fn none_floats(_: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    let (session, tab) = w.current_tab(cx)?;
+    let session = w.find(&session, cx)?;
+    let mut floats = session.window(&tab)?.floating();
+    floats
+        .next()
+        .is_none()
+        .then_some("No pane floats in this tab.")
 }
 
 pub fn rename_pane(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {

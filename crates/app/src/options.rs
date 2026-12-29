@@ -1,10 +1,15 @@
 //! The command line.
 
+use crate::request::Request;
 use dinorex_ui::{ColorScheme, Stored, ToolbarPlacement};
-use std::path::PathBuf;
 
 pub const USAGE: &str =
-    "usage: dinorex [--light | --dark] [--tabs above|below|left|right] [--remote] [FOLDER]";
+    "usage: dinorex [--light | --dark] [--tabs above|below|left|right] [--remote]
+               [--quick-terminal | --toggle | FOLDER]
+
+  --quick-terminal  show or hide the Quick Terminal
+  --toggle          show dinorex, or hide it when it is in front
+  FOLDER            open a new tab there";
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Options {
@@ -13,8 +18,8 @@ pub struct Options {
     pub tabs: Option<ToolbarPlacement>,
     /// The server is on another computer: its files are copied, and its ports forwarded.
     pub remote: bool,
-    /// Opens a new tab there, also when dinorex is already running.
-    pub folder: Option<PathBuf>,
+    /// The app that already runs answers it, or else this one.
+    pub request: Request,
 }
 
 impl Options {
@@ -23,6 +28,8 @@ impl Options {
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             match arg.as_str() {
+                "--quick-terminal" => options.request = Request::ToggleQuickTerminal,
+                "--toggle" => options.request = Request::ToggleVisibility,
                 "--remote" => options.remote = true,
                 "--light" => options.color_scheme = Some(ColorScheme::Light),
                 "--dark" => options.color_scheme = Some(ColorScheme::Dark),
@@ -36,7 +43,8 @@ impl Options {
                     // The app that opens it can run in another folder.
                     let folder = std::fs::canonicalize(&arg).ok();
                     let folder = folder.filter(|folder| folder.is_dir());
-                    options.folder = Some(folder.ok_or(format!("{arg} is not a folder"))?);
+                    let folder = folder.ok_or(format!("{arg} is not a folder"))?;
+                    options.request = Request::OpenFolder(folder);
                 }
             }
         }
@@ -67,7 +75,10 @@ mod tests {
         assert_eq!(options.tabs, Some(ToolbarPlacement::Right));
         assert!(parse(&["--tabs"]).is_err());
         assert!(parse(&["--remote"]).unwrap().remote);
-        assert_eq!(parse(&["/"]).unwrap().folder, Some(PathBuf::from("/")));
+        let request = |arg| parse(&[arg]).unwrap().request;
+        assert_eq!(request("/"), Request::OpenFolder("/".into()));
+        assert_eq!(request("--toggle"), Request::ToggleVisibility);
+        assert_eq!(request("--quick-terminal"), Request::ToggleQuickTerminal);
         assert!(parse(&["/no/such/folder"]).is_err());
     }
 }

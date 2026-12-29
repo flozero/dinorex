@@ -161,6 +161,9 @@ const LINES: &[Line] = &[
     both("alt+shift+cmd+up", "ctrl+alt+shift+up", "pane.move.up"),
     both("alt+shift+cmd+down", "ctrl+alt+shift+down", "pane.move.down"),
     both("shift+cmd+enter", "ctrl+shift+enter", "pane.zoom"),
+    both("alt+cmd+enter", "ctrl+alt+enter", "pane.float"),
+    both("alt+cmd+m", "ctrl+alt+m", "pane.minimize_floating"),
+    both("alt+shift+cmd+enter", "ctrl+alt+shift+enter", "pane.minimize_all_floating"),
     both("cmd+w", "alt+w", "pane.close"),
     // On a Mac these keys are in the Edit menu.
     both("cmd+c", "ctrl+shift+c", "pane.copy"),

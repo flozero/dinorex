@@ -196,7 +196,7 @@ impl Rex {
     ) -> Result<()> {
         self.put_beside(session, first(layout), beside)?;
         if let Some(bounds) = bounds {
-            self.float(session, first(layout), bounds)?;
+            self.float_back(session, first(layout), bounds)?;
         }
         for (block, place) in rebuild(layout) {
             self.put(session, &block, &place)?;
@@ -221,8 +221,8 @@ impl Rex {
         self.move_block_sharing(session, block, beside, half, Side::After, 0.5)
     }
 
-    /// Makes a layer of its own for a block of a layout.
-    fn float(&self, session: &SessionId, block: &BlockId, bounds: Rect) -> Result<()> {
+    /// Makes a layer again for a block that had one.
+    fn float_back(&self, session: &SessionId, block: &BlockId, bounds: Rect) -> Result<()> {
         let payload = json!({"session_id": session, "block_id": block, "bounds": bounds});
         self.act(session, None, "session.float_block", payload)
     }
@@ -249,7 +249,7 @@ impl Rex {
             Home::Beside(place) => self.put(session, block, place),
             Home::Layer { other, bounds } => {
                 self.put_beside(session, block, other)?;
-                self.float(session, block, *bounds)
+                self.float_back(session, block, *bounds)
             }
         }
     }

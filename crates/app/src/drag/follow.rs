@@ -86,7 +86,9 @@ fn follow(event: &MouseMoveEvent, window: &mut Window, cx: &mut App) {
         });
         return;
     }
-    state.update(cx, |drag, cx| drag.move_to(id, event.position, cx));
+    state.update(cx, |drag, cx| {
+        drag.move_to(id, event.position, event.modifiers, cx)
+    });
     let Some(held) = &state.read(cx).held else {
         return;
     };
@@ -173,6 +175,7 @@ fn chip_view(state: &Entity<Drag>, window: &mut Window, cx: &mut App) -> Option<
     let size = chip::size_of(&chip, window, cx);
     let (bounds, opacity) = match held.phase {
         Phase::Pressed => return None,
+        Phase::Carried if held.in_place => return None,
         Phase::Carried => {
             let (over, at) = held.pointer?;
             if held.out || over != id {
@@ -185,6 +188,10 @@ fn chip_view(state: &Entity<Drag>, window: &mut Window, cx: &mut App) -> Option<
                 }
             });
             (place, 1.)
+        }
+        Phase::Returning(_) if held.in_place => {
+            state.update(cx, |drag, _| drag.held = None);
+            return None;
         }
         Phase::Returning(from) => {
             let (home, is_here) = (held.load.pressed_at, held.from == id);

@@ -17,6 +17,7 @@
 mod agents_page;
 mod compatibility;
 mod controls;
+mod desktop_shortcuts;
 mod diagnostics_page;
 mod files;
 mod mistakes;

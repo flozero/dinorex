@@ -30,6 +30,9 @@ pub struct Look {
     pub tile: Tile,
     pub focused: bool,
     pub zoomed: bool,
+    pub floating: bool,
+    /// Another pane stays in the layout without it.
+    pub can_float: bool,
     /// The only pane of its tab.
     pub alone: bool,
     /// A card asks whether to close the pane.
@@ -126,8 +129,13 @@ impl PaneHeader {
                 },
             )
             .disabled(self.look.alone);
+        let last = match self.look.floating {
+            true => self.minimize(cx).disabled(self.look.alone),
+            false => close,
+        };
         if self.look.zoomed {
-            return vec![zoom(Icon::Restore, "Restore Pane"), close];
+            let restore = zoom(Icon::Restore, "Restore Pane").accent(self.look.floating);
+            return vec![restore, last];
         }
         vec![
             self.button(
@@ -150,15 +158,31 @@ impl PaneHeader {
             ),
             self.button(
                 "pane.float",
-                None,
+                shortcut("pane.float", cx),
                 Icon::Float,
-                "Float Pane",
-                |_, _, _, _, _| {},
+                if self.look.floating {
+                    "Dock Pane"
+                } else {
+                    "Float Pane"
+                },
+                |workspace, session, block, _, cx| workspace.toggle_float(session, block, cx),
             )
-            .disabled(true),
+            .accent(self.look.floating)
+            .disabled(!self.look.floating && !self.look.can_float),
             zoom(Icon::Zoom, "Zoom Pane"),
-            close,
+            last,
         ]
+    }
+
+    /// The last button of a floating pane.
+    fn minimize(&self, cx: &App) -> IconButton {
+        self.button(
+            "pane.minimize_floating",
+            shortcut("pane.minimize_floating", cx),
+            Icon::Minimize,
+            "Minimize",
+            |workspace, session, block, _, cx| workspace.minimize_pane(session, block, cx),
+        )
     }
 
     /// How far the files of this pane are. A click shows them all.
@@ -261,7 +285,8 @@ impl PaneHeader {
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
                     let carried = Carried::Pane(this.look.session.clone(), this.look.block.clone());
-                    if event.click_count == 1 {
+                    // A floating window moves with its header: see `PaneArea::press_header`.
+                    if event.click_count == 1 && !this.look.floating {
                         this.workspace.update(cx, |workspace, cx| {
                             let load = workspace.load(carried, event.position, cx);
                             drag(cx).update(cx, |drag, cx| drag.press(load, window, cx));
@@ -332,7 +357,8 @@ impl Render for PaneHeader {
             .pr(metrics.pane_header_inset + px(1.5))
             .text_role(TextRole::PaneTitle)
             .text_color(Theme::get(cx).palette.content);
-        if Settings::get(cx).pane_headers != ShownWhen::Always {
+        let is_always_shown = Settings::get(cx).pane_headers == ShownWhen::Always;
+        if !is_always_shown && !self.look.floating {
             return self.floating(row, window, cx).into_any_element();
         }
         let is_shown = self.look.focused || self.pane_hovered || self.look.asked;

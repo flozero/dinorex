@@ -5,6 +5,7 @@ mod arrange;
 mod carry;
 mod close;
 mod create;
+mod float;
 mod focus;
 mod label;
 mod terminal;
@@ -58,6 +59,15 @@ impl Rex {
                 model.change(session, id, change);
             }
         })
+    }
+
+    /// For what a drag changes: of the requests with this key, only the newest one waits for the
+    /// answer to the one before.
+    fn act_latest(&self, session: &SessionId, change: Change, key: String, mut op: Op) {
+        op.session = Some(session.clone());
+        self.shared
+            .edit(|model| model.change(session, op.id, change));
+        self.shared.latest.send(&self.shared, key, op);
     }
 
     fn session(&self, id: &SessionId) -> Result<Arc<Session>> {

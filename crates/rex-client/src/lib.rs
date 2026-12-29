@@ -68,6 +68,13 @@
 //! as it is known, and [`Update::Created`] ties the two together. [`Rex::made_block`] and
 //! [`Rex::made_window`] say it too: nothing else tells which new pane is which.
 //!
+//! # Floating windows
+//!
+//! A [`Window`] is a stack of [`Layer`]s: the tiled layout at the bottom, then floating windows,
+//! the front one last. [`Rex::float_block`] and [`Rex::new_floating`] make one, and
+//! [`Rex::carry_block`] docks its pane again. Its [`Rect`] is a share of the tab, never past its
+//! edges. A minimized layer is still there: draw what [`Window::is_visible`] says.
+//!
 //! # Files, tunnels, sound
 //!
 //! Some blocks of Rex have no window: this client is their other end, and makes them when it
@@ -109,6 +116,7 @@ mod helper;
 mod ids;
 mod input;
 mod json;
+mod layers;
 mod layout;
 mod model;
 mod news;

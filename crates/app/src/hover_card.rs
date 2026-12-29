@@ -113,6 +113,10 @@ pub fn layer(
             let bottom = all.size.height - top + GAP;
             place.left(left.min(widest)).bottom(bottom)
         }
+        // A capsule is most often at the bottom of the window.
+        _ if is_pane && top > all.size.height * 0.75 => place
+            .left(left.min(widest))
+            .bottom(all.size.height - top + GAP),
         _ => place
             .left(left.min(widest))
             .top(top + tab.size.height + GAP),

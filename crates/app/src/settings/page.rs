@@ -1,5 +1,6 @@
 //! The cards of a page: its settings, and what some pages have around them.
 
+use super::desktop_shortcuts::desktop_shortcuts;
 use super::files;
 use super::pickers::font_rows;
 use super::pictures::{has_pictures, pictures};
@@ -134,6 +135,7 @@ impl Screen {
         match page {
             Page::General => Some(self.about_app(cx)),
             Page::Themes => Some(self.theme_files(cx)),
+            Page::QuickTerminal => Some(desktop_shortcuts()),
             _ => None,
         }
     }

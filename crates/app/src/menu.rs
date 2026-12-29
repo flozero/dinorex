@@ -160,7 +160,8 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
             let tab = session
                 .as_ref()
                 .and_then(|session| session.window_of(block));
-            let is_zoomed = tab.is_some_and(|tab| tab.tiled_zoomed_block.as_ref() == Some(block));
+            let is_zoomed = tab.is_some_and(|tab| tab.is_zoomed(block));
+            let floats = tab.is_some_and(|tab| tab.floats(block));
             let zoom = match is_zoomed {
                 true => "Restore Pane",
                 false => "Zoom Pane",
@@ -172,14 +173,16 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
                 item("pane.split.right", "Split Right"),
                 item("pane.split.down", "Split Down"),
                 Item::Line,
-                // Floating windows come later.
-                Item::Action {
-                    name: "".into(),
-                    label: "Float Pane".into(),
-                    shortcut: None,
-                    enabled: false,
-                },
+                item(
+                    "pane.float",
+                    if floats { "Dock Pane" } else { "Float Pane" },
+                ),
                 item("pane.zoom", zoom),
+            ]);
+            if floats {
+                items.push(item("pane.minimize_floating", "Minimize"));
+            }
+            items.extend([
                 item("pane.move_to_new_tab", "Move Pane to New Tab"),
                 Item::Line,
                 item("pane.close", "Close Pane"),

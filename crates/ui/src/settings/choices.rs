@@ -152,6 +152,31 @@ choices! {
         KeepSession = "keep_session", "Keep the session";
     }
 
+    /// Where minimized floating panes line up in a tab.
+    pub enum MinimizedCorner {
+        TopLeft = "top_left", "Top left";
+        TopRight = "top_right", "Top right";
+        BottomLeft = "bottom_left", "Bottom left";
+        #[default]
+        BottomRight = "bottom_right", "Bottom right";
+    }
+
+    /// The edge of the screen that the Quick Terminal comes from.
+    pub enum QuickEdge {
+        #[default]
+        Top = "top", "Top";
+        Bottom = "bottom", "Bottom";
+        Left = "left", "Left";
+        Right = "right", "Right";
+    }
+
+    /// The screen that the Quick Terminal opens on.
+    pub enum QuickScreen {
+        #[default]
+        Current = "current", "The one in use";
+        First = "first", "The first one";
+    }
+
     /// Where notices show in the window.
     pub enum NoticePosition {
         TopLeft = "top_left", "Top left";
@@ -263,6 +288,16 @@ impl FontStyles {
 
     pub fn italic(self) -> bool {
         matches!(self, Self::Both | Self::ItalicOnly)
+    }
+}
+
+impl MinimizedCorner {
+    pub fn is_left(self) -> bool {
+        matches!(self, Self::TopLeft | Self::BottomLeft)
+    }
+
+    pub fn is_top(self) -> bool {
+        matches!(self, Self::TopLeft | Self::TopRight)
     }
 }
 

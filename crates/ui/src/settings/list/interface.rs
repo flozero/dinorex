@@ -3,8 +3,8 @@
 use super::setting;
 use super::{Control, Page, Section, choice, choices, field, number, range, switch};
 use crate::settings::{
-    AnimationStyle, ColorScheme, ConfirmClose, Density, InterfaceStyle, MostFrames, ShownWhen,
-    ToolbarPlacement,
+    AnimationStyle, ColorScheme, ConfirmClose, Density, InterfaceStyle, MinimizedCorner,
+    MostFrames, ShownWhen, ToolbarPlacement,
 };
 
 pub const SECTIONS: &[Section] = &[
@@ -99,6 +99,21 @@ pub const SECTIONS: &[Section] = &[
             .ready(field!(pane_headers)),
         ],
         more: Some(Page::Panes),
+    },
+    Section {
+        page: Page::Interface,
+        title: "Floating windows",
+        settings: &[choices(
+            "interface.floating_windows.minimized_corner",
+            "Minimized floating windows",
+            MinimizedCorner::CHOICES,
+        )
+        .about("The corner of the tab where they line up. You can drag them there too.")
+        .words("panes capsules minimize move corner")
+        .feature("floating-windows-minimized-floating-windows")
+        .checked("the changelog of the Mac app")
+        .ready(field!(minimized_corner))],
+        more: None,
     },
     Section {
         page: Page::Interface,

@@ -1,5 +1,6 @@
 //! What the user does to the panes of the tab on screen.
 
+use super::floating::layout_of;
 use super::{Named, Workspace};
 use crate::panes::{Places, split_around};
 use dinorex_ui::Metrics;
@@ -41,10 +42,7 @@ impl Workspace {
         let session = self.session(cx).filter(|shown| shown.id == *session);
         let tab = session.as_ref().and_then(|session| self.tab(session));
         tab.is_some_and(|tab| {
-            let zoomed = tab.tiled_zoomed_block.as_ref();
-            tab.block(block).is_some()
-                && zoomed.is_none_or(|zoomed| zoomed == block)
-                && !self.is_elsewhere(&tab.id, cx)
+            tab.block(block).is_some() && tab.is_visible(block) && !self.is_elsewhere(&tab.id, cx)
         })
     }
 
@@ -104,8 +102,14 @@ impl Workspace {
     pub fn best_side_of(&self, session: &SessionId, block: &BlockId, cx: &App) -> Toward {
         let found = self.find(session, cx);
         let rect = found.as_ref().and_then(|session| {
-            let layout = session.window_of(block)?.tiled()?.layout.as_ref()?;
-            layout.rect_of(block)
+            let tab = session.window_of(block)?;
+            let around = tab.layer_of(block)?.bounds;
+            let rect = layout_of(tab, block)?.rect_of(block)?;
+            Some(Rect {
+                w: rect.w * around.w,
+                h: rect.h * around.h,
+                ..rect
+            })
         });
         let area = self.pane_area;
         let shape = (area.width.into(), area.height.into());
@@ -133,6 +137,7 @@ impl Workspace {
             this.core.update(cx, |core, cx| {
                 let _ = core.try_act(cx, |rex| rex.focus_toward(session, block, toward, wrap));
             });
+            this.raise_focused(cx);
         });
     }
 
@@ -141,11 +146,12 @@ impl Workspace {
             this.core.update(cx, |core, cx| {
                 let _ = core.try_act(cx, |rex| rex.focus_step(session, block, forward, true));
             });
+            this.raise_focused(cx);
         });
     }
 
     /// Moves a pane past its neighbour on that side. Without one, the pane goes to that side of
-    /// the panes it shares its split with.
+    /// the panes it shares its split with. A floating one goes that way with its window.
     pub fn move_pane(
         &mut self,
         session: &SessionId,
@@ -159,6 +165,10 @@ impl Workspace {
         let Some(tab) = found.window_of(block) else {
             return;
         };
+        let layer = tab.layer_of(block);
+        if let Some(layer) = layer.filter(|layer| !layer.is_tiled()) {
+            return self.step_layer(session, layer, toward, cx);
+        }
         let (direction, side) = side(toward);
         let beside = tab.neighbour(block, toward).or_else(|| {
             let layout = tab.tiled()?.layout.as_ref()?;
@@ -207,7 +217,7 @@ impl Workspace {
         let found = self.find(session, cx);
         let tab = found.as_ref().and_then(|session| session.window_of(block));
         let Some(tab) = tab else { return };
-        let on = tab.tiled_zoomed_block.as_ref() != Some(block);
+        let on = !tab.is_zoomed(block);
         // Alone, a pane already fills its tab.
         if on && tab.blocks().count() < 2 {
             return;
@@ -221,25 +231,34 @@ impl Workspace {
         cx.write_to_clipboard(ClipboardItem::new_string(block.to_string()));
     }
 
-    /// Moves the nearest divider around the current pane that way, by this share of its split.
+    /// Moves the nearest divider around the current pane that way, by this share of its split. A
+    /// floating window without one changes size.
     pub fn resize_pane(&mut self, toward: Toward, share: f32, cx: &mut Context<Self>) {
         let Some((session, block)) = self.current_pane(cx) else {
             return;
         };
         let found = self.find(&session, cx);
         let tab = found.as_ref().and_then(|session| session.window_of(&block));
-        let Some(layout) = tab.and_then(|tab| tab.tiled()?.layout.as_ref()) else {
+        let layer = tab.and_then(|tab| tab.layer_of(&block));
+        let Some((layer, layout)) = layer.and_then(|layer| Some((layer, layer.layout.as_ref()?)))
+        else {
             return;
         };
         let (direction, side) = side(toward);
         let Some(split) = split_around(layout, &block, direction) else {
+            if !layer.is_tiled() {
+                self.stretch_layer(&session, layer, toward, share.into(), cx);
+            }
             return;
         };
         let share = match side {
             Side::Before => -share,
             Side::After => share,
         };
-        let places = Places::new(layout, self.pane_area, Metrics::get(cx).into());
+        let mut area = self.pane_area;
+        area.width *= layer.bounds.w as f32;
+        area.height *= layer.bounds.h as f32;
+        let places = Places::new(layout, area, Metrics::get(cx).into());
         let mut dividers = places.dividers.iter();
         if let Some(divider) = dividers.find(|divider| divider.split == split.id) {
             let ratio = divider.moved_by(share);

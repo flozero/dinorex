@@ -40,11 +40,16 @@ fn shape(view: &Session, known: &Session) -> String {
             text += &format!(" {what}={:?}", block.as_ref().map(block_name));
         }
         for layer in &window.layers {
+            let state = match layer.is_minimized() {
+                true => "minimized",
+                false => "shown",
+            };
+            text += &format!("\n  {} {state} {:.4?}", layer.kind, layer.bounds);
             for block in &layer.blocks {
                 let rect = layer.layout.as_ref().unwrap().rect_of(&block.id).unwrap();
                 let Rect { x, y, w, h } = rect;
                 let name = block_name(&block.id);
-                text += &format!("\n  {name} {} {x:.4} {y:.4} {w:.4} {h:.4}", block.label);
+                text += &format!("\n    {name} {} {x:.4} {y:.4} {w:.4} {h:.4}", block.label);
             }
         }
         text.push('\n');
@@ -54,7 +59,7 @@ fn shape(view: &Session, known: &Session) -> String {
 
 /// Runs an action, then checks what the client showed at once, and what it shows in the end,
 /// against the server.
-fn check(client: &Client, session: &SessionId, name: &str, action: impl Fn(&Rex, &Session)) {
+pub fn check(client: &Client, session: &SessionId, name: &str, action: impl Fn(&Rex, &Session)) {
     let before = client.view(session);
     action(&client.rex, &before);
     let shown = client.view(session);
@@ -72,7 +77,7 @@ fn check(client: &Client, session: &SessionId, name: &str, action: impl Fn(&Rex,
     assert_eq!(last, server, "{name}: in the end");
 }
 
-fn block_at(view: &Session, window: usize, at: usize) -> BlockId {
+pub fn block_at(view: &Session, window: usize, at: usize) -> BlockId {
     view.windows[window].blocks().nth(at).unwrap().id.clone()
 }
 

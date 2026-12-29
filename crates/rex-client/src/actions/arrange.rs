@@ -26,17 +26,12 @@ impl Rex {
             "after_block_id": after,
             "ratio": ratio,
         });
-        let mut op = self.op("session.resize_pane", payload);
-        op.session = Some(session.clone());
         let change = Change::Ratio {
             split: split.clone(),
             ratio,
         };
-        self.shared
-            .edit(|model| model.change(session, op.id, change));
-        self.shared
-            .latest
-            .send(&self.shared, format!("ratio {split}"), op);
+        let op = self.op("session.resize_pane", payload);
+        self.act_latest(session, change, format!("ratio {split}"), op);
         Ok(())
     }
 

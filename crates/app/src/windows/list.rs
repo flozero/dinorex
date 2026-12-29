@@ -12,6 +12,8 @@ pub struct WindowList<Id> {
     /// The one used last is the last.
     open: Vec<(Id, WindowMemory)>,
     closed: Vec<(Instant, WindowMemory)>,
+    /// The windows of the last run, or the ones that the user has hidden, while none is open.
+    waiting: Vec<WindowMemory>,
 }
 
 impl<Id> Default for WindowList<Id> {
@@ -19,6 +21,7 @@ impl<Id> Default for WindowList<Id> {
         Self {
             open: Vec::new(),
             closed: Vec::new(),
+            waiting: Vec::new(),
         }
     }
 }
@@ -47,12 +50,40 @@ impl<Id: Copy + PartialEq> WindowList<Id> {
     pub fn close(&mut self, id: Id, now: Instant) {
         if let Some(place) = self.place(id) {
             let (_, memory) = self.open.remove(place);
-            self.closed.push((now, memory));
+            if !memory.quick {
+                self.closed.push((now, memory));
+            }
         }
     }
 
+    /// All but the panel of the Quick Terminal.
+    pub fn normal(&self) -> impl DoubleEndedIterator<Item = &(Id, WindowMemory)> {
+        self.open.iter().filter(|(_, memory)| !memory.quick)
+    }
+
+    /// The window used last, or the panel of the Quick Terminal when it is alone.
     pub fn last(&self) -> Option<Id> {
-        self.open.last().map(|(id, _)| *id)
+        self.last_normal().or(self.quick())
+    }
+
+    pub fn last_normal(&self) -> Option<Id> {
+        self.normal().next_back().map(|(id, _)| *id)
+    }
+
+    /// The panel of the Quick Terminal.
+    pub fn quick(&self) -> Option<Id> {
+        let mut windows = self.open.iter();
+        let quick = windows.find(|(_, memory)| memory.quick);
+        quick.map(|(id, _)| *id)
+    }
+
+    /// Keeps these windows for later.
+    pub fn wait(&mut self, windows: Vec<WindowMemory>) {
+        self.waiting = windows;
+    }
+
+    pub fn take_waiting(&mut self) -> Vec<WindowMemory> {
+        std::mem::take(&mut self.waiting)
     }
 
     pub fn memory(&self, id: Id) -> Option<&WindowMemory> {
@@ -69,17 +100,19 @@ impl<Id: Copy + PartialEq> WindowList<Id> {
             .is_none_or(|(other, _)| *other == id)
     }
 
-    /// The window made for this tab.
+    /// The window made for this tab, or the panel of the Quick Terminal when it shows it.
     pub fn holder(&self, tab: &str) -> Option<Id> {
         let mut windows = self.open.iter();
-        let is_for = |memory: &WindowMemory| memory.only_tab && memory.tab.as_deref() == Some(tab);
+        let is_for = |memory: &WindowMemory| {
+            (memory.only_tab || memory.quick) && memory.tab.as_deref() == Some(tab)
+        };
         windows
             .find(|(_, memory)| is_for(memory))
             .map(|(id, _)| *id)
     }
 
     pub fn count(&self) -> usize {
-        self.open.len()
+        self.normal().count()
     }
 
     /// Whether a window shows this tab.
@@ -95,8 +128,12 @@ impl<Id: Copy + PartialEq> WindowList<Id> {
 
     /// The windows to open at the next start.
     pub fn to_restore(&self) -> Vec<WindowMemory> {
-        if !self.open.is_empty() {
-            return self.open.iter().map(|(_, memory)| memory.clone()).collect();
+        let open: Vec<_> = self.normal().map(|(_, memory)| memory.clone()).collect();
+        if !open.is_empty() {
+            return open;
+        }
+        if !self.waiting.is_empty() {
+            return self.waiting.clone();
         }
         let Some((end, _)) = self.closed.last() else {
             return Vec::new();
@@ -169,5 +206,23 @@ mod tests {
         assert_eq!(windows.holder("a1"), Some(3));
         windows.close(3, Instant::now());
         assert_eq!(windows.holder("a1"), None);
+    }
+
+    #[test]
+    fn the_quick_terminal_is_not_a_window_to_open_again() {
+        let quick = WindowMemory {
+            quick: true,
+            ..showing("q", "q1")
+        };
+        let mut windows = WindowList::default();
+        windows.wait(vec![showing("a", "a1")]);
+        windows.set(1, quick);
+        assert_eq!((windows.last_normal(), windows.last()), (None, Some(1)));
+        assert_eq!((windows.count(), windows.holder("q1")), (0, Some(1)));
+        windows.close(1, Instant::now());
+        assert_eq!(windows.to_restore(), [showing("a", "a1")]);
+
+        assert_eq!(windows.take_waiting(), [showing("a", "a1")]);
+        assert_eq!(windows.to_restore(), []);
     }
 }

@@ -37,6 +37,8 @@ pub(crate) struct Op {
     pub hold: bool,
     /// The split that a moved block makes. Its pending id gets the real one from the answer.
     pub splits: Option<SplitId>,
+    /// The same for the floating layer that a request makes.
+    pub layers: Option<LayerId>,
     /// The other requests it goes with.
     pub chain: Option<chain::Step>,
     /// Who waits for the answer. Without one, a failure is an update.
@@ -75,6 +77,7 @@ impl Op {
             to_session: None,
             hold: false,
             splits: None,
+            layers: None,
             chain: None,
             reply: None,
             limit: CALL_TIMEOUT,
@@ -143,7 +146,7 @@ pub(crate) async fn run(shared: Arc<Shared>, mut tasks: mpsc::UnboundedReceiver<
 /// this only follows from it. What the request was to create will not come either.
 fn forget(shared: &Shared, op: &Op) {
     shared.edit(|model| model.cancel(op.id));
-    name_split(shared, op, None);
+    name_parts(shared, op, None);
     if let Some(creates) = &op.creates {
         name_created(shared, creates, None);
     }
@@ -259,6 +262,7 @@ struct Done {
     revision: Option<u64>,
     to_revision: Option<u64>,
     window_id: Option<WindowId>,
+    layer_id: Option<LayerId>,
     #[serde(default, deserialize_with = "or_default")]
     block_ids: Vec<BlockId>,
     #[serde(default, deserialize_with = "or_default")]
@@ -283,7 +287,7 @@ fn finish(shared: &Arc<Shared>, mut op: Op, result: Result<Answer>) {
                 // The refusal it follows was already told.
                 false => log::warn!("{} failed after another refusal: {error}", op.method),
             }
-            name_split(shared, &op, None);
+            name_parts(shared, &op, None);
             if let Some(creates) = &op.creates {
                 name_created(shared, creates, None);
             }
@@ -293,7 +297,7 @@ fn finish(shared: &Arc<Shared>, mut op: Op, result: Result<Answer>) {
     };
     // Some answers are empty, or have other fields.
     let done = Done::deserialize(&answer.payload).unwrap_or_default();
-    name_split(shared, &op, done.created_split_id.as_ref());
+    name_parts(shared, &op, Some(&done));
     if let Some(creates) = &op.creates {
         name_created(shared, creates, Some(&done));
     }
@@ -316,9 +320,15 @@ fn refresh_after(shared: &Arc<Shared>, session: Option<SessionId>) {
     }
 }
 
-fn name_split(shared: &Shared, op: &Op, real: Option<&SplitId>) {
+/// Gives the ids of the split and the layer that came with the request.
+fn name_parts(shared: &Shared, op: &Op, done: Option<&Done>) {
     if let Some(split) = &op.splits {
+        let real = done.and_then(|done| done.created_split_id.as_ref());
         shared.name(split.as_str(), real.map(SplitId::as_str));
+    }
+    if let Some(layer) = &op.layers {
+        let real = done.and_then(|done| done.layer_id.as_ref());
+        shared.name(layer.as_str(), real.map(LayerId::as_str));
     }
 }
 

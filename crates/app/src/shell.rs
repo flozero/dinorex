@@ -9,6 +9,7 @@ use crate::hints;
 use crate::hover_card;
 use crate::palette;
 use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
+use crate::quick_terminal::Panel;
 use crate::reveal::floating_bar;
 use crate::server_view::{empty_view, lost_connection};
 use crate::settings;
@@ -46,13 +47,25 @@ pub fn open(core: Entity<Core>, memory: WindowMemory, cx: &mut App) {
         window_decorations: Some(WindowDecorations::Client),
         ..Default::default()
     };
+    open_window(core, memory, None, options, cx);
+}
+
+/// `panel`: the window is the Quick Terminal.
+pub fn open_window(
+    core: Entity<Core>,
+    memory: WindowMemory,
+    panel: Option<Panel>,
+    options: WindowOptions,
+    cx: &mut App,
+) {
     let opened = cx.open_window(options, |window, cx| {
         // Before the compositor asks for the first size.
         window.set_client_inset(FLOATING_INSET);
         follow_system_appearance(window, cx);
         let workspace = cx.new(|cx| Workspace::new(core, memory, window, cx));
-        cx.new(|cx| Shell::new(workspace, window, cx))
+        cx.new(|cx| Shell::new(workspace, panel, window, cx))
     });
+    // Such as a compositor without panels.
     if let Err(error) = opened {
         eprintln!("dinorex: the window does not open: {error}");
     }
@@ -96,6 +109,8 @@ pub struct Shell {
     bar: Entity<TabBar>,
     sidebar: Entity<Sidebar>,
     panes: Entity<PaneArea>,
+    /// Only in the window of the Quick Terminal.
+    pub panel: Option<Panel>,
 }
 
 /// How much of the bar and of the sidebar is on screen, from 0 to 1 for each side.
@@ -153,7 +168,15 @@ impl Shares {
 }
 
 impl Shell {
-    fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        workspace: Entity<Workspace>,
+        panel: Option<Panel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        if panel.is_some() {
+            Panel::follow(window, cx);
+        }
         cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
         cx.observe(&drag::drag(cx), |_, _, cx| cx.notify()).detach();
         Self {
@@ -161,6 +184,7 @@ impl Shell {
             sidebar: cx.new(|cx| Sidebar::new(workspace.clone(), cx)),
             panes: cx.new(|cx| PaneArea::new(workspace.clone(), window, cx)),
             workspace,
+            panel,
         }
     }
 
@@ -174,7 +198,8 @@ impl Shell {
             .sidebar
             .update(cx, |sidebar, cx| sidebar.cancel_drag(cx));
         let carried = drag::drag(cx).update(cx, |drag, cx| drag.cancel(cx));
-        if in_bar || in_sidebar || carried {
+        let in_panes = self.panes.update(cx, |panes, cx| panes.cancel_hold(cx));
+        if in_bar || in_sidebar || in_panes || carried {
             cx.stop_propagation();
         }
     }
@@ -200,7 +225,7 @@ impl Shell {
         };
 
         let workspace = self.workspace.read(cx);
-        let has_tabs = !workspace.is_for_one_tab();
+        let has_tabs = workspace.has_tabs(cx);
         let notices = workspace.notices().clone();
         let session = workspace.session(cx);
         let tab = session.as_ref().and_then(|session| workspace.tab(session));
@@ -381,11 +406,11 @@ impl Render for Shell {
         let settings = Settings::get(cx);
         let sidebar_width = settings.sidebar_width;
         let workspace = self.workspace.read(cx);
-        let placement = settings.toolbar_placement;
-        let has_tabs = !workspace.is_for_one_tab();
+        let placement = workspace.tabs_place(cx);
+        let has_tabs = workspace.has_tabs(cx);
         let folded = has_tabs && workspace.is_folded() && placement.is_sidebar();
         // Over the panes, the bar takes no room.
-        let is_hidden = settings.toolbar_shown != ShownWhen::Always;
+        let is_hidden = settings.toolbar_shown != ShownWhen::Always && self.panel.is_none();
         let floats = has_tabs && is_hidden && !placement.is_sidebar();
         // Where the tabs are.
         let shown = (has_tabs && !folded && !floats).then_some(placement);
@@ -477,6 +502,10 @@ impl Render for Shell {
                     workspace.run_call(call, window, cx)
                 }))
         });
-        window_frame(content.track_focus(&focus), window, cx)
+        let content = content.track_focus(&focus);
+        match self.panel {
+            Some(_) => self.slide(content, window, cx),
+            None => window_frame(content, window, cx).into_any_element(),
+        }
     }
 }

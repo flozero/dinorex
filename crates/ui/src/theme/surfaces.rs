@@ -65,6 +65,9 @@ pub struct Surfaces {
     /// The same for a mode.
     pub mode_hint: Hsla,
     pub mode_hint_edge: Hsla,
+    /// A minimized floating pane.
+    pub capsule: Hsla,
+    pub capsule_edge: Hsla,
     /// The chip of a mode that takes the keys, such as copy mode.
     pub key_mode: Hsla,
     pub on_key_mode: Hsla,
@@ -130,6 +133,8 @@ impl Surfaces {
             hint_edge: palette.stroke,
             mode_hint: palette.surface,
             mode_hint_edge: palette.stroke,
+            capsule: palette.surface_raised,
+            capsule_edge: palette.stroke,
             key_mode: hex(0x1a335d),
             on_key_mode: palette.content,
         }
@@ -169,6 +174,8 @@ impl Surfaces {
             hint_edge: hex(0x585d65),
             mode_hint: hex(0x0f151b),
             mode_hint_edge: hex(0x2d3a4c),
+            capsule: hex(0x1e1e1e),
+            capsule_edge: hex(0x393939),
             ..Self::dark(palette)
         }
     }
@@ -219,6 +226,8 @@ impl Surfaces {
             hint_edge: dark_line(0.14),
             mode_hint: palette.surface_raised,
             mode_hint_edge: dark_line(0.14),
+            capsule: palette.surface_raised,
+            capsule_edge: dark_line(0.1),
             key_mode: hex(0xd6e6fb),
             on_key_mode: palette.accent,
         }
