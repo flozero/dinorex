@@ -2,10 +2,11 @@
 
 use super::files;
 use super::pickers::font_rows;
+use super::pictures::{has_pictures, pictures};
 use super::route::Route;
 use super::screen::{Question, Screen, row_button};
 use super::themes;
-use dinorex_term_view::missing_styles;
+use dinorex_term_view::{missing_styles, sample};
 use dinorex_ui::controls::{
     Card, SettingRow, button, card, card_section, marked_text, setting_row,
 };
@@ -59,15 +60,18 @@ impl Screen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> SettingRow {
-        let control = self.fields.control(setting, window, cx);
+        // A result of the search stays on one line.
+        let is_pictured = search.is_empty() && has_pictures(setting);
+        let control = (!is_pictured).then(|| self.fields.control(setting, window, cx));
         let is_marked = self.marked == Some(setting.name);
         let mark = is_marked.then(|| self.marked_row.mark());
         let row = setting_row(setting.title)
             .about(about(setting, cx))
             .search(search.to_owned())
             .highlighted(is_marked)
-            .control(div().children(mark).child(control));
+            .control(div().children(mark).children(control));
         let row = match setting.control {
+            _ if is_pictured => row.below(pictures(setting, cx)),
             Control::Theme { dark } if search.is_empty() => {
                 row.below(themes::gallery(setting, dark, cx))
             }
@@ -110,6 +114,9 @@ impl Screen {
                 let file = Some(mistake.file.clone());
                 cards.push(problem_card(mistake.text.clone(), file, cx));
             }
+        }
+        if matches!(page, Page::Terminal | Page::Fonts) {
+            cards.push(sample(cx).into_any_element());
         }
         if page == Page::Server {
             cards.push(self.server.clone().into_any_element());

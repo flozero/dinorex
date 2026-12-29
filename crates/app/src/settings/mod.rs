@@ -21,6 +21,7 @@ mod mistakes;
 mod nav;
 mod page;
 mod pickers;
+mod pictures;
 mod route;
 mod screen;
 mod search;

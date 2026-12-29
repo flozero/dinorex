@@ -3,7 +3,7 @@
 
 use super::controls::{change, theme_setting};
 use super::screen::{INSET, Screen};
-use super::themes::preview;
+use dinorex_term_view::sample;
 use dinorex_ui::controls::{
     Card, ColorField, ColorPicked, button, card, card_section, setting_row, text_box,
 };
@@ -349,7 +349,7 @@ impl ThemeEditor {
 impl Render for ThemeEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let name = text_box(&self.name, px(220.), window, cx);
-        let sample = preview(&self.changed.colors).h(px(64.));
+        let sample = sample(cx);
         let first = card()
             .child(setting_row("Name").control(name))
             .child(div().p(px(10.)).child(sample));
