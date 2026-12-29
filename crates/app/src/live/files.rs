@@ -217,6 +217,20 @@ fn a_file_of_the_server_is_downloaded_and_opened(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn quitting_waits_for_the_copies(cx: &mut TestAppContext) {
+    let test = Keyboard::with_files(false, cx);
+    let rex = test
+        .app
+        .core
+        .read_with(test.app.cx, |core, _| core.rex().clone());
+    assert!(rex.state().is_connected());
+    test.app.cx.quit();
+    // `Rex::close` stops them, and returns once they left nothing behind.
+    assert_eq!(rex.state().connection, ConnectionState::Closed);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn open_file_shows_it_in_a_pane(cx: &mut TestAppContext) {
     let mut test = Keyboard::with_files(true, cx);
     test.perform(Call::from("dinorex.file.open"));
