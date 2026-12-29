@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" alt="" width="128">
+
 # dinorex
 
 A native Linux client for the [Rex](https://www.superlogical.com/rex) terminal server. It follows the Rex app for Mac as closely as it can. Written in Rust with GPUI and libghostty, for Wayland.
