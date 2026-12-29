@@ -172,7 +172,7 @@ impl Palette {
 
 impl Surfaces {
     fn dark(palette: &Palette) -> Self {
-        let selection = darkened(palette.accent_solid, 0.9);
+        let selection = darkened(palette.accent_solid, 0.78);
         Self {
             text: palette.content,
             text_secondary: palette.content_secondary,
