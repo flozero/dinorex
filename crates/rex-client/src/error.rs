@@ -7,6 +7,23 @@ pub enum Error {
     ServerNotRunning,
     #[error("cannot reach the Rex server: {0}")]
     Unreachable(String),
+    #[error("the server answered with HTTP status {0}")]
+    HttpStatus(u16),
+    #[error("nothing at this address speaks HTTPS")]
+    NotSecure,
+    #[error("the certificate of the server is not good: {0}")]
+    Certificate(String),
+    /// What `ssh`, or the `rex` command, said before it stopped. Show it, do not log it.
+    #[error("{program} could not connect")]
+    Program { program: &'static str, said: String },
+    /// `ssh` did not let the user in: a wrong password, or an unknown host. Another attempt needs
+    /// the user.
+    #[error("ssh did not let you in")]
+    Denied { said: String },
+    #[error("Rex is not installed on the other computer")]
+    NoRex,
+    #[error("Rex is not running on the other computer, and must not be started")]
+    NoAutostart,
     #[error("the Rex socket belongs to another user")]
     WrongUser,
     #[error("the Rex server refused the connection ({0})")]
@@ -73,12 +90,41 @@ impl Error {
         matches!(self.code(), Some("method_not_found" | "revision_too_low"))
     }
 
+    /// What another program said, for people.
+    pub fn said(&self) -> Option<&str> {
+        match self {
+            Error::Program { said, .. } | Error::Denied { said } => Some(said),
+            _ => None,
+        }
+    }
+
+    /// True when another attempt can only work after the user did something.
+    pub fn needs_user(&self) -> bool {
+        matches!(
+            self,
+            Error::Incompatible(_)
+                | Error::WrongUser
+                | Error::Certificate(_)
+                | Error::HttpStatus(401 | 403)
+                | Error::Denied { .. }
+                | Error::NoRex
+                | Error::NoAutostart
+        )
+    }
+
     /// True when trying again after a reconnect can work.
     pub fn is_connection(&self) -> bool {
         matches!(
             self,
             Error::ServerNotRunning
                 | Error::Unreachable(_)
+                | Error::HttpStatus(_)
+                | Error::NotSecure
+                | Error::Certificate(_)
+                | Error::Program { .. }
+                | Error::Denied { .. }
+                | Error::NoRex
+                | Error::NoAutostart
                 | Error::NotConnected
                 | Error::ConnectionLost
         )

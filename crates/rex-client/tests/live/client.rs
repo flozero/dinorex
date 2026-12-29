@@ -20,7 +20,7 @@ impl Client {
 
     pub fn with_revision(socket: &Path, api_revision: u32) -> Self {
         Self::with(Options {
-            socket: socket.to_owned(),
+            address: socket.into(),
             api_revision,
             ..Options::default()
         })
@@ -29,7 +29,7 @@ impl Client {
     /// As if the server ran on another computer: files are copied.
     pub fn far(socket: &Path) -> Self {
         Self::with(Options {
-            socket: socket.to_owned(),
+            address: socket.into(),
             same_computer: false,
             ..Options::default()
         })

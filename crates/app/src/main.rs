@@ -47,6 +47,10 @@ use std::path::PathBuf;
 use windows::Memory;
 
 fn main() {
+    // `ssh` runs this program to ask the user something.
+    if let Some(code) = rex_client::answer_ssh() {
+        std::process::exit(code.into());
+    }
     let options = match Options::parse(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(message) => {

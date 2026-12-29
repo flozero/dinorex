@@ -1,7 +1,6 @@
 //! The handle the app keeps.
 
 use std::future::Future;
-use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +11,9 @@ use std::time::Duration;
 use tokio::runtime::Runtime;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::address::Address;
 use crate::chain::Step;
+use crate::dial::{Dialer, Programs};
 use crate::outbox::Task;
 use crate::shared::{Shared, Update};
 use crate::state::State;
@@ -29,7 +30,9 @@ const CLEAN_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug)]
 pub struct Options {
-    pub socket: PathBuf,
+    pub address: Address,
+    /// For the addresses that need another program, such as `ssh`.
+    pub programs: Programs,
     /// Shown to people in the server's list of clients.
     pub name: String,
     pub version: String,
@@ -42,7 +45,8 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options {
-            socket: crate::socket::default_socket(),
+            address: crate::socket::default_socket().into(),
+            programs: Programs::default(),
             name: "dinorex".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             same_computer: true,
@@ -79,7 +83,7 @@ impl Rex {
         let (outbox, ops) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared::new(
             runtime.handle().clone(),
-            options.socket.clone(),
+            Dialer::new(options.address.clone(), options.programs.clone()),
             options.same_computer,
             update_sender,
             outbox,

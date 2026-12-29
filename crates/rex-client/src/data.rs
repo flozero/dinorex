@@ -12,7 +12,7 @@ use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 
 use crate::ids::*;
 use crate::shared::{Link, Shared};
-use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
+use crate::socket::{MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
 use crate::terminal::frames::{self, ALREADY_OPEN};
 use crate::terminal::ticket;
 use crate::{Error, Result};
@@ -110,7 +110,7 @@ impl Data {
         let limits = WebSocketConfig::default()
             .max_message_size(Some(LARGEST))
             .max_frame_size(Some(LARGEST));
-        let mut socket = socket::open(&shared.socket, "/api/data", protocol, limits).await?;
+        let mut socket = shared.dialer.open_data(protocol, limits).await?;
         let sent = socket.send(Message::binary(hello)).await;
         sent.map_err(|_| Error::ConnectionLost)?;
         let reply = timeout(OPEN_TIMEOUT, socket.next()).await;
@@ -237,14 +237,16 @@ pub(crate) mod tests {
     use tokio_tungstenite::tungstenite::protocol::Role;
 
     use super::*;
+    use crate::dial::Stream;
     use crate::outbox;
     use crate::testing::{Parts, Place, answer_stream, connect, parts, welcome};
 
     /// A stream, and the server at its other end.
     pub async fn pair(ping_every: Duration) -> (Data, Socket) {
         let (ours, theirs) = UnixStream::pair().unwrap();
-        let client = WebSocketStream::from_raw_socket(ours, Role::Client, None).await;
-        let server = WebSocketStream::from_raw_socket(theirs, Role::Server, None).await;
+        let end = |stream| Box::new(stream) as Box<dyn Stream>;
+        let client = WebSocketStream::from_raw_socket(end(ours), Role::Client, None).await;
+        let server = WebSocketStream::from_raw_socket(end(theirs), Role::Server, None).await;
         (Data::new(client, ping_every, None), server)
     }
 

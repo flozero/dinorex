@@ -61,7 +61,10 @@ impl<'a> TestApp<'a> {
     ) -> Self {
         // The client and the terminals have threads of their own.
         cx.executor().allow_parking();
-        let copies = options.socket.with_file_name("copies");
+        let Address::Socket(socket) = &options.address else {
+            panic!("the tests have a server here");
+        };
+        let copies = socket.with_file_name("copies");
         let core = cx.update(|cx| {
             let settings = Settings {
                 animation: AnimationStyle::Off,
@@ -211,7 +214,7 @@ impl<'a> TestApp<'a> {
     /// Another client of the same server, which makes the sessions.
     pub fn other(server: &Server) -> Rex {
         let options = Options {
-            socket: server.socket(),
+            address: server.socket().into(),
             ..Options::default()
         };
         let (rex, _) = Rex::start(options).unwrap();
@@ -234,7 +237,7 @@ impl<'a> TestApp<'a> {
 
 fn options(socket: &Path) -> Options {
     Options {
-        socket: socket.to_owned(),
+        address: socket.into(),
         ..Options::default()
     }
 }

@@ -13,6 +13,7 @@ use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
 use tokio_tungstenite::tungstenite::http::header::SEC_WEBSOCKET_PROTOCOL;
 
 use crate::control;
+use crate::dial::{Dialer, Programs, Stream};
 use crate::hello::Hello;
 use crate::outbox::Task;
 use crate::shared::{Link, Shared, Update};
@@ -48,7 +49,7 @@ pub async fn accept(listener: &UnixListener) -> Socket {
             .insert(SEC_WEBSOCKET_PROTOCOL, protocol);
         Ok(response)
     };
-    tokio_tungstenite::accept_hdr_async(stream, protocol)
+    tokio_tungstenite::accept_hdr_async(Box::new(stream) as Box<dyn Stream>, protocol)
         .await
         .unwrap()
 }
@@ -70,7 +71,7 @@ pub fn parts(place: &Place) -> Parts {
     let (outbox, tasks) = mpsc::unbounded_channel();
     let shared = Shared::new(
         Handle::current(),
-        place.0.clone(),
+        Dialer::new(place.0.clone().into(), Programs::default()),
         true,
         update_sender,
         outbox,
@@ -83,7 +84,7 @@ pub fn parts(place: &Place) -> Parts {
 }
 
 /// Connects the client. Returns the server's side.
-pub async fn connect(shared: &Shared, listener: &UnixListener) -> Socket {
+pub async fn connect(shared: &Arc<Shared>, listener: &UnixListener) -> Socket {
     let hello = Hello {
         name: "test".into(),
         version: "0".into(),
@@ -96,7 +97,7 @@ pub async fn connect(shared: &Shared, listener: &UnixListener) -> Socket {
         socket.send(Message::text(WELCOME)).await.unwrap();
         socket
     };
-    let (client, socket) = tokio::join!(control::connect(&shared.socket, &hello), server);
+    let (client, socket) = tokio::join!(control::connect(shared, &hello), server);
     let (control, _, _) = client.unwrap();
     shared.link.send_replace(Some(Link {
         control,

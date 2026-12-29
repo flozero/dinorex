@@ -17,7 +17,7 @@ use super::ticket;
 use crate::backoff::Backoff;
 use crate::ids::*;
 use crate::shared::{Shared, lock};
-use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
+use crate::socket::{MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
 use crate::{Error, Result};
 
 const BLOCK_CLOSED: u16 = 4000;
@@ -164,9 +164,10 @@ impl Stream {
             Some(place) => frames::resume(&place.token, place.received),
             None => self.ticket().await?,
         };
-        let path = &self.shared.socket;
-        let mut socket =
-            socket::open(path, "/api/data", TERMINAL_PROTOCOL, Default::default()).await?;
+        let dialer = &self.shared.dialer;
+        let mut socket = dialer
+            .open_data(TERMINAL_PROTOCOL, Default::default())
+            .await?;
         let sent = socket.send(Message::binary(hello)).await;
         sent.map_err(|_| Error::ConnectionLost)?;
         let reply = timeout(OPEN_TIMEOUT, socket.next()).await;

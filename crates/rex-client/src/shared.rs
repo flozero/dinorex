@@ -1,7 +1,6 @@
 //! What the caller's thread and the tasks share.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -12,6 +11,7 @@ use tokio::sync::{Notify, mpsc, watch};
 
 use crate::chain;
 use crate::control::{Answer, Control};
+use crate::dial::Dialer;
 use crate::events::BlockEvent;
 use crate::helper::Held;
 use crate::ids::*;
@@ -22,6 +22,7 @@ use crate::sound::Sounds;
 use crate::spec::{TermSize, Theme};
 use crate::transfer::Copies;
 use crate::watchers::Watchers;
+use crate::way::Waiting;
 use crate::{Error, Result};
 
 /// News for the app.
@@ -64,7 +65,7 @@ pub(crate) struct Link {
 
 pub(crate) struct Shared {
     pub runtime: Handle,
-    pub socket: PathBuf,
+    pub dialer: Dialer,
     /// The server and this client see the same files.
     pub same_computer: bool,
     model: Mutex<Model>,
@@ -79,6 +80,8 @@ pub(crate) struct Shared {
     /// Ends the wait before the next attempt to connect.
     pub retry: Notify,
     pub closing: watch::Sender<bool>,
+    /// Who waits for the answer to the question on screen.
+    pub waiting: Mutex<Waiting>,
     /// What we last asked for each terminal, to ask again on each new connection.
     pub wishes: Mutex<HashMap<BlockId, Wish>>,
     pub streams: Mutex<crate::terminal::readers::Streams>,
@@ -105,14 +108,14 @@ pub(crate) struct Wish {
 impl Shared {
     pub fn new(
         runtime: Handle,
-        socket: PathBuf,
+        dialer: Dialer,
         same_computer: bool,
         updates: mpsc::UnboundedSender<Update>,
         outbox: mpsc::UnboundedSender<Task>,
     ) -> Self {
         Shared {
             runtime,
-            socket,
+            dialer,
             same_computer,
             model: Mutex::default(),
             updates,
@@ -123,6 +126,7 @@ impl Shared {
             named: Notify::new(),
             retry: Notify::new(),
             closing: watch::Sender::new(false),
+            waiting: Mutex::default(),
             wishes: Mutex::default(),
             streams: Mutex::default(),
             tickets: Mutex::default(),

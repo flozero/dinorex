@@ -6,6 +6,7 @@
 //! take the terminal's size. The server is `$REX_SOCK`, or the usual one.
 
 use std::io::Write;
+use std::path::PathBuf;
 
 use rex_client::{
     BlockId, ConnectionState, Error, Options, Rex, State, TerminalOutput, Update, Updates,
@@ -19,7 +20,7 @@ fn main() -> Result<(), Error> {
         ..Options::default()
     };
     if let Some(socket) = args.next() {
-        options.socket = socket.into();
+        options.address = PathBuf::from(socket).into();
     }
 
     let (rex, mut updates) = Rex::start(options)?;

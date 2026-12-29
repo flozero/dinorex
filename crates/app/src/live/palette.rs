@@ -552,7 +552,7 @@ fn scripts_ask_and_get_answers(cx: &mut TestAppContext) {
 
     // Another app answers.
     let options = Options {
-        socket: test.socket(),
+        address: test.socket().into(),
         ..Options::default()
     };
     let (other, mut updates) = Rex::start(options).unwrap();

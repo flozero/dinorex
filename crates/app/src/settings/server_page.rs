@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, Context, Entity, IntoElement, ParentElement, Render, Styled, Task, WeakEntity,
     Window, div, px,
 };
-use rex_client::{API_REVISION, Reply};
+use rex_client::{API_REVISION, Address, Reply};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -160,7 +160,10 @@ impl ServerPage {
             let pid = self.status.pid;
             card = card.children(pid.map(|pid| value("Process", pid.to_string())));
         }
-        card = card.child(value("Socket", short(core.socket())));
+        card = card.child(match core.address() {
+            Address::Socket(socket) => value("Socket", short(socket)),
+            address => value("Address", address.to_string()),
+        });
         card_section("Rex server", card).into_any_element()
     }
 

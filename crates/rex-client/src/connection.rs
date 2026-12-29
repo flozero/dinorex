@@ -35,7 +35,7 @@ pub(crate) async fn run(shared: Arc<Shared>, options: Options, mut closing: watc
         session.owned = owned_blocks(&shared);
         let wait = match error {
             Error::Closed => break,
-            Error::Incompatible(_) | Error::WrongUser => {
+            error if error.needs_user() => {
                 log::warn!("not connected: {error}");
                 lose_connection(&shared, ConnectionState::Failed(error));
                 Duration::MAX
@@ -55,6 +55,7 @@ pub(crate) async fn run(shared: Arc<Shared>, options: Options, mut closing: watc
         }
     }
     lose_connection(&shared, ConnectionState::Closed);
+    shared.dialer.hang_up().await;
 }
 
 /// In one step: nobody must see the changes go away while the state still says connected.
@@ -111,7 +112,7 @@ impl Serving {
             token: self.token.clone(),
         };
         let shared = &self.shared;
-        let (control, welcome, events) = control::connect(&shared.socket, &hello).await?;
+        let (control, welcome, events) = control::connect(shared, &hello).await?;
         let mut resumed = false;
         if let Some(client) = &welcome.client {
             self.token = Some(client.reconnect_token.clone());

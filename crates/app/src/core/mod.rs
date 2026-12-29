@@ -26,8 +26,8 @@ use crate::failure;
 use dinorex_ui::Settings;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, SharedString};
 use rex_client::{
-    BlockId, BlockSpec, Made, Options, Reopened, Reply, Result, Rex, SessionId, State, Update,
-    Window, WindowId,
+    Address, BlockId, BlockSpec, Made, Options, Reopened, Reply, Result, Rex, SessionId, State,
+    Update, Window, WindowId,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -39,7 +39,7 @@ const LATE_UNDO: Duration = Duration::from_secs(10);
 
 pub struct Core {
     rex: Rex,
-    socket: PathBuf,
+    address: Address,
     same_computer: bool,
     state: Arc<State>,
     home: String,
@@ -103,13 +103,13 @@ pub fn shell(cx: &App) -> BlockSpec {
 
 impl Core {
     pub fn start(options: Options, cx: &mut App) -> Result<Entity<Self>> {
-        let socket = options.socket.clone();
+        let address = options.address.clone();
         let same_computer = options.same_computer;
         let (rex, mut updates) = Rex::start(options)?;
         let core = cx.new(|_| Self {
             state: rex.state(),
             rex,
-            socket,
+            address,
             same_computer,
             home: std::env::var("HOME").unwrap_or_default(),
             shell_titles: Default::default(),
@@ -157,8 +157,8 @@ impl Core {
         &self.state
     }
 
-    pub fn socket(&self) -> &Path {
-        &self.socket
+    pub fn address(&self) -> &Address {
+        &self.address
     }
 
     pub fn rex(&self) -> &Rex {
@@ -316,8 +316,11 @@ impl Core {
         command: fn(&Path) -> std::result::Result<(), String>,
         cx: &mut Context<Self>,
     ) {
+        // Only a server of this computer can be started from here.
+        let Address::Socket(socket) = self.address.clone() else {
+            return;
+        };
         self.server_start = ServerStart::Starting;
-        let socket = self.socket.clone();
         cx.notify();
         let start = cx.background_spawn(async move { command(&socket) });
         cx.spawn(async move |core, cx| {

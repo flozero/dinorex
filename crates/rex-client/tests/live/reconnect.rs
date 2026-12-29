@@ -211,7 +211,7 @@ fn waits_for_a_server_that_is_not_there() {
     let mut server = Server::start();
     server.stop();
     let options = Options {
-        socket: server.socket(),
+        address: server.socket().into(),
         ..Options::default()
     };
     let (rex, _updates) = Rex::start(options).unwrap();
@@ -239,7 +239,7 @@ fn closing_right_after_the_start_works() {
     let server = Server::start();
     for _ in 0..20 {
         let options = Options {
-            socket: server.socket(),
+            address: server.socket().into(),
             ..Options::default()
         };
         let (rex, _updates) = Rex::start(options).unwrap();

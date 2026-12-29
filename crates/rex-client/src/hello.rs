@@ -9,10 +9,16 @@ use crate::{Error, Result};
 
 pub(crate) const CONTROL_PROTOCOL: &str = "rex.control.v1";
 
-/// A token that must never reach a log.
+/// A token or a password: it must never reach a log.
 #[derive(Clone, PartialEq, Deserialize)]
 #[serde(transparent)]
-pub(crate) struct Secret(pub String);
+pub struct Secret(pub(crate) String);
+
+impl Secret {
+    pub fn new(text: String) -> Self {
+        Secret(text)
+    }
+}
 
 impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

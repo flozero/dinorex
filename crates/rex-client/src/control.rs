@@ -1,7 +1,6 @@
 //! One control connection: requests out, answers and events in.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -14,8 +13,9 @@ use tokio::time::{Instant, sleep_until, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
-use crate::hello::{CONTROL_PROTOCOL, Hello, Welcome};
-use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
+use crate::hello::{Hello, Welcome};
+use crate::shared::Shared;
+use crate::socket::{MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
 use crate::{Error, Result};
 
 pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -121,14 +121,17 @@ impl Pending {
 
 /// Connects and says hello. A server that refuses the hello gets one without a revision, which
 /// is what servers from before revisions expect.
-pub(crate) async fn connect(path: &Path, hello: &Hello) -> Result<(Control, Welcome, Events)> {
-    let (socket, welcome) = match greet(path, hello).await {
+pub(crate) async fn connect(
+    shared: &Arc<Shared>,
+    hello: &Hello,
+) -> Result<(Control, Welcome, Events)> {
+    let (socket, welcome) = match greet(shared, hello).await {
         Err(Error::HelloRefused(_)) if hello.api_revision.is_some() => {
             let old = Hello {
                 api_revision: None,
                 ..hello.clone()
             };
-            greet(path, &old).await?
+            greet(shared, &old).await?
         }
         result => result?,
     };
@@ -143,9 +146,8 @@ pub(crate) async fn connect(path: &Path, hello: &Hello) -> Result<(Control, Welc
     Ok((control, welcome, event_receiver))
 }
 
-async fn greet(path: &Path, hello: &Hello) -> Result<(Socket, Welcome)> {
-    let mut socket =
-        socket::open(path, "/api/control", CONTROL_PROTOCOL, Default::default()).await?;
+async fn greet(shared: &Arc<Shared>, hello: &Hello) -> Result<(Socket, Welcome)> {
+    let mut socket = shared.dialer.open_control(shared).await?;
     socket
         .send(Message::text(hello.to_text()))
         .await

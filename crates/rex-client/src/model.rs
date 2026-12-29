@@ -18,6 +18,7 @@ use crate::sound::SoundInUse;
 use crate::state::{ConnectionState, Server, State};
 use crate::status::{Part, Tracked};
 use crate::view::Session;
+use crate::way::WayState;
 
 /// How many focused blocks are remembered for each session.
 const HISTORY: usize = 64;
@@ -188,6 +189,10 @@ impl Model {
 
     pub fn set_connection(&mut self, connection: ConnectionState) {
         self.state_mut().connection = connection;
+    }
+
+    pub fn edit_way(&mut self, edit: impl FnOnce(&mut WayState)) {
+        edit(&mut self.state_mut().way);
     }
 
     /// Takes the types of blocks of this run of the server. Returns false when it knows newer ones.

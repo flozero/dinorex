@@ -8,11 +8,14 @@ use crate::ids::*;
 use crate::sound::SoundInUse;
 use crate::status::BlockStatus;
 use crate::view::Session;
+use crate::way::WayState;
 
 /// Everything known about the server at one moment. Cheap to clone and to keep.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
     pub connection: ConnectionState,
+    /// What the user has to know or to answer before the client can connect.
+    pub way: WayState,
     pub server: Option<Arc<Server>>,
     /// In the order of the server.
     pub sessions: Vec<Arc<Session>>,

@@ -1,7 +1,7 @@
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 
 use super::*;
-use crate::testing::{Place, WELCOME, accept, read};
+use crate::testing::{Place, WELCOME, accept, parts, read};
 
 fn hello() -> Hello {
     Hello {
@@ -27,7 +27,7 @@ async fn a_server_that_refuses_the_revision_gets_a_hello_without_it() {
         assert_eq!(read(&mut second).await.get("api_revision"), None);
         second.send(Message::text(WELCOME)).await.unwrap();
     });
-    let (_, welcome, _) = connect(&place.0, &hello()).await.unwrap();
+    let (_, welcome, _) = connect(&parts(&place).shared, &hello()).await.unwrap();
     assert_eq!(welcome.api_revision, 0);
     server.await.unwrap();
 }
@@ -44,7 +44,7 @@ async fn a_server_without_a_common_revision_is_not_asked_again() {
         };
         socket.close(Some(frame)).await.unwrap();
     });
-    let result = connect(&place.0, &hello()).await;
+    let result = connect(&parts(&place).shared, &hello()).await;
     assert!(matches!(result, Err(Error::Incompatible(_))));
 }
 
@@ -69,7 +69,7 @@ async fn answers_find_their_call_in_any_order() {
         // The third call gets no answer: the connection ends.
         read(&mut socket).await;
     });
-    let (control, _, mut events) = connect(&place.0, &hello()).await.unwrap();
+    let (control, _, mut events) = connect(&parts(&place).shared, &hello()).await.unwrap();
     let one = control.send("one", &json!({})).unwrap();
     let two = control.send("two", &json!({})).unwrap();
     let answer = one.within(CALL_TIMEOUT).await.unwrap();
@@ -93,7 +93,7 @@ async fn a_request_that_is_too_large_is_not_sent() {
         socket.send(Message::text(WELCOME)).await.unwrap();
         socket.next().await;
     });
-    let (control, _, _events) = connect(&place.0, &hello()).await.unwrap();
+    let (control, _, _events) = connect(&parts(&place).shared, &hello()).await.unwrap();
     let text = "x".repeat(70_000);
     let error = control.send("block.event", &json!({ "text": text }));
     assert!(matches!(error, Err(Error::TooLarge { .. })));

@@ -92,6 +92,7 @@
 //! Try it: `cargo run -p rex-client --example watch`.
 
 mod actions;
+mod address;
 mod backoff;
 mod calls;
 mod catalog;
@@ -100,6 +101,7 @@ mod change;
 mod connection;
 mod control;
 mod data;
+mod dial;
 mod edit;
 mod error;
 mod events;
@@ -129,12 +131,16 @@ mod transfer;
 mod tunnel;
 mod view;
 mod watchers;
+mod way;
 
+pub use address::{Address, AddressError, PluginAddress, SshAddress, WebAddress};
 pub use calls::{BlockDetails, CurrentSize, Reopened};
 pub use catalog::{BlockAction, BlockType, Catalog, Needs};
+pub use dial::{Programs, answer_ssh};
 pub use error::{Error, Result};
 pub use events::BlockEvent;
 pub use files::{Cell, Downloaded, DragItem, Dropped, Entry, Folder, FolderStatus, Uploaded};
+pub use hello::Secret;
 pub use ids::*;
 pub use input::{Input, Key, KeyAction, Mods, Mouse, MouseAction, MouseButton, Pixel, Wheel};
 pub use layout::{Anchor, Place, Toward};
@@ -156,3 +162,4 @@ pub use view::{
     Availability, Block, Content, Direction, Layer, Node, Rect, SHELL_FLAVOR, Session, Side, Split,
     TERMINAL_CREATOR, Window,
 };
+pub use way::{Question, QuestionKind, WayState};
