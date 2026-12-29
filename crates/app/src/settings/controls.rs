@@ -1,6 +1,6 @@
 //! The control of each setting, whatever page or search shows it.
 
-use super::pickers::{folder_button, font_menu, shell_menu};
+use super::pickers::{folder_button, font_menu, host_menu, shell_menu};
 use dinorex_term_view::styles;
 use dinorex_ui::controls::{
     NumberChanged, NumberField, TextChanged, TextLine, menu_button, segmented, slider, swatches,
@@ -120,6 +120,9 @@ impl Fields {
                 .number(setting, range, &value, window, cx)
                 .into_any_element(),
             Control::Text => self.text(setting, &value, window, cx).into_any_element(),
+            Control::Host => {
+                host_menu(setting, value.as_str().unwrap_or_default(), cx).into_any_element()
+            }
             Control::Folder => beside(
                 folder_button(setting),
                 self.text(setting, &value, window, cx),

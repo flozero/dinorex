@@ -124,7 +124,11 @@ impl PageState {
         let mut list = List::new(sizes.inset);
         let typed = if self.page.searched { "" } else { &self.typed };
         let mut section = None;
+        let is_with_text = |section: &Section| section.heading == Heading::WithText;
         for place in self.search.find(typed) {
+            if is_with_text(&self.page.sections[place.0]) {
+                continue;
+            }
             if section != Some(place.0) {
                 section = Some(place.0);
                 match &self.page.sections[place.0].heading {
@@ -132,7 +136,7 @@ impl PageState {
                         list.push(Content::Heading(title.clone()), sizes.heading)
                     }
                     Heading::Line if !list.rows.is_empty() => list.push(Content::Line, sizes.line),
-                    Heading::Line | Heading::None => {}
+                    Heading::Line | Heading::None | Heading::WithText => {}
                 }
             }
             let height = match self.item_at(place).subtitle {
@@ -149,6 +153,14 @@ impl PageState {
         };
         if confirms {
             list.push(Content::Typed, sizes.row);
+        }
+        if has_text {
+            let sections = self.page.sections.iter().enumerate();
+            for (place, section) in sections.filter(|(_, section)| is_with_text(section)) {
+                for item in 0..section.items.len() {
+                    list.push(Content::Item((place, item)), sizes.row);
+                }
+            }
         }
         self.list = list;
     }

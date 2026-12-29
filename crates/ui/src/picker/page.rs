@@ -123,6 +123,9 @@ pub enum Heading {
     None,
     Line,
     Text(SharedString),
+    /// Under the row of the typed text, for other things to do with it: only while there is one,
+    /// whatever it is.
+    WithText,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -142,6 +145,14 @@ impl Section {
     pub fn titled(title: impl Into<SharedString>, items: Vec<Item>) -> Self {
         Self {
             heading: Heading::Text(title.into()),
+            items,
+        }
+    }
+
+    /// See [`Heading::WithText`].
+    pub fn with_text(items: Vec<Item>) -> Self {
+        Self {
+            heading: Heading::WithText,
             items,
         }
     }

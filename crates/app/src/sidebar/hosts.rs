@@ -4,7 +4,7 @@
 use super::Sidebar;
 use super::rows::{place, place_hosts};
 use crate::core::Core;
-use crate::hosts::{self, Host, HostId, HostStatus};
+use crate::hosts::{self, Host, HostId, HostStatus, order};
 use crate::tab_parts::part;
 use crate::workspace::Workspace;
 use dinorex_ui::{
@@ -132,6 +132,7 @@ impl Sidebar {
             .gap(metrics.sidebar_row_gap)
             .child(heading)
             .child(rows);
+        let host = order::takes_drop(host, hosts::get(id, cx)?, cx);
         Some(host.into_any_element())
     }
 
@@ -157,7 +158,7 @@ impl Sidebar {
         let tooltip = (!is_well).then(|| Tooltip::new(status.text()).build());
         let (click, menu) = (host.id.clone(), host.id.clone());
         let needs_user = !is_well && !status.is_connected();
-        heading_row(part(&host.id, "host"), cx)
+        order::drags(heading_row(part(&host.id, "host"), cx), host)
             .text_color(color)
             .child(icon)
             .child(div().min_w_0().child(fading_text(host.name())))

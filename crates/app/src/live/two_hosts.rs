@@ -5,7 +5,7 @@ use super::keys::Keyboard;
 use super::*;
 use crate::core::ServerStart;
 use crate::drag::{Carried, Target};
-use crate::hosts::{self, Doubt, HERE, HostFilter, HostId, HostStatus, actions};
+use crate::hosts::{self, Doubt, HERE, HostFilter, HostId, HostStatus, Look, actions};
 use crate::palette::{self, For};
 use crate::quick_terminal;
 use crate::request::Request;
@@ -195,7 +195,7 @@ fn a_known_host_does_not_take_the_terminals_of_another(cx: &mut TestAppContext) 
     let sessions = TestApp::other(&other).state().sessions.len();
     app.workspace(0, |workspace, window, cx| {
         assert!(For::NewSession.takes(hosts::get(&attic, cx).unwrap(), cx));
-        actions::act(For::NewSession, &attic, workspace, window, cx)
+        actions::act(For::NewSession, &attic, None, workspace, window, cx)
     });
     app.rest();
     assert_eq!(app.place().0, attic);
@@ -223,7 +223,11 @@ fn a_known_host_does_not_take_the_terminals_of_another(cx: &mut TestAppContext) 
     let address = lab.here.folder.join("attic.sock");
     symlink(other.socket(), &address).unwrap();
     let address = address.display().to_string();
-    app.change_hosts(|hosts, cx| hosts.edit(&attic, "Attic", &address, "", cx).unwrap());
+    app.change_hosts(|hosts, cx| {
+        hosts
+            .edit(&attic, "Attic", &address, Look::default(), cx)
+            .unwrap()
+    });
     let doubt = asked_for_studio(&mut app, &attic);
     app.change_hosts(|hosts, cx| hosts.accept(&attic, &doubt, cx));
     app.rest();
@@ -378,7 +382,7 @@ fn what_is_for_this_computer_does_not_go_to_the_tab_of_another(cx: &mut TestAppC
     assert_eq!(lab.tabs(), (2, 1), "the folder is one of this computer");
     let sessions = lab.rex_far.state().sessions.len();
     app.workspace(0, |workspace, window, cx| {
-        actions::act(For::NewSession, &HERE, workspace, window, cx)
+        actions::act(For::NewSession, &HERE, None, workspace, window, cx)
     });
     app.rest();
     assert_eq!(lab.rex_far.state().sessions.len(), sessions);
@@ -566,6 +570,32 @@ fn a_sign_in_of_a_host_opens_a_port_for_a_moment(cx: &mut TestAppContext) {
     sign_in(&mut app);
     pass(&mut app, 601);
     assert_eq!(count(&mut app), 0);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_typed_name_goes_with_the_new_session_to_its_host(cx: &mut TestAppContext) {
+    let (lab, mut app, host) = Lab::open(cx);
+    app.enter(&HERE);
+    let here = lab.rex_here.state().sessions.len();
+    app.run(0, "session.switch");
+    app.cx.simulate_input(app.windows[0], "night shift");
+    app.rest();
+    // The first row creates it here, the second one asks where.
+    for key in ["down", "enter"] {
+        app.key(0, key);
+        app.rest();
+    }
+    app.cx.simulate_input(app.windows[0], "Studio");
+    app.rest();
+    app.key(0, "enter");
+    let is_there = |state: &rex_client::State| {
+        let mut sessions = state.sessions.iter();
+        sessions.any(|session| session.label == "night shift")
+    };
+    app.wait("the session", |_| is_there(&lab.rex_far.state()));
+    assert_eq!(lab.rex_here.state().sessions.len(), here);
+    assert_eq!(app.place().0, host);
 }
 
 #[gpui::test]

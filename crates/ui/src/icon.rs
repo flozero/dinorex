@@ -1,4 +1,4 @@
-//! The icons, from Lucide (assets/icons/LICENSE).
+//! The icons, from Lucide (assets/icons/LICENSE). A few are drawn for dinorex: their file says so.
 //!
 //! `Icon` is for buttons and menus, with a thin stroke. `Glyph` stands for a program,
 //! with a stroke that stays visible on a small tile.
@@ -54,6 +54,7 @@ svg_set! { Icon in "icons" {
     ClearText => "circle-x",
     Clock => "clock",
     Close => "x",
+    Cloud => "cloud",
     Code => "code",
     Command => "command",
     Database => "database",
@@ -83,11 +84,13 @@ svg_set! { Icon in "icons" {
     Reset => "rotate-ccw",
     Restore => "restore",
     Retry => "rotate-cw",
+    Screen => "screen",
     Search => "search",
     Server => "server",
     Session => "gallery-vertical-end",
     SessionPlus => "session-plus",
     Sidebar => "panel-left",
+    SmallBox => "small-box",
     Speaker => "volume-2",
     SplitDown => "split-down",
     SplitRight => "split-right",
@@ -96,6 +99,7 @@ svg_set! { Icon in "icons" {
     Terminal => "square-terminal",
     Warning => "triangle-alert",
     WarningFilled => "triangle-alert-filled",
+    Tower => "tower",
     Zoom => "zoom",
 }}
 
@@ -189,7 +193,10 @@ mod tests {
     fn every_icon_is_found_by_its_path() {
         for icon in Icon::ALL {
             let svg = Icon::load(&icon.path()).expect("known path");
-            assert!(svg.starts_with(b"<!-- @license lucide"), "{icon:?}");
+            let says_where_from = |text: &[u8]| svg.starts_with(text);
+            let known = says_where_from(b"<!-- @license lucide")
+                || says_where_from(b"<!-- drawn for dinorex");
+            assert!(known, "{icon:?}");
         }
         for glyph in Glyph::ALL {
             let svg = Glyph::load(&glyph.path()).expect("known path");

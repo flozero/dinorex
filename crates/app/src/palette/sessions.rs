@@ -1,6 +1,6 @@
 //! Change Session: choose a session, or type the name of a new one.
 
-use super::{AddHost, Choice, Content, For, GoTo, HostList, Scope, Then, go_to};
+use super::{AddHost, Choice, Content, GoTo, HostList, Scope, Then, go_to};
 use crate::actions;
 use crate::core::Core;
 use crate::hosts;
@@ -99,6 +99,9 @@ impl Content for Sessions {
             let add = Item::new(ADD_HOST, "Add Remote Host…").icon(Icon::HostPlus);
             items.push(add.opens_page());
             sections.push(Section::after_line(items));
+        } else if hosts::has_remote(cx) {
+            let on_host = Item::new(ON_HOST, "Create on Host…").icon(Icon::Server);
+            sections.push(Section::with_text(vec![on_host.opens_page()]));
         }
         let mode = Mode::OneOrText {
             confirm: "Create".into(),
@@ -130,7 +133,7 @@ impl Content for Sessions {
         match choice {
             Choice::Item(item) if item == NEW => Then::act(|w, _, cx| w.new_session(None, cx)),
             Choice::Item(item) if item == ON_HOST => {
-                Then::Open(Box::new(HostList(For::NewSession)))
+                Then::Open(Box::new(HostList::for_session(&self.typed)))
             }
             Choice::Item(item) if item == ADD_HOST => Then::Open(Box::new(AddHost::default())),
             Choice::Item(item) => go_to::go(&item, cx),

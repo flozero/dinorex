@@ -160,6 +160,8 @@ pub enum Control {
     /// A number from 0 to 1, shown as a percentage.
     Share,
     Text,
+    /// The id or the name of a remote host, or nothing for this computer.
+    Host,
     /// The path of a folder, or nothing.
     Folder,
     /// A command, or nothing for the shell of the user.
@@ -373,6 +375,7 @@ impl Control {
             Self::Number(range) => format!("a number from {} to {}", range.min, range.max),
             Self::Share => "a number from 0 to 1".to_owned(),
             Self::Text => "a text".to_owned(),
+            Self::Host => "the name of a host".to_owned(),
             Self::Folder => "the path of a folder".to_owned(),
             Self::Shell => "a command".to_owned(),
             Self::Font => "the name of a font".to_owned(),

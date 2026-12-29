@@ -274,8 +274,8 @@ pub const SECTIONS: &[Section] = &[
         page: Page::QuickTerminal,
         title: "Quick terminal",
         settings: &[
-            setting("quick_terminal.host", "Host", Control::Text)
-                .about("The name of a remote host. Empty: this computer.")
+            setting("quick_terminal.host", "Host", Control::Host)
+                .about("The computer that its session is on.")
                 .words("remote server")
                 .feature("quick-terminal-host")
                 .ready(field!(quick_terminal_host)),

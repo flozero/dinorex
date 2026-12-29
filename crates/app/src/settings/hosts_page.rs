@@ -2,11 +2,11 @@
 
 use super::screen::Screen;
 use crate::core::Core;
-use crate::hosts::{self, HostId, HostStatus, Hosts, SavedHost, Wrong};
+use crate::hosts::{self, HostId, HostStatus, Hosts, Look, SavedHost, Wrong, order};
 use dinorex_ui::controls::{
     button, card, card_section, setting_row, sheet, swatches, switch, text_box,
 };
-use dinorex_ui::settings::HighlightColor;
+use dinorex_ui::settings::{HighlightColor, HostIcon};
 use dinorex_ui::{Icon, PillKind, TextRole, Theme, Tooltip, Typography, icon_button};
 use gpui::{
     AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
@@ -30,6 +30,8 @@ struct Editor {
     address: Entity<InputState>,
     /// The place in [`HighlightColor::ALL`]. The first one is the color of the text.
     color: usize,
+    /// The place in [`HostIcon::ALL`].
+    icon: usize,
     focus: FocusHandle,
     test: Option<Test>,
     _changes: [Subscription; 2],
@@ -61,9 +63,9 @@ impl HostsPage {
     /// `id`: the host to change, else a new one.
     pub fn edit(&mut self, id: Option<HostId>, window: &mut Window, cx: &mut Context<Self>) {
         let saved = id.as_ref().and_then(|id| hosts::get(id, cx)?.saved.clone());
-        let (label, address, color) = match &saved {
-            Some(saved) => (&*saved.label, &*saved.address, saved.color()),
-            None => ("", "", None),
+        let (label, address) = match &saved {
+            Some(saved) => (&*saved.label, &*saved.address),
+            None => ("", ""),
         };
         let field =
             |text: &str, hint: &'static str, window: &mut Window, cx: &mut Context<Self>| {
@@ -89,15 +91,16 @@ impl HostsPage {
         };
         let changes = [follow(&label, cx), follow(&address, cx)];
         address.focus_handle(cx).focus(window, cx);
-        let color = HighlightColor::ALL
-            .iter()
-            .position(|it| Some(*it) == color)
-            .unwrap_or(0);
+        let color = saved.as_ref().and_then(SavedHost::color);
+        let color = HighlightColor::ALL.iter().position(|it| Some(*it) == color);
+        let icon = saved.as_ref().map(SavedHost::icon).unwrap_or_default();
+        let icon = HostIcon::ALL.iter().position(|it| *it == icon);
         self.editor = Some(Editor {
             id,
             label,
             address,
-            color,
+            color: color.unwrap_or(0),
+            icon: icon.unwrap_or(0),
             focus: cx.focus_handle(),
             test: None,
             _changes: changes,
@@ -120,25 +123,29 @@ impl HostsPage {
         cx.notify();
     }
 
-    fn written(&self, cx: &gpui::App) -> Option<(SharedString, SharedString, &'static str)> {
+    fn written(&self, cx: &gpui::App) -> Option<(SharedString, SharedString, Look<'static>)> {
         let editor = self.editor.as_ref()?;
         let color = match editor.color {
             0 => "",
             place => HighlightColor::ALL[place].name(),
         };
+        let icon = match editor.icon {
+            0 => "",
+            place => HostIcon::ALL[place].name(),
+        };
         let (label, address) = (editor.label.read(cx), editor.address.read(cx));
-        Some((label.value(), address.value(), color))
+        Some((label.value(), address.value(), Look { color, icon }))
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((label, address, color)) = self.written(cx) else {
+        let Some((label, address, look)) = self.written(cx) else {
             return;
         };
         let id = self.editor.as_ref().and_then(|editor| editor.id.clone());
         let hosts = hosts::shared(cx).clone();
         let saved = hosts.update(cx, |hosts, cx| match &id {
-            Some(id) => hosts.edit(id, &label, &address, color, cx),
-            None => hosts.add(&label, &address, color, cx).map(drop),
+            Some(id) => hosts.edit(id, &label, &address, look, cx),
+            None => hosts.add(&label, &address, look, cx).map(drop),
         });
         // The sheet says already what is wrong.
         if saved.is_ok() {
@@ -214,7 +221,9 @@ impl HostsPage {
         let host = hosts::get(id, cx)?;
         let saved: &SavedHost = host.saved.as_ref()?;
         let status = hosts::status(host, cx);
-        let color = saved.color().map(|color| color.color(Theme::get(cx)));
+        let theme = Theme::get(cx);
+        let color = saved.color().map(|color| color.color(theme));
+        let color = color.unwrap_or(theme.surfaces.text_secondary);
         let name = |what: &str| SharedString::from(format!("{what}-{id}"));
         let (up, down, edits) = (id.clone(), id.clone(), id.clone());
         let connects = id.clone();
@@ -262,12 +271,12 @@ impl HostsPage {
             button(name("answer"), label, PillKind::Quiet)
                 .on_click(move |_, _, cx| hosts::show(&asks, cx))
         });
-        let sample = color.map(|color| div().flex_none().size(px(9.)).rounded_full().bg(color));
+        let icon = host.icon().view(px(14.)).text_color(color);
         let controls = div()
             .flex()
             .items_center()
             .gap(px(8.))
-            .children(sample)
+            .child(icon)
             .children(retry)
             .children(answer)
             .child(moves)
@@ -276,6 +285,8 @@ impl HostsPage {
         let row = setting_row(host.name())
             .about(format!("{} · {}", saved.address, status.text()))
             .control(controls);
+        let row = order::takes_drop(div().child(row), host, cx);
+        let row = order::drags(row.id(name("row")), host);
         Some(row.into_any_element())
     }
 
@@ -320,6 +331,20 @@ impl HostsPage {
                 cx.notify();
             });
         });
+        let icons = HostIcon::CHOICES.iter().zip(HostIcon::ALL).enumerate();
+        let icons = icons.map(|(place, (choice, icon))| {
+            icon_button(("host-icon", place), hosts::drawing(*icon))
+                .active(place == editor.icon)
+                .tooltip(Tooltip::new(choice.label))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(editor) = &mut this.editor {
+                        editor.icon = place;
+                    }
+                    cx.notify();
+                }))
+        });
+        let icons: Vec<_> = icons.collect();
+        let icons = div().flex().gap(px(4.)).children(icons);
         let test = button("test-host", "Test", PillKind::Quiet)
             .disabled(!is_ready)
             .on_click(cx.listener(|this, _, _, cx| this.start_test(cx)));
@@ -339,7 +364,8 @@ impl HostsPage {
         let rows = card()
             .child(setting_row("Address").control(text_box(&address_field, FIELD, window, cx)))
             .child(setting_row("Name").control(text_box(&name_field, FIELD, window, cx)))
-            .child(setting_row("Color").control(colors));
+            .child(setting_row("Color").control(colors))
+            .child(setting_row("Icon").control(icons));
         let about = div()
             .id("host-problem")
             .max_h(px(110.))

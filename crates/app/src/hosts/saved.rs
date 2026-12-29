@@ -1,13 +1,20 @@
 //! The remote hosts of the user, in `~/.config/dinorex/hosts.json`. No password is in it: an
 //! address cannot have one.
 
-use dinorex_ui::settings::{HighlightColor, Stored, files};
+use dinorex_ui::settings::{HighlightColor, HostIcon, Stored, files};
 use rex_client::Address;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// As long as a name can be for the server.
 pub const LONGEST_NAME: usize = 64;
+
+/// How the user tells a host from the others: see [`SavedHost`].
+#[derive(Clone, Copy, Default)]
+pub struct Look<'a> {
+    pub color: &'a str,
+    pub icon: &'a str,
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedHost {
@@ -26,6 +33,9 @@ pub struct SavedHost {
     /// The name of a [`HighlightColor`], for its icon. Empty: the one of the text.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub color: String,
+    /// The name of a [`HostIcon`]. Empty: the usual one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
     /// The user has disconnected it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disconnected: bool,
@@ -34,6 +44,10 @@ pub struct SavedHost {
 impl SavedHost {
     pub fn color(&self) -> Option<HighlightColor> {
         HighlightColor::read(&self.color.as_str().into())
+    }
+
+    pub fn icon(&self) -> HostIcon {
+        HostIcon::read(&self.icon.as_str().into()).unwrap_or_default()
     }
 
     pub fn name(&self) -> String {
@@ -134,6 +148,7 @@ mod tests {
             host_id: String::new(),
             vouched: None,
             color: String::new(),
+            icon: String::new(),
             disconnected: false,
         }
     }

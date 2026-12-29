@@ -1,6 +1,7 @@
 //! What helps to fill a text: the shells of the machine, a dialog for a folder, and fonts in order.
 
 use super::controls::change;
+use crate::hosts::{self, HERE, Host};
 use dinorex_ui::controls::{button, menu_button};
 use dinorex_ui::settings::list::{Control, Setting};
 use dinorex_ui::{Fonts, Icon, PillKind, Settings, TextRole, Theme, Typography};
@@ -48,6 +49,32 @@ pub fn shell_menu(setting: &'static Setting, value: &str) -> impl IntoElement {
     menu_button("shells", names, selected)
         .shown("Other")
         .on_change(move |index, _, cx| change(setting, paths[index].as_str(), cx))
+}
+
+/// The hosts of a setting: what it keeps, and what people read. An id stays when the name changes.
+pub fn hosts_to_choose(cx: &App) -> Vec<(SharedString, SharedString)> {
+    let kept = |host: &Host| match host.is_here() {
+        true => SharedString::default(),
+        false => host.id.clone(),
+    };
+    let hosts = hosts::list(cx).iter();
+    hosts.map(|host| (kept(host), host.name())).collect()
+}
+
+pub fn host_menu(setting: &'static Setting, value: &str, cx: &App) -> impl IntoElement {
+    let choices = hosts_to_choose(cx);
+    let names: Vec<_> = choices.iter().map(|(_, name)| name.clone()).collect();
+    let chosen = match value.trim() {
+        "" => Some(HERE),
+        value => hosts::named(value, cx).map(|host| host.id.clone()),
+    };
+    let selected = hosts::list(cx)
+        .iter()
+        .position(|host| Some(&host.id) == chosen.as_ref());
+    // The host has been removed, or its name in the file is wrong.
+    menu_button(setting.name, names, selected)
+        .shown("No such host")
+        .on_change(move |index, _, cx| change(setting, choices[index].0.as_ref(), cx))
 }
 
 pub fn folder_button(setting: &'static Setting) -> impl IntoElement {

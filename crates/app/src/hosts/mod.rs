@@ -5,6 +5,7 @@
 //! - `saved.rs` has their file, `status.rs` says how each one is doing.
 //! - `identity.rs` knows which server each host is.
 //! - `filter.rs` has the ones that the sidebar shows.
+//! - `order.rs` lets the user drag them.
 //! - `news.rs` tells the user when a host needs him, `actions.rs` has the actions about hosts.
 //! - [`shared`] is what views observe. Change the list only with the functions of [`Hosts`].
 //!
@@ -20,17 +21,19 @@ mod filter;
 mod identity;
 pub mod network;
 mod news;
+pub mod order;
 mod saved;
 mod status;
 
 pub use filter::HostFilter;
 pub use identity::Doubt;
 pub use news::open as show;
-pub use saved::{File, LONGEST_NAME, SavedHost};
+pub use saved::{File, LONGEST_NAME, Look, SavedHost};
 pub use status::HostStatus;
 
 use crate::core::{Core, Marks};
 use crate::failure;
+use dinorex_ui::settings::HostIcon;
 use dinorex_ui::{Icon, Settings};
 use gpui::{App, AppContext, Context, Entity, Global, SharedString, Subscription};
 use rex_client::{Address, BlockId, Error, Options, Peers, Programs, SessionId};
@@ -70,10 +73,22 @@ impl Host {
     }
 
     pub fn icon(&self) -> Icon {
-        match self.is_here() {
-            true => Icon::Laptop,
-            false => Icon::Server,
+        match &self.saved {
+            Some(saved) => drawing(saved.icon()),
+            None => Icon::Laptop,
         }
+    }
+}
+
+pub fn drawing(icon: HostIcon) -> Icon {
+    match icon {
+        HostIcon::Server => Icon::Server,
+        HostIcon::Laptop => Icon::Laptop,
+        HostIcon::Desktop => Icon::Screen,
+        HostIcon::Tower => Icon::Tower,
+        HostIcon::SmallBox => Icon::SmallBox,
+        HostIcon::Cloud => Icon::Cloud,
+        HostIcon::Globe => Icon::Globe,
     }
 }
 
@@ -418,7 +433,7 @@ impl Hosts {
         &mut self,
         label: &str,
         address: &str,
-        color: &str,
+        look: Look,
         cx: &mut Context<Self>,
     ) -> Result<HostId, Wrong> {
         self.check(None, label, address)?;
@@ -428,7 +443,8 @@ impl Hosts {
             address: address.trim().to_owned(),
             host_id: String::new(),
             vouched: None,
-            color: color.to_owned(),
+            color: look.color.to_owned(),
+            icon: look.icon.to_owned(),
             disconnected: false,
         };
         let host = not_connected(saved);
@@ -446,7 +462,7 @@ impl Hosts {
         id: &HostId,
         label: &str,
         address: &str,
-        color: &str,
+        look: Look,
         cx: &mut Context<Self>,
     ) -> Result<(), Wrong> {
         self.check(Some(id), label, address)?;
@@ -460,7 +476,8 @@ impl Hosts {
         let has_moved = saved.address != address;
         saved.label = label.trim().to_owned();
         saved.address = address.to_owned();
-        saved.color = color.to_owned();
+        saved.color = look.color.to_owned();
+        saved.icon = look.icon.to_owned();
         if has_moved {
             saved.vouched = None;
             self.want(id);

@@ -33,16 +33,24 @@ fn why_not(purpose: For, args: &Args, w: &Workspace, cx: &App) -> WhyNot {
 
 fn choose(purpose: For, w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx) {
     match asked_about(args, w, cx) {
-        Some(host) => act(purpose, &host, w, window, cx),
-        None => w.toggle_page(HostList(purpose), None, window, cx),
+        Some(host) => act(purpose, &host, None, w, window, cx),
+        None => w.toggle_page(HostList::new(purpose), None, window, cx),
     }
 }
 
-pub fn act(purpose: For, host: &HostId, w: &mut Workspace, window: &mut Window, cx: Cx) {
+/// `name`: the one of the new session.
+pub fn act(
+    purpose: For,
+    host: &HostId,
+    name: Option<String>,
+    w: &mut Workspace,
+    window: &mut Window,
+    cx: Cx,
+) {
     let hosts = shared(cx).clone();
     match purpose {
         For::Switch => w.go_to_host(host, window, cx),
-        For::NewSession => w.on_host(host, window, cx, |w, _, cx| w.new_session(None, cx)),
+        For::NewSession => w.on_host(host, window, cx, |w, _, cx| w.new_session(name, cx)),
         For::Connect => hosts.update(cx, |hosts, cx| hosts.connect(host, cx)),
         For::Disconnect => hosts.update(cx, |hosts, cx| hosts.disconnect(host, cx)),
         For::Remove => ask_remove(host, w, cx),

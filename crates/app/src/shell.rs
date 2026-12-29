@@ -217,7 +217,7 @@ impl Shell {
     }
 
     /// Escape puts back what the mouse holds.
-    fn escape(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn escape(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.key != "escape" {
             return;
         }
@@ -228,7 +228,8 @@ impl Shell {
         // The panes put back what the drag carries: it must still say it.
         let in_panes = self.panes.update(cx, |panes, cx| panes.cancel_hold(cx));
         let carried = drag::drag(cx).update(cx, |drag, cx| drag.cancel(cx));
-        if in_bar || in_sidebar || in_panes || carried {
+        let host = cx.stop_active_drag(window);
+        if in_bar || in_sidebar || in_panes || carried || host {
             cx.stop_propagation();
         }
     }

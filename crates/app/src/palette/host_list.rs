@@ -1,7 +1,7 @@
 //! Chooses a host for an action, and adds one by its address.
 
 use super::{Choice, Content, Then};
-use crate::hosts::{self, Host, HostId, HostStatus, Wrong, actions};
+use crate::hosts::{self, Host, HostId, HostStatus, Look, Wrong, actions};
 use crate::workspace::Workspace;
 use dinorex_ui::Icon;
 use dinorex_ui::picker::{Item, Mode, Page, Section};
@@ -39,34 +39,59 @@ impl For {
     }
 }
 
-pub struct HostList(pub For);
+pub struct HostList {
+    purpose: For,
+    /// For the new session.
+    name: Option<String>,
+}
+
+impl HostList {
+    pub fn new(purpose: For) -> Self {
+        Self {
+            purpose,
+            name: None,
+        }
+    }
+
+    pub fn for_session(name: &str) -> Self {
+        let name = Some(name.trim().to_owned());
+        Self {
+            purpose: For::NewSession,
+            name: name.filter(|name| !name.is_empty()),
+        }
+    }
+}
 
 impl Content for HostList {
     fn page(&self, workspace: &Workspace, cx: &App) -> Page {
-        let hosts = hosts::list(cx).iter().filter(|host| self.0.takes(host, cx));
+        let purpose = self.purpose;
+        let hosts = hosts::list(cx).iter();
+        let hosts = hosts.filter(|host| purpose.takes(host, cx));
         let item = |host: &Host| {
             Item::new(host.id.clone(), host.name())
                 .icon(host.icon())
                 .detail(hosts::status(host, cx).text())
-                .checked(self.0 == For::Switch && host.id == *workspace.host(cx))
+                .checked(purpose == For::Switch && host.id == *workspace.host(cx))
         };
         let mut sections = vec![Section::new(hosts.map(item).collect())];
-        if matches!(self.0, For::Switch | For::NewSession) {
+        if matches!(purpose, For::Switch | For::NewSession) {
             sections.push(Section::after_line(vec![
                 Item::new(ADD, "Add Remote Host…")
                     .icon(Icon::HostPlus)
                     .opens_page(),
             ]));
         }
-        Page::new("host-list", "Search hosts…", sections).titled(self.0.title())
+        let mut page = Page::new("host-list", "Search hosts…", sections).titled(purpose.title());
+        page.note = self.name.clone().map(|name| format!("“{name}”").into());
+        page
     }
 
     fn choose(&mut self, choice: Choice, _: &mut Workspace, _: &mut Context<Workspace>) -> Then {
-        let purpose = self.0;
+        let (purpose, name) = (self.purpose, self.name.clone());
         match choice {
             Choice::Item(item) if item == ADD => Then::Open(Box::new(AddHost::default())),
             Choice::Item(host) => Then::act(move |w, window, cx| {
-                actions::act(purpose, &host, w, window, cx);
+                actions::act(purpose, &host, name, w, window, cx);
             }),
             _ => Then::Stay,
         }
@@ -134,7 +159,7 @@ fn added(address: &str, cx: &mut App) -> Result<HostId, SharedString> {
             Ok(id)
         }
         None => {
-            let added = hosts.add("", address, "", cx);
+            let added = hosts.add("", address, Look::default(), cx);
             added.map_err(|(Wrong::Address(why) | Wrong::Label(why))| why.into())
         }
     })

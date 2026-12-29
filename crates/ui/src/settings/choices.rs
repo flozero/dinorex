@@ -194,6 +194,18 @@ choices! {
         Text = "text", "Text";
     }
 
+    /// What stands for a host.
+    pub enum HostIcon {
+        #[default]
+        Server = "server", "Server";
+        Laptop = "laptop", "Laptop";
+        Desktop = "desktop", "Desktop";
+        Tower = "tower", "Tower";
+        SmallBox = "small_box", "Small Box";
+        Cloud = "cloud", "Cloud";
+        Globe = "globe", "Globe";
+    }
+
     pub enum HighlightAnimation {
         #[default]
         Fade = "fade", "Fade";

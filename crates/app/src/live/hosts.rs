@@ -1,10 +1,11 @@
 //! Several servers at once, as if each one was on another computer.
 
 use super::*;
-use crate::hosts::{self, HERE, HostId, HostStatus};
+use crate::hosts::{self, HERE, HostId, HostStatus, Look};
 use crate::notify::{self, Notification, Order, Outputs};
 use crate::request::Request;
 use crate::rex_link::RexLink;
+use dinorex_ui::Icon;
 use futures::channel::mpsc::unbounded;
 use gpui::App;
 use serde_json::{Value, json};
@@ -16,7 +17,9 @@ impl TestApp<'_> {
         let address = socket.display().to_string();
         self.cx.update(|cx| {
             let hosts = hosts::shared(cx).clone();
-            hosts.update(cx, |hosts, cx| hosts.add(name, &address, "", cx).unwrap())
+            hosts.update(cx, |hosts, cx| {
+                hosts.add(name, &address, Look::default(), cx).unwrap()
+            })
         })
     }
 
@@ -349,10 +352,12 @@ fn the_settings_test_and_change_a_host(cx: &mut TestAppContext) {
 
     app.change_hosts(|hosts, cx| {
         let address = far.socket().display().to_string();
-        hosts
-            .edit(&first, "Workshop", &address, "green", cx)
-            .unwrap();
-        let taken = hosts.edit(&second, "workshop", &address, "", cx);
+        let look = Look {
+            color: "green",
+            icon: "cloud",
+        };
+        hosts.edit(&first, "Workshop", &address, look, cx).unwrap();
+        let taken = hosts.edit(&second, "workshop", &address, Look::default(), cx);
         assert!(taken.is_err(), "two hosts with one name");
         hosts.move_to(&second, 0, cx);
     });
@@ -364,6 +369,9 @@ fn the_settings_test_and_change_a_host(cx: &mut TestAppContext) {
         names.collect::<Vec<_>>()
     });
     assert_eq!(names[1..], ["Attic", "Workshop"]);
+    let icon = |id: &HostId, app: &TestApp| app.cx.read(|cx| hosts::get(id, cx).unwrap().icon());
+    assert_eq!(icon(&first, &app), Icon::Cloud);
+    assert_eq!(icon(&second, &app), Icon::Server);
 }
 
 /// A link from outside does not say its host: it is about this computer, and so is the server that

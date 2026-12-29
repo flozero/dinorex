@@ -1,7 +1,7 @@
 //! A setting in the palette: its choices, tried as the user goes over them, or a value to type.
 
 use super::{Choice, Content, Then};
-use crate::settings::{change, names, try_value};
+use crate::settings::{change, hosts_to_choose, names, try_value};
 use crate::workspace::Workspace;
 use dinorex_ui::picker::{Item, Mode, Page, Section};
 use dinorex_ui::settings::list::{Control, Setting};
@@ -38,6 +38,7 @@ impl SettingPage {
                 let choices = choices.map(|choice| (choice.name.into(), choice.label.into()));
                 choices.collect()
             }
+            Control::Host => hosts_to_choose(cx),
             Control::Font | Control::FontStyle | Control::Theme { .. } => {
                 let shown = |name: SharedString| match name.is_empty() {
                     true => (name, "Automatic".into()),
