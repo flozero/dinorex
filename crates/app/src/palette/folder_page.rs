@@ -1,6 +1,6 @@
 //! Go to Directory: opens a tab in a folder of the machine where the pane is.
 
-use super::listing::{Listing, is_deceptive};
+use super::listing::{HIDDEN, Listing, checked, is_deceptive};
 use super::{Choice, Content, Then};
 use crate::workspace::Workspace;
 use dinorex_term_view::shell_word;
@@ -33,9 +33,11 @@ impl Content for GoToFolder {
         let typed = listing.typed();
         let mut items = Vec::new();
         if let Some(folder) = listing.folder() {
+            let is_in_deceptive = listing.is_in_deceptive();
             if typed.name.is_empty() {
                 let title = listing.short(folder);
-                items.push(Item::new(folder.to_owned(), title).icon(Icon::Folder));
+                let item = Item::new(folder.to_owned(), title).icon(Icon::Folder);
+                items.push(checked(item, is_in_deceptive));
             }
             for entry in listing.found() {
                 let path = match folder.ends_with('/') {
@@ -45,10 +47,7 @@ impl Content for GoToFolder {
                 let item = Item::new(path, entry.name.clone())
                     .icon(Icon::Folder)
                     .completion(format!("{}{}/", typed.folder, entry.name));
-                items.push(match is_deceptive(&entry.name) {
-                    true => item.disabled("Its name has hidden characters."),
-                    false => item,
-                });
+                items.push(checked(item, is_in_deceptive || is_deceptive(&entry.name)));
             }
         }
         let mut page = Page::new("folder", "Folder…", vec![Section::new(items)])
@@ -71,6 +70,7 @@ impl Content for GoToFolder {
             Choice::Item(path) => {
                 Then::act(move |w, _, cx| w.open_folder(path.to_string().into(), cx))
             }
+            Choice::Action { item: path, .. } if is_deceptive(&path) => Then::Refuse(HIDDEN.into()),
             Choice::Action { item: path, .. } => {
                 cx.write_to_clipboard(ClipboardItem::new_string(shell_word(&path)));
                 Then::close()

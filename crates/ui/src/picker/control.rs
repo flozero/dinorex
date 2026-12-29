@@ -362,18 +362,24 @@ impl Picker {
     }
 
     fn tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let selected = self.current().selected_item();
-        match selected.and_then(|item| item.completion.clone()) {
+        match self.completion().cloned() {
             Some(text) => self.set_text(text, window, cx),
             None => self.move_by(Move::Down, cx),
         }
     }
 
+    /// An item that cannot be chosen completes nothing.
+    fn completion(&self) -> Option<&SharedString> {
+        let item = self.current().selected_item();
+        item.filter(|item| item.disabled.is_none())?
+            .completion
+            .as_ref()
+    }
+
     /// What Tab would add to the typed text.
     pub(super) fn completed_by(&self) -> Option<SharedString> {
         let state = self.current();
-        let completion = state.selected_item()?.completion.as_ref()?;
-        let rest = completion.strip_prefix(state.typed.as_str())?;
+        let rest = self.completion()?.strip_prefix(state.typed.as_str())?;
         (!rest.is_empty() && !state.typed.is_empty()).then(|| rest.to_owned().into())
     }
 

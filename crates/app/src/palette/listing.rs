@@ -3,12 +3,14 @@
 
 use crate::core::Core;
 use crate::failure;
+use dinorex_ui::picker::Item;
 use gpui::{AppContext, Context, Entity, Task};
 use rex_client::{BlockId, SessionId};
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
 
 const METHOD: &str = "list_dir";
+pub const HIDDEN: &str = "The path has hidden characters.";
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Entry {
@@ -222,6 +224,11 @@ impl Listing {
         crate::core::short_path(path, home)
     }
 
+    /// Whether the folder has such a name in its path, as it is written or as it is.
+    pub fn is_in_deceptive(&self) -> bool {
+        is_deceptive(&self.typed.folder) || self.folder().is_some_and(is_deceptive)
+    }
+
     /// Why there is nothing to show.
     pub fn problem(&self) -> String {
         if let Some(problem) = &self.problem {
@@ -241,6 +248,14 @@ impl Listing {
     pub fn found(&self) -> Vec<&Entry> {
         let entries = self.answer.iter().flat_map(|answer| &answer.entries);
         found(entries, &self.typed.name)
+    }
+}
+
+/// Makes an item that cannot be chosen, when its path could hide what it does.
+pub fn checked(item: Item, is_deceptive: bool) -> Item {
+    match is_deceptive {
+        true => item.disabled(HIDDEN),
+        false => item,
     }
 }
 

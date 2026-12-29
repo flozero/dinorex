@@ -322,6 +322,17 @@ fn numbers_choose_and_tab_completes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_disabled_item_completes_nothing(cx: &mut TestAppContext) {
+    let mut root = page("root", &NAMES);
+    let item = &mut root.sections[0].items[0];
+    item.completion = Some("alpha/one".into());
+    item.disabled = Some("Not this one.".into());
+    let mut test = open(root, cx);
+    test.press("tab");
+    assert_eq!((test.text(), test.selected()), ("".into(), "beta".into()));
+}
+
+#[gpui::test]
 fn a_page_is_changed_and_removed_under_another_one(cx: &mut TestAppContext) {
     let mut test = open(page("root", &NAMES), cx);
     let (picker, cx) = (test.picker.clone(), &mut *test.cx);

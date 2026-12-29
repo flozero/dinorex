@@ -402,6 +402,37 @@ fn folders_and_paths_come_from_the_server(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn a_path_with_hidden_characters_goes_nowhere(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let folder = test.folder().join("files");
+    std::fs::create_dir_all(folder.join("a\u{202e}b/inside")).unwrap();
+    let path = folder.display().to_string();
+    let hidden = Some("The path has hidden characters.");
+    let before = test.app.cx.read_from_clipboard();
+    for keys in ["ctrl-shift-g", "ctrl-alt-i"] {
+        test.press(keys);
+        test.write(&format!("{path}/a"));
+        // Neither Tab nor Enter goes on with it.
+        test.press("tab enter");
+        let items = test.page().unwrap().sections;
+        let item = &items.last().unwrap().items[0];
+        assert_eq!(item.disabled.as_deref(), hidden, "{keys}");
+        // Nor does what is inside, when it is written or pasted.
+        test.press("ctrl-a");
+        test.write(&format!("{path}/a\u{202e}b/in"));
+        let items = test.page().unwrap().sections;
+        let item = &items.last().unwrap().items[0];
+        assert_eq!((&*item.title, item.disabled.as_deref()), ("inside", hidden));
+        test.press("enter alt-enter");
+        assert!(test.page().is_some());
+        test.press("escape");
+    }
+    assert_eq!(test.app.cx.read_from_clipboard(), before);
+    test.types_in_the_terminal("nothing");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn scripts_ask_and_get_answers(cx: &mut TestAppContext) {
     let init = r#"
         rex.action{ name = "one", title = "One", run = function(ctx, args)
