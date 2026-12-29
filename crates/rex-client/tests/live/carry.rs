@@ -86,13 +86,21 @@ impl Scene {
         assert_eq!(self.shown(), server, "in the end");
     }
 
-    fn failures(&self) -> Vec<String> {
-        let updates = std::iter::from_fn(|| self.client.waiting_update());
-        let failed = updates.filter_map(|update| match update {
+    /// The actions that failed: this many at least. They come through another thread, a moment
+    /// after the state.
+    #[track_caller]
+    fn failures(&self, expected: usize) -> Vec<String> {
+        let failed = |update| match update {
             Update::Failed { action, .. } => Some(action),
             _ => None,
-        });
-        failed.collect()
+        };
+        let mut actions = Vec::new();
+        while actions.len() < expected {
+            actions.push(self.client.update("a failure", failed));
+        }
+        let more = std::iter::from_fn(|| self.client.waiting_update());
+        actions.extend(more.filter_map(failed));
+        actions
     }
 }
 
@@ -150,7 +158,7 @@ fn a_pane_goes_to_a_new_window_with_its_program() {
     rex.input(a, &moved, &Input::Text("alive".into())).unwrap();
     assert!(!matches!(next(&mut terminal), TerminalOutput::Ended(_)));
     assert!(rex.undo_close().wait().is_err(), "the stand-in is gone");
-    assert!(scene.failures().is_empty());
+    assert!(scene.failures(0).is_empty());
 }
 
 #[test]
@@ -182,7 +190,7 @@ fn a_pane_goes_to_another_session() {
     scene.check(scene.shown());
     assert_eq!(scene.blocks(b)[1][..2], [one, two]);
     assert_eq!(scene.blocks(a).len(), 1);
-    assert!(scene.failures().is_empty());
+    assert!(scene.failures(0).is_empty());
 }
 
 #[test]
@@ -203,7 +211,7 @@ fn windows_merge_into_another_and_keep_their_layouts() {
     let merged = scene.blocks(b)[0].clone();
     let expected = [&[anchor][..], &before[0], &before[1], &merged[5..]].concat();
     assert_eq!(merged, expected, "in the order of the tabs");
-    assert!(scene.failures().is_empty());
+    assert!(scene.failures(0).is_empty());
 }
 
 fn id_of(window: &Window) -> WindowId {
@@ -279,7 +287,7 @@ fn a_refused_move_leaves_everything_as_it_was() {
         scene.settle();
         assert_eq!(scene.shown(), before, "{name}");
         scene.check(before.clone());
-        assert_eq!(scene.failures().len(), 1, "{name}: told one time");
+        assert_eq!(scene.failures(1).len(), 1, "{name}: told one time");
     }
     let lost = rex.carry_windows_into(a, &windows, &nowhere, &gone);
     assert_eq!(lost, Err(Error::Unknown("session")));
@@ -308,7 +316,7 @@ fn a_merge_refused_halfway_puts_every_pane_back() {
             rex.carry_windows_into(a, &windows[..2], to, &into).unwrap();
             scene.check(before.clone());
             assert_eq!(ids(), windows, "the same tabs");
-            assert_eq!(scene.failures(), ["session.move_block"]);
+            assert_eq!(scene.failures(1), ["session.move_block"]);
         }
     }
 }
@@ -323,7 +331,7 @@ fn some_tabs_that_a_full_session_refuses_all_stay() {
     // There is room for one.
     rex.carry_windows(a, &windows, b, None, true).unwrap();
     scene.check(before);
-    assert_eq!(scene.failures().len(), 1);
+    assert_eq!(scene.failures(1).len(), 1);
 }
 
 /// The kinds, the bounds and the panes of the layers of each window.
@@ -366,13 +374,13 @@ fn a_floating_pane_is_not_its_whole_window() {
     scene.settle();
     let now = [a, b].map(|id| layers(&scene.client.server_view(id)));
     assert_eq!(now, before);
-    assert_eq!(scene.failures().len(), 2);
+    assert_eq!(scene.failures(2).len(), 2);
 
     rex.carry_block_out(a, &floating, a, None, true).unwrap();
     scene.settle();
     let own = tab.focused_block.unwrap();
     assert_eq!(scene.blocks(a)[1..], [vec![own], vec![floating]]);
-    assert!(scene.failures().is_empty());
+    assert!(scene.failures(0).is_empty());
 }
 
 #[test]
@@ -396,7 +404,7 @@ fn the_first_ids_still_work_after_the_answer() {
     rex.carry_windows_into(a, &[window], b, &into).unwrap();
     scene.check(scene.shown());
     assert_eq!(scene.blocks(b)[0].len(), 4);
-    assert!(scene.failures().is_empty());
+    assert!(scene.failures(0).is_empty());
 }
 
 /// Cuts the connection at each request of a carry, before the server gets it or before its
