@@ -234,6 +234,7 @@ fn finish(shared: &Arc<Shared>, mut op: Op, result: Result<Answer>) {
         name_created(shared, creates, Some(&done));
     }
     shared.edit(|model| {
+        model.confirm_move(op.id);
         if let (Some(session), Some(revision)) = (&op.session, done.revision) {
             model.confirm(op.id, session, revision);
         }

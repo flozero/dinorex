@@ -117,9 +117,11 @@ pub(crate) struct Tracked {
 }
 
 impl Tracked {
-    /// Sequence numbers start again at 1 on each connection.
+    /// Sequence numbers start again at 1 on each connection. The other parts are read again, but
+    /// the server has no method for the progress: it comes back with the next report.
     pub fn reconnected(&mut self) {
         self.seen = [0; 4];
+        self.status.progress = None;
     }
 
     /// Takes the answer to a part's method. `seq` is the last event before the server ran it.

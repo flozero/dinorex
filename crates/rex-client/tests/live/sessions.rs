@@ -43,6 +43,23 @@ fn two_clients_see_the_same_sessions() {
 
 #[test]
 #[ignore = "needs the rex command"]
+fn a_refused_session_move_goes_back() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    let cat = BlockSpec::command(&["cat"]);
+    let (a, _) = client.session("a", &cat);
+    client.session("b", &cat);
+    let nowhere = SessionId::new("session:nowhere");
+    client.rex.move_session(&a, Some(&nowhere)).unwrap();
+    assert_eq!(client.rex.state().sessions[1].id, a);
+    client.update("the refusal", |update| {
+        matches!(update, Update::Failed { .. }).then_some(())
+    });
+    assert_eq!(client.rex.state().sessions[0].id, a);
+}
+
+#[test]
+#[ignore = "needs the rex command"]
 fn a_closed_session_can_come_back() {
     let server = Server::start();
     let client = Client::connect(&server.socket());

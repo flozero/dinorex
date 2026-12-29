@@ -82,6 +82,7 @@ pub(crate) async fn start(
         for view in &views {
             model.set_view(view.clone());
         }
+        model.keep_shown_blocks();
     });
     for view in views {
         read_statuses(shared, control, view);
