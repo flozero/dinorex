@@ -1,13 +1,100 @@
 # dinorex
 
-A native Linux client for the [Rex](https://www.superlogical.com/rex) server, in Rust with GPUI and libghostty.
+A native Linux client for the [Rex](https://www.superlogical.com/rex) terminal server. It follows the Rex app for Mac as closely as it can. Written in Rust with GPUI and libghostty, for Wayland.
 
-Unofficial: not made or endorsed by Superlogical, the company behind Rex. You need the Rex server installed.
+Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 
-**Status:** just started, not usable yet.
+## What works
+
+- Sessions, tabs and split panes, always the same as in the `rex` command
+- Tabs above, below, or in a sidebar on the left or on the right
+- Dragging of tabs and panes: change their order, split, or give them a window of their own
+- Terminals with colors, mouse, images, links, dead keys and input methods
+- What each program is doing: working, waiting for you, finished
+- A question before a working program is closed, and Undo Close
+- Your windows come back at the next start, and the screen stays when the server restarts
+- Light and dark, as the desktop
+
+## Not there yet
+
+- Command palette, search, activity panel, notifications
+- Floating panes
+- Settings, themes, your own shortcuts
+- Remote servers
+
+## Install
+
+You need a Wayland desktop with Vulkan, the Rex server with its `rex` command, [Rust](https://rustup.rs), [mise](https://mise.jdx.dev) (it brings Zig) and `jq`.
+
+```sh
+mise install
+./install.sh
+```
+
+This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. Run it again to update.
+
+## Options
+
+| Option | |
+| --- | --- |
+| `--light`, `--dark` | Does not follow the desktop |
+| `--tabs above`, `below`, `left` or `right` | Where the tabs are. The app remembers it. |
+
+## Shortcuts
+
+| Sessions and windows | |
+| --- | --- |
+| New session | `Alt+N` |
+| Change session | `Alt+K`, then `Ctrl+1` to `Ctrl+9` |
+| Refresh sessions | `Alt+R` |
+| Undo close | `Ctrl+Shift+T` |
+| New window, close window | `Ctrl+Shift+N`, `Ctrl+Shift+W` |
+| Full screen | `F11` |
+| Show or hide the sidebar | `Alt+/` |
+| Tabs in the bar or in the sidebar | `Ctrl+Shift+S` |
+| Close the notice | `Ctrl+Shift+.` |
+
+| Tabs | |
+| --- | --- |
+| New tab, close tab | `Alt+T`, `Ctrl+Alt+W` |
+| Next, previous | `Ctrl+Tab`, `Ctrl+Shift+Tab` |
+| Go to a tab | `Ctrl+Shift+1` to `Ctrl+Shift+9` |
+| Move the tab | `Ctrl+Shift+Page Up`, `Ctrl+Shift+Page Down` |
+| Filter the sidebar | `Ctrl+Alt+F` |
+
+| Panes | |
+| --- | --- |
+| Split right, down | `Alt+D`, `Alt+Shift+D` |
+| Split to any side | `Alt+Shift+Arrow` |
+| Split where there is the most room | `Ctrl+Shift+D` |
+| Go to the pane on a side | `Ctrl+Alt+Arrow` |
+| Next, previous | `Alt+]`, `Alt+[` |
+| Move the pane | `Ctrl+Alt+Shift+Arrow`, or hold `Ctrl` and drag it |
+| Zoom | `Ctrl+Shift+Enter` |
+| Close | `Alt+W` |
+
+| Terminal | |
+| --- | --- |
+| Copy, cut, paste, select all | `Ctrl+Shift+C`, `X`, `V`, `A` |
+| Open a link | `Ctrl`+click |
+| Scroll by a page | `Shift+Page Up`, `Shift+Page Down` |
+| Scroll to the top, to the bottom | `Ctrl+Shift+Home`, `Ctrl+Shift+End` |
+| Text size | `Ctrl+=`, `Ctrl+-`, `Ctrl+0`. Add `Alt` for all panes. |
+
+## For developers
 
 - `scripts/shot.sh`: a screenshot of any window, taken in a hidden compositor
 - `docs/research/protocol.md`: how a client talks to the Rex server
 - `docs/research/stack.md`: the technical base and why
 - `docs/research/features-triage.md`: the features, in build order
 - `features/inventory.py`: lists the features of Rex and shows what a new release adds
+- `vendor/PATCHES.md`: what is changed in GPUI
+
+```sh
+mise exec -- cargo test -p dinorex                # without a server
+mise exec -- cargo test -p dinorex -- --ignored   # with its own private servers
+```
+
+## License
+
+[Apache 2.0](LICENSE)
