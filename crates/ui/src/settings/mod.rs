@@ -68,7 +68,8 @@ pub struct QuickTerminal {
     pub width: f32,
     pub height: f32,
     pub close_unfocused: bool,
-    pub toolbar: bool,
+    /// The tabs, when there are several.
+    pub toolbar: ShownWhen,
 }
 
 impl Default for QuickTerminal {
@@ -79,7 +80,7 @@ impl Default for QuickTerminal {
             width: 0.6,
             height: 0.5,
             close_unfocused: true,
-            toolbar: true,
+            toolbar: ShownWhen::Always,
         }
     }
 }

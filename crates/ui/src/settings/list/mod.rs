@@ -426,6 +426,7 @@ pub fn find(name: &str) -> Option<&'static Setting> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::ShownWhen;
     use serde_json::json;
     use std::collections::HashSet;
 
@@ -449,6 +450,20 @@ mod tests {
             let mut settings = Settings::default();
             assert_eq!(setting.set(&mut settings, &default), Ok(()));
             assert_eq!(settings, Settings::default(), "{}", setting.name);
+        }
+    }
+
+    #[test]
+    fn the_tabs_of_the_quick_terminal_were_a_switch() {
+        let setting = find("quick_terminal.toolbar").unwrap();
+        let mut settings = Settings::default();
+        for (value, shown) in [
+            (json!(false), ShownWhen::Hidden),
+            (json!("on_hover"), ShownWhen::OnHover),
+            (json!(true), ShownWhen::Always),
+        ] {
+            assert_eq!(setting.set(&mut settings, &value), Ok(()));
+            assert_eq!(settings.quick_terminal.toolbar, shown);
         }
     }
 

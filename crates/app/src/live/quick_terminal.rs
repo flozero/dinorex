@@ -4,6 +4,7 @@ use super::*;
 use crate::quick_terminal::{self, LABEL};
 use crate::shell::{self, Shell};
 use crate::windows;
+use dinorex_ui::settings::ShownWhen;
 use dinorex_ui::{Notice, NoticeKind};
 use gpui::WindowHandle;
 
@@ -252,4 +253,41 @@ fn a_notification_of_its_session_opens_the_quick_terminal(cx: &mut TestAppContex
     assert!(panel(&mut app).is_none());
     let front = app.cx.update(|cx| cx.active_window()).unwrap();
     assert_eq!(front.window_id(), app.windows[0].window_id());
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_tabs_of_the_panel_have_their_own_setting(cx: &mut TestAppContext) {
+    let (_lab, mut app) = Lab::open(cx);
+    toggle(&mut app);
+    let session = quick_session(&mut app).unwrap();
+    let shell = panel(&mut app).unwrap();
+    let _ = shell.update(app.cx, |shell, window, cx| {
+        let new_tab = "client.tab.new".into();
+        let workspace = &shell.workspace;
+        workspace.update(cx, |workspace, cx| {
+            actions::perform(workspace, &new_tab, window, cx).unwrap()
+        })
+    });
+    let is_there = |state: &State| {
+        let quick = state.session(&session.id);
+        quick.is_some_and(|quick| quick.windows.len() == 2)
+    };
+    app.wait("the second tab", is_there);
+    app.rest();
+    for (shown, has_tabs) in [
+        (ShownWhen::Always, true),
+        (ShownWhen::OnHover, true),
+        (ShownWhen::Hidden, false),
+    ] {
+        app.change_settings(|settings| settings.quick_terminal.toolbar = shown);
+        let now = shell.read_with(app.cx, |shell, cx| {
+            let workspace = shell.workspace.read(cx);
+            (workspace.toolbar_shown(cx), workspace.has_tabs(cx))
+        });
+        assert_eq!(now.unwrap(), (shown, has_tabs));
+        // The other window keeps its bar.
+        let other = app.workspace(0, |workspace, _, cx| workspace.toolbar_shown(cx));
+        assert_eq!(other, ShownWhen::Always);
+    }
 }

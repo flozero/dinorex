@@ -1,13 +1,17 @@
-//! A number to type, with two small buttons.
+//! A number to type, with two small buttons. A drag up or down on them changes it too.
 
 use super::text_box;
 use crate::settings::list::Range;
 use crate::{Icon, Theme};
 use gpui::{
-    AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    AppContext, Context, CursorStyle, Entity, EventEmitter, InteractiveElement, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
+    Render, StatefulInteractiveElement, Styled, Subscription, Window, canvas, div, px,
 };
 use gpui_base::input::{InputEvent, InputState};
+
+/// How far the pointer goes for one step.
+const STEP: Pixels = px(4.);
 
 /// The user chose this value. It is in the range.
 pub struct NumberChanged(pub f64);
@@ -18,7 +22,16 @@ pub struct NumberField {
     value: f64,
     range: Range,
     text: Entity<InputState>,
+    drag: Option<Drag>,
     _events: Subscription,
+}
+
+/// The pointer is held on the buttons.
+struct Drag {
+    from: Pixels,
+    value: f64,
+    /// It has changed the number: the release is no click.
+    has_moved: bool,
 }
 
 impl EventEmitter<NumberChanged> for NumberField {}
@@ -34,6 +47,7 @@ impl NumberField {
             value,
             range,
             text,
+            drag: None,
             _events: events,
         }
     }
@@ -63,6 +77,46 @@ impl NumberField {
         self.choose(stepped(from, steps, self.range), window, cx);
     }
 
+    fn drag_to(&mut self, y: Pixels, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(drag) = &mut self.drag else {
+            return;
+        };
+        let steps = ((drag.from - y) / STEP).trunc();
+        drag.has_moved |= steps != 0.;
+        if drag.has_moved {
+            let value = stepped(drag.value, steps.into(), self.range);
+            self.choose(value, window, cx);
+        }
+    }
+
+    /// Follows the pointer wherever it goes, until the release.
+    fn follow_drag(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        self.drag.as_ref()?;
+        let (moves, ends) = (cx.entity(), cx.entity());
+        let paint = move |_, _, window: &mut Window, _: &mut gpui::App| {
+            window.set_window_cursor_style(CursorStyle::ResizeUpDown);
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase.capture() {
+                    let y = event.position.y;
+                    moves.update(cx, |this, cx| this.drag_to(y, window, cx));
+                }
+            });
+            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                // After the click of the buttons.
+                if phase.bubble() {
+                    let ends = ends.clone();
+                    cx.defer(move |cx| {
+                        ends.update(cx, |this, cx| {
+                            this.drag = None;
+                            cx.notify();
+                        })
+                    });
+                }
+            });
+        };
+        Some(canvas(|_, _, _| (), paint).absolute())
+    }
+
     fn choose(&mut self, value: f64, window: &mut Window, cx: &mut Context<Self>) {
         let is_new = self.value != value;
         self.value = value;
@@ -87,7 +141,11 @@ impl Render for NumberField {
                 .h(px(11.))
                 .rounded(px(3.))
                 .hover(|arrow| arrow.bg(hovered))
-                .on_click(cx.listener(move |this, _, window, cx| this.step(steps, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if !this.drag.as_ref().is_some_and(|drag| drag.has_moved) {
+                        this.step(steps, window, cx);
+                    }
+                }))
                 .child(icon.view(px(10.)).text_color(color))
         };
         let up = arrow("more", Icon::ChevronUp, 1., cx);
@@ -109,7 +167,25 @@ impl Render for NumberField {
                 this.step(steps, window, cx);
             }))
             .child(text_box(&self.text, px(64.), window, cx))
-            .child(div().flex().flex_col().child(up).child(down))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                            this.drag = Some(Drag {
+                                from: event.position.y,
+                                value: this.value,
+                                has_moved: false,
+                            });
+                            cx.notify();
+                        }),
+                    )
+                    .child(up)
+                    .child(down)
+                    .children(self.follow_drag(cx)),
+            )
     }
 }
 

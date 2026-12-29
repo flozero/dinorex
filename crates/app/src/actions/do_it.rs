@@ -150,8 +150,8 @@ pub fn with_theme(
 }
 
 /// What is always on screen has nothing to reveal.
-pub fn no_hidden_toolbar(_: &Args, _: &Workspace, cx: &App) -> WhyNot {
-    let is_shown = Settings::get(cx).toolbar_shown == ShownWhen::Always;
+pub fn no_hidden_toolbar(_: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    let is_shown = w.toolbar_shown(cx) == ShownWhen::Always;
     is_shown.then_some("The toolbar is always shown.")
 }
 

@@ -434,7 +434,7 @@ impl Render for Shell {
         let has_tabs = workspace.has_tabs(cx);
         let folded = has_tabs && workspace.is_folded() && placement.is_sidebar();
         // Over the panes, the bar takes no room.
-        let is_hidden = settings.toolbar_shown != ShownWhen::Always && self.panel.is_none();
+        let is_hidden = workspace.toolbar_shown(cx) != ShownWhen::Always;
         let floats = has_tabs && is_hidden && !placement.is_sidebar();
         // Where the tabs are.
         let shown = (has_tabs && !folded && !floats).then_some(placement);
