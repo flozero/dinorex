@@ -1,4 +1,3 @@
-use serde_json::json;
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Error as WsError;
@@ -6,22 +5,12 @@ use tokio_tungstenite::tungstenite::Error as WsError;
 use super::super::readers::Door;
 use super::*;
 use crate::outbox;
-use crate::testing::{Parts, Place, accept, connect, parts, read};
+use crate::testing::{Parts, Place, answer_stream, connect, parts, welcome};
 
 const SOON: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Answers the call for a ticket, then welcomes the stream.
 async fn serve_stream(control: &mut Socket, listener: &UnixListener) -> Socket {
-    let id = read(control).await["id"].clone();
-    let payload = json!({"ticket": "AAECAwQFBgcICQoLDA0ODw"});
-    let answer = json!({"type": "response", "id": id, "payload": payload});
-    let answer = Message::text(answer.to_string());
-    control.send(answer).await.unwrap();
-    let mut stream = accept(listener).await;
-    stream.next().await.unwrap().unwrap();
-    let mut welcome = vec![0x81];
-    welcome.extend([0; 31]);
-    stream.send(Message::binary(welcome)).await.unwrap();
+    let mut stream = answer_stream(control, listener, welcome()).await;
     // The answer shows that the client reads the stream now.
     let ping = Message::Ping(Bytes::new());
     stream.send(ping).await.unwrap();
@@ -56,6 +45,22 @@ async fn a_dropped_stream_always_says_goodbye() {
         let last = timeout(SOON, stream.next()).await.unwrap();
         assert!(is_clean_close(last));
     }
+}
+
+#[tokio::test]
+async fn a_reader_does_not_hear_that_the_last_stream_was_still_there() {
+    let (place, listener) = Place::new("taken");
+    let Parts { shared, tasks, .. } = parts(&place);
+    tokio::spawn(outbox::run(shared.clone(), tasks));
+    let mut control = connect(&shared, &listener).await;
+    let mut reader = start(&shared);
+    answer_stream(&mut control, &listener, vec![0x82, ALREADY_OPEN]).await;
+    let stream = serve_stream(&mut control, &listener).await;
+    assert!(reader.try_recv().is_err());
+    // This one was lost.
+    drop(stream);
+    let heard = timeout(SOON, reader.recv()).await.unwrap();
+    assert_eq!(heard, Some(TerminalOutput::Reconnecting));
 }
 
 #[tokio::test]
@@ -129,6 +134,7 @@ async fn a_long_cut_does_not_count_as_failures() {
         session: SessionId::new("session:1"),
         block: BlockId::new("block:1"),
         place: None,
+        is_taken: false,
         waits: Backoff::default(),
         failures: 0,
     };

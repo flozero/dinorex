@@ -244,9 +244,17 @@ fn unix_sockets_and_taken_ports() {
         let mut near = UnixStream::connect(path).unwrap();
         near.write_all(b"hi").unwrap();
         near.shutdown(Shutdown::Write).unwrap();
-        let (mut far, _) = listener.accept().unwrap();
-        let mut said = String::new();
-        far.read_to_string(&mut said).unwrap();
+        // Who asks for a path that is taken tries it: that comes here too, and says nothing.
+        let next = || {
+            let (mut far, _) = listener.accept().unwrap();
+            let mut said = String::new();
+            far.read_to_string(&mut said).unwrap();
+            (far, said)
+        };
+        let (mut far, mut said) = next();
+        while said.is_empty() {
+            (far, said) = next();
+        }
         assert_eq!(said, "hi");
         far.write_all(b"yes").unwrap();
         drop(far);

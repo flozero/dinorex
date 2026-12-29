@@ -3,10 +3,12 @@
 use bytes::{BufMut, Bytes, BytesMut};
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::time::{Instant, interval_at, timeout};
 use tokio_tungstenite::tungstenite::Message;
 
 use super::local::Stream;
 use crate::data::{self, Data, PART, Received};
+use crate::socket::MAX_SILENCE;
 use crate::{Error, Result};
 
 /// Carries bytes both ways until both sides have no more to say. Each direction waits for its
@@ -38,30 +40,49 @@ enum Ended {
 }
 
 async fn carry<S: AsyncRead + AsyncWrite + Unpin>(data: Data, stream: &mut S) -> Result<Ended> {
-    let (mut to_server, mut from_server) = data.0.split();
+    let (ping_every, control) = (data.ping_every, data.control);
+    let (mut to_server, mut from_server) = data.socket.split();
     let (mut reader, mut writer) = tokio::io::split(stream);
-    // `None` as an error: the program left.
+    // Ends only when the program left.
     let up = async {
         let mut buffer = BytesMut::new();
+        let mut pings = interval_at(Instant::now() + ping_every, ping_every);
+        let mut has_more = true;
         loop {
             buffer.reserve(PART);
-            let count = reader.read_buf(&mut (&mut buffer).limit(PART)).await;
-            // An empty message says that this side has no more to say.
-            let part = match count.map_err(|_| None)? {
-                0 => Bytes::new(),
-                _ => buffer.split().freeze(),
+            let mut room = (&mut buffer).limit(PART);
+            let message = tokio::select! {
+                count = reader.read_buf(&mut room), if has_more => {
+                    let Ok(count) = count else {
+                        return;
+                    };
+                    // An empty message says that this side has no more to say.
+                    has_more = count > 0;
+                    Message::Binary(buffer.split().freeze())
+                }
+                _ = pings.tick() => Message::Ping(Bytes::new()),
             };
-            let is_end = part.is_empty();
-            let sent = to_server.send(Message::Binary(part)).await;
-            // The other direction knows why the server left.
-            if sent.is_err() || is_end {
-                return Ok::<(), Option<Error>>(());
+            if to_server.send(message).await.is_err() {
+                // The other direction knows why the server left.
+                std::future::pending::<()>().await;
             }
         }
     };
+    // `None` as an error: the program left.
     let down = async {
+        let mut silence = 0;
         loop {
-            match data::read(from_server.next().await) {
+            let Ok(message) = timeout(ping_every, from_server.next()).await else {
+                silence += 1;
+                // The program at the other end can take all its time to read, and the pings wait
+                // behind what it did not take.
+                if silence > MAX_SILENCE && !data::is_there(&control) {
+                    return Err(Some(Error::ConnectionLost));
+                }
+                continue;
+            };
+            silence = 0;
+            match data::read(message) {
                 Some(Ok(Received::Part(part))) => {
                     writer.write_all(&part).await.map_err(|_| None)?;
                 }
@@ -75,9 +96,107 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin>(data: Data, stream: &mut S) ->
             }
         }
     };
-    match tokio::try_join!(up, down) {
+    let ended = tokio::select! {
+        _ = up => Err(None),
+        ended = down => ended,
+    };
+    match ended {
         Err(Some(error)) => Err(error),
         Err(None) => Ok(Ended::ProgramLeft),
-        Ok(_) => Ok(Ended::Whole),
+        Ok(()) => Ok(Ended::Whole),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::io::DuplexStream;
+    use tokio::sync::watch;
+
+    use super::*;
+    use crate::data::tests::pair;
+    use crate::shared::Link;
+    use crate::socket::Socket;
+
+    const OFTEN: Duration = Duration::from_millis(20);
+    const SOON: Duration = Duration::from_secs(5);
+
+    struct Test {
+        /// The program at our end.
+        program: DuplexStream,
+        server: Socket,
+        links: watch::Sender<Option<Link>>,
+        relay: tokio::task::JoinHandle<Result<bool>>,
+    }
+
+    async fn start() -> Test {
+        let (mut data, server) = pair(OFTEN).await;
+        let (program, mut stream) = tokio::io::duplex(PART);
+        let (links, control) = watch::channel(None);
+        data.control = Some(control);
+        let relay = tokio::spawn(async move {
+            let ended = carry(data, &mut stream).await;
+            ended.map(|ended| ended == Ended::Whole)
+        });
+        Test {
+            program,
+            server,
+            links,
+            relay,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_quiet_connection_lives_as_long_as_the_server_answers() {
+        let mut test = start().await;
+        test.links.send_replace(None);
+        let answering = timeout(OFTEN * 10, async {
+            while test.server.next().await.is_some() {}
+        });
+        assert!(answering.await.is_err());
+        assert!(!test.relay.is_finished());
+        // Now it does not answer any more.
+        let ended = timeout(SOON, test.relay).await.unwrap().unwrap();
+        assert_eq!(ended, Err(Error::ConnectionLost));
+    }
+
+    #[tokio::test]
+    async fn a_program_may_wait_for_the_other_one_while_the_server_is_there() {
+        let mut test = start().await;
+        let filling = async { while test.program.write_all(&[0; PART]).await.is_ok() {} };
+        assert!(timeout(OFTEN * 10, filling).await.is_err());
+        assert!(!test.relay.is_finished());
+        test.links.send_replace(None);
+        let ended = timeout(SOON, test.relay).await.unwrap().unwrap();
+        assert_eq!(ended, Err(Error::ConnectionLost));
+    }
+
+    #[tokio::test]
+    async fn each_side_ends_alone() {
+        let mut test = start().await;
+        test.program.write_all(b"question").await.unwrap();
+        test.program.shutdown().await.unwrap();
+        let mut said = Vec::new();
+        loop {
+            match test.server.next().await.unwrap().unwrap() {
+                Message::Binary(part) if part.is_empty() => break,
+                Message::Binary(part) => said.extend(part),
+                _ => {}
+            }
+        }
+        assert_eq!(said, b"question");
+        for part in ["answer", ""] {
+            test.server.send(Message::binary(part)).await.unwrap();
+        }
+        let mut answer = String::new();
+        test.program.read_to_string(&mut answer).await.unwrap();
+        assert_eq!(answer, "answer");
+        let normal = tokio_tungstenite::tungstenite::protocol::CloseFrame {
+            code: 1000.into(),
+            reason: Default::default(),
+        };
+        test.server.close(Some(normal)).await.unwrap();
+        assert_eq!(timeout(SOON, test.relay).await.unwrap().unwrap(), Ok(true));
     }
 }

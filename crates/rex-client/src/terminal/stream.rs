@@ -36,6 +36,7 @@ pub(super) async fn run(
         session,
         block,
         place: None,
+        is_taken: false,
         waits: Backoff::default(),
         failures: 0,
     };
@@ -56,6 +57,8 @@ struct Stream {
     block: BlockId,
     /// Where the stream is. `None`: it must start over.
     place: Option<Place>,
+    /// The server has not seen yet that our last stream of this terminal ended.
+    is_taken: bool,
     /// The time between two attempts, whatever ended the last one.
     waits: Backoff,
     /// How many times in a row the server was there and the stream did not work.
@@ -122,10 +125,11 @@ impl Stream {
             if let Some(end) = self.stopped(stop, resuming) {
                 return end;
             }
-            if !told {
+            // Nothing was lost when it only has to wait for its turn.
+            if !told && !self.is_taken {
                 readers.send(TerminalOutput::Reconnecting).await;
+                told = true;
             }
-            told = true;
             tokio::select! {
                 _ = sleep(self.waits.next()) => {}
                 stop = interrupted(&shared, readers) => match stop {
@@ -155,12 +159,14 @@ impl Stream {
 
     /// Opens a connection and says where to start.
     async fn open(&mut self) -> Result<Socket> {
+        self.is_taken = false;
         let hello = match &self.place {
             Some(place) => frames::resume(&place.token, place.received),
             None => self.ticket().await?,
         };
         let path = &self.shared.socket;
-        let mut socket = socket::open(path, "/api/data", TERMINAL_PROTOCOL).await?;
+        let mut socket =
+            socket::open(path, "/api/data", TERMINAL_PROTOCOL, Default::default()).await?;
         let sent = socket.send(Message::binary(hello)).await;
         sent.map_err(|_| Error::ConnectionLost)?;
         let reply = timeout(OPEN_TIMEOUT, socket.next()).await;
@@ -177,8 +183,8 @@ impl Stream {
                 place.token = token;
                 Ok(socket)
             }
-            // The server has not seen yet that the last reader of this terminal left.
             Some(Reply::Rejected(ALREADY_OPEN)) => {
+                self.is_taken = true;
                 Err(Error::Stream("the terminal is already open".into()))
             }
             Some(Reply::Rejected(reason)) => {

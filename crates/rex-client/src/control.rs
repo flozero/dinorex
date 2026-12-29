@@ -144,7 +144,8 @@ pub(crate) async fn connect(path: &Path, hello: &Hello) -> Result<(Control, Welc
 }
 
 async fn greet(path: &Path, hello: &Hello) -> Result<(Socket, Welcome)> {
-    let mut socket = socket::open(path, "/api/control", CONTROL_PROTOCOL).await?;
+    let mut socket =
+        socket::open(path, "/api/control", CONTROL_PROTOCOL, Default::default()).await?;
     socket
         .send(Message::text(hello.to_text()))
         .await
