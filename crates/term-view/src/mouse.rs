@@ -83,8 +83,10 @@ impl TerminalView {
             if self.hold_scrollbar(event.position, cx) || self.links.press() {
                 return;
             }
-            // The click that gives the focus does nothing else.
-            if !had_focus {
+            // The click that gives the focus does nothing else. With Ctrl, a click is for links
+            // and a drag is for the whole pane.
+            let is_for_program = self.program_has_mouse();
+            if !had_focus || (event.modifiers.control && !is_for_program) {
                 return;
             }
         }
@@ -139,8 +141,9 @@ impl TerminalView {
         }
     }
 
-    /// Forgets the buttons that are down: a hidden view does not see their release.
-    pub(crate) fn let_go(&mut self) {
+    /// Forgets the buttons that are down. For a view that will not see their release: it is
+    /// hidden, or the drag is about something else now.
+    pub fn let_go(&mut self) {
         self.scrollbar.held = None;
         self.links.forget();
         self.terminal.let_go();

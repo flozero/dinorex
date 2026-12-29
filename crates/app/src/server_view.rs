@@ -222,6 +222,7 @@ fn message(icon: Icon, title: &'static str, text: SharedString, cx: &App) -> Div
         .child(
             div()
                 .mt(px(4.))
+                .max_w(px(440.))
                 .text_role(TextRole::Row)
                 .text_color(palette.content_secondary)
                 .child(text),

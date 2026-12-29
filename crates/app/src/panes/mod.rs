@@ -15,18 +15,18 @@ mod tab;
 
 pub use places::{Places, even_ratios, split_around};
 
-use crate::drag::{LIFTED_OPACITY, drag, zone};
+use crate::drag::{Carried, LIFTED_OPACITY, drag, zone};
 use crate::workspace::Workspace;
 use dinorex_ui::{HighlightAnimation, Metrics, Motion, Settings, Theme, hairline};
 use divider::Drag;
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, MouseButton, MouseDownEvent, Pixels, Size,
+    AnyElement, App, Bounds, Context, Entity, Modifiers, MouseButton, MouseDownEvent, Pixels, Size,
     StyleRefinement, Window, div, prelude::*, px,
 };
 use gpui_base::motion::transition;
 use made::new_ids;
 use motion::PaneFrame;
-use rex_client::{BlockId, Made, Session, WindowId};
+use rex_client::{BlockId, Made, Session, SessionId, WindowId};
 use std::sync::Arc;
 use tab::TabPanes;
 
@@ -61,7 +61,8 @@ impl PaneArea {
             this.follow(window, cx)
         })
         .detach();
-        cx.observe(&drag(cx), |_, _, cx| cx.notify()).detach();
+        cx.observe(&drag(cx), |this, _, cx| this.follow_carried(cx))
+            .detach();
         let mut this = Self {
             workspace,
             room: Room::default(),
@@ -267,6 +268,7 @@ impl PaneArea {
             .on_hover(move |is_hovered, _, cx| {
                 hovered.update(cx, |header, cx| header.set_pane_hovered(*is_hovered, cx))
             })
+            .capture_any_mouse_down(self.pick_up(&state.session, &state.block))
             .on_mouse_down(MouseButton::Left, self.press(&frame.block, false, cx));
         let place = place.child(self.drop_target(&state.block, &pane.content, cx));
         let follows = settings_follow_mouse(cx) && !state.focused;
@@ -310,6 +312,37 @@ impl PaneArea {
             if only {
                 cx.stop_propagation();
             }
+        }
+    }
+
+    /// With Ctrl, the whole pane can be dragged, not only its header. What is under the pointer
+    /// gets the press too: it can be a click on a link.
+    fn pick_up(
+        &self,
+        session: &SessionId,
+        block: &BlockId,
+    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + use<> {
+        let carried = Carried::Pane(session.clone(), block.clone());
+        let workspace = self.workspace.clone();
+        move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+            if event.button != MouseButton::Left || event.modifiers != Modifiers::control() {
+                return;
+            }
+            workspace.update(cx, |workspace, cx| {
+                let load = workspace.load(carried.clone(), event.position, cx);
+                drag(cx).update(cx, |drag, cx| drag.press(load, window, cx));
+            });
+        }
+    }
+
+    /// The terminal of a pane that is carried does not hold the mouse any more.
+    fn follow_carried(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        let Some(Carried::Pane(_, block)) = drag(cx).read(cx).carried().cloned() else {
+            return;
+        };
+        if let Some(pane) = self.tabs.iter().find_map(|tab| tab.pane(&block)) {
+            pane.content.update(cx, |content, cx| content.let_go(cx));
         }
     }
 

@@ -81,6 +81,13 @@ impl PaneContent {
         Some(self.terminal.as_ref()?.focus_handle(cx))
     }
 
+    /// The mouse is doing something else now.
+    pub fn let_go(&self, cx: &mut Context<Self>) {
+        if let Some(terminal) = &self.terminal {
+            terminal.update(cx, |terminal, _| terminal.let_go());
+        }
+    }
+
     /// Another program has dropped this on the pane.
     pub fn drop_item(&self, item: ClipboardItem, cx: &mut Context<Self>) {
         if let Some(terminal) = &self.terminal {
