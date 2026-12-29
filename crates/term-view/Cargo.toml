@@ -9,6 +9,7 @@ publish.workspace = true
 base64 = "0.22"
 dinorex-term = { path = "../term" }
 dinorex-ui.workspace = true
+futures = "0.3"
 gpui.workspace = true
 gpui-base.workspace = true
 image = { version = "0.25", default-features = false }
@@ -21,5 +22,4 @@ ttf-parser = "0.25"
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform.workspace = true
-futures = "0.3"
 tokio = { version = "1", features = ["sync"] }

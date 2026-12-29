@@ -1,11 +1,13 @@
 //! Copy and paste.
 
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use dinorex_term::ScrollTo;
-use gpui::{AppContext, ClipboardItem, Context, Keystroke, Task, Window};
-use rex_client::{Input, Key, KeyAction};
+use futures::channel::oneshot;
+use futures::future::select;
+use gpui::{AppContext, ClipboardItem, Context, Keystroke, Pixels, Point, Task, Window};
+use rex_client::{Cell, Dropped, Input, Key, KeyAction, TransferControl};
 
 use crate::actions::*;
 use crate::keys;
@@ -54,9 +56,29 @@ impl TerminalView {
         self.paste_from(cx.read_from_primary_async(), None, cx);
     }
 
-    /// Pastes what was dropped here: text, files or an image.
-    pub fn drop_item(&mut self, item: ClipboardItem, cx: &mut Context<Self>) {
-        self.paste_from(Task::ready(Some(item)), None, cx);
+    /// Takes what was dropped here: text is a paste, and the server decides what files are for.
+    /// `at` is a place in the window. Without one, the files are for the program.
+    pub fn drop_item(
+        &mut self,
+        item: ClipboardItem,
+        at: Option<Point<Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.end_sequence(cx);
+        let content = match paste::files(&item) {
+            Some(files) => Content::Files(files, at.and_then(|at| self.server_cell(at))),
+            None => Content::of(paste::text(&item)),
+        };
+        let content = Task::ready(content);
+        self.steps.waiting.push_back(Step::Paste(content, None));
+        self.go_on(cx);
+    }
+
+    pub(crate) fn server_cell(&self, at: Point<Pixels>) -> Option<Cell> {
+        let at = self.position(at)?;
+        // A cast from a negative number gives 0.
+        let (x, y) = (at.x as u16, at.y as u16);
+        Some(Cell { x, y })
     }
 
     /// Pastes when the other program has given its text. Without one the program gets `key`: it
@@ -68,8 +90,17 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.end_sequence(cx);
-        let text = cx.background_spawn(async move { paste::text(&read.await?) });
-        self.steps.waiting.push_back(Step::Paste(text, key));
+        let is_elsewhere = self.is_elsewhere();
+        let content = cx.background_spawn(async move {
+            let Some(item) = read.await else {
+                return Content::Nothing;
+            };
+            match paste::files(&item).filter(|_| is_elsewhere) {
+                Some(files) => Content::Files(files, None),
+                None => Content::of(paste::text(&item)),
+            }
+        });
+        self.steps.waiting.push_back(Step::Paste(content, key));
         self.go_on(cx);
     }
 
@@ -88,41 +119,76 @@ impl TerminalView {
             && self.question.is_none()
             && let Some(step) = self.steps.waiting.pop_front()
         {
-            let (text, key) = match step {
+            let (content, key) = match step {
                 Step::Input(input) => {
                     self.terminal.input(&input);
                     continue;
                 }
-                Step::Paste(text, key) => (text, key),
+                Step::Paste(content, key) => (content, key),
             };
             self.steps.reading = Some(cx.spawn(async move |view, cx| {
-                let text = text.await;
+                let content = content.await;
                 let _ = view.update(cx, |view, cx| {
                     view.steps.reading = None;
                     if view.question.is_some() {
-                        let again = Step::Paste(Task::ready(text), key);
+                        let again = Step::Paste(Task::ready(content), key);
                         view.steps.waiting.push_front(again);
                         return;
                     }
-                    view.paste_text(text, key, cx);
+                    view.paste_content(content, key, cx);
                     view.go_on(cx);
                 });
             }));
         }
     }
 
-    fn paste_text(&mut self, text: Option<String>, key: Option<Key>, cx: &mut Context<Self>) {
-        let Some(text) = text else {
-            if let Some(key) = key {
-                self.terminal.input(&Input::Key(key));
+    fn paste_content(&mut self, content: Content, key: Option<Key>, cx: &mut Context<Self>) {
+        let text = match content {
+            Content::Text(text) => text,
+            Content::Files(files, at) => return self.give_files(files, at, cx),
+            Content::Nothing => {
+                if let Some(key) = key {
+                    self.terminal.input(&Input::Key(key));
+                }
+                return;
             }
-            return;
         };
         if paste::is_risky(&text, self.frame.modes.bracketed_paste) {
             self.ask(Prompt::Paste(text), cx);
         } else {
             self.paste_now(text, cx);
         }
+    }
+
+    /// The server types the paths of the files, for the program that runs.
+    fn give_files(&mut self, files: Vec<Dropped>, at: Option<Cell>, cx: &mut Context<Self>) {
+        self.before_typing(cx);
+        let count = files.len();
+        let given = self.rex.drop_on(&self.session, &self.block, at, files);
+        cx.emit(TerminalEvent::Sending(Sending {
+            count,
+            control: given.control(),
+        }));
+        let (done, is_done) = oneshot::channel::<()>();
+        cx.spawn(async move |view, cx| {
+            let given = given.await;
+            drop(done);
+            if let Err(error) = given
+                && error != rex_client::Error::Cancelled
+            {
+                let _ = view.update(cx, |_, cx| cx.emit(TerminalEvent::PasteFailed(error)));
+            }
+        })
+        .detach();
+        // What is typed goes after the paths, unless they take long to come.
+        self.steps.reading = Some(cx.spawn(async move |view, cx| {
+            let late = cx.background_executor().timer(MOST_HELD);
+            select(is_done, late).await;
+            let _ = view.update(cx, |view, cx| {
+                view.steps.reading = None;
+                view.go_on(cx);
+            });
+        }));
     }
 
     /// Nothing is asked any more.
@@ -161,8 +227,31 @@ pub struct Steps {
 
 enum Step {
     Input(Input),
-    /// The text once it is read, and the key to send if there is none.
-    Paste(Task<Option<String>>, Option<Key>),
+    /// What it holds once it is read, and the key to send if there is nothing.
+    Paste(Task<Content>, Option<Key>),
+}
+
+/// What a paste or a drop holds for the block.
+enum Content {
+    Text(String),
+    Files(Vec<Dropped>, Option<Cell>),
+    Nothing,
+}
+
+impl Content {
+    fn of(text: Option<String>) -> Self {
+        text.map_or(Self::Nothing, Self::Text)
+    }
+}
+
+/// How long the keys wait for the paths of files.
+const MOST_HELD: Duration = Duration::from_millis(500);
+
+/// Files on their way to a block.
+#[derive(Clone)]
+pub struct Sending {
+    pub count: usize,
+    pub control: TransferControl,
 }
 
 /// The key of the shortcut that runs now, for the program. `None` from a menu.

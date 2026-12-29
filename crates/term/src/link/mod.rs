@@ -1,12 +1,14 @@
 //! Links: the ones a program marks (OSC 8), web addresses and files in plain text.
 
 mod file;
+mod files;
 mod spot;
 mod web;
 
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+pub use files::Files;
 pub use spot::Spot;
 
 use crate::folder;
@@ -27,7 +29,7 @@ pub struct Link {
 pub enum Target {
     /// Its scheme is one of a few that are safe to open.
     Address(String),
-    /// A file or a folder of this machine.
+    /// A file or a folder of the machine that the terminal shows.
     File {
         path: PathBuf,
         line: Option<u32>,
@@ -36,14 +38,13 @@ pub enum Target {
 }
 
 impl Target {
-    /// Where an address goes, if it may be opened. `folder` is `None` when files are not the ones
-    /// of this machine.
-    fn of_address(address: &str, folder: Option<&Path>) -> Option<Self> {
+    /// Where an address goes, if it may be opened. `files` is `None` when nobody knows whose files
+    /// the terminal shows.
+    fn of_address(address: &str, files: Option<&Files>) -> Option<Self> {
         let (scheme, _) = address.split_once(':')?;
         if scheme.eq_ignore_ascii_case("file") {
-            folder?;
             return Some(Target::File {
-                path: folder::on_this_machine(address)?,
+                path: folder::on_machine(address, &files?.host)?,
                 line: None,
                 column: None,
             });

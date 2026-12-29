@@ -78,6 +78,7 @@ pub(crate) enum Command {
     SelectAll,
     SelectedText(oneshot::Sender<Option<String>>),
     Spot(Position, oneshot::Sender<Option<Spot>>),
+    Spots(oneshot::Sender<Vec<Spot>>),
     JumpToPrompt(Toward),
     /// Nothing ends the search.
     Search(Arc<str>),
@@ -306,7 +307,10 @@ impl<S: Source> Engine<S> {
 
     fn obey(&mut self, command: Command) {
         let now = self.start.elapsed();
-        let is_question = matches!(command, Command::SelectedText(_) | Command::Spot(..));
+        let is_question = matches!(
+            command,
+            Command::SelectedText(_) | Command::Spot(..) | Command::Spots(_)
+        );
         self.changed |= !is_question;
         let done = match command {
             Command::Typed => self.read(|reader| reader.live.typed()),
@@ -333,6 +337,11 @@ impl<S: Source> Engine<S> {
             Command::Spot(at, answer) => {
                 let spot = self.reader.as_ref().map(|reader| reader.shown().spot(at));
                 let _ = answer.send(spot.and_then(|spot| spot.ok().flatten()));
+                Ok(())
+            }
+            Command::Spots(answer) => {
+                let spots = self.reader.as_ref().map(|reader| reader.shown().spots());
+                let _ = answer.send(spots.and_then(|spots| spots.ok()).unwrap_or_default());
                 Ok(())
             }
             Command::JumpToPrompt(toward) => self.read(|reader| reader.jump_to_prompt(toward)),

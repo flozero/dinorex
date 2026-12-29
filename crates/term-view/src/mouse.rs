@@ -83,6 +83,7 @@ impl TerminalView {
             if self.hold_scrollbar(event.position, cx) || self.links.press() {
                 return;
             }
+            self.press_to_drag(event.position, cx);
             // The click that gives the focus does nothing else. With Ctrl, a click is for links
             // and a drag is for the whole pane.
             let is_for_program = self.program_has_mouse();
@@ -114,6 +115,9 @@ impl TerminalView {
         if self.links.is_pressed() {
             return;
         }
+        if self.drag_out(event, cx) {
+            return;
+        }
         let Some(at) = self.position(event.position) else {
             return;
         };
@@ -129,6 +133,7 @@ impl TerminalView {
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        self.drag_out = None;
         if self.scrollbar.held.take().is_some() {
             return self.show_scrollbar(cx);
         }
@@ -137,7 +142,7 @@ impl TerminalView {
             return;
         };
         if event.button == MouseButton::Left && self.links.is_pressed() {
-            return self.release_link(at, cx);
+            return self.release_link(at, event.modifiers.shift, cx);
         }
         if self.terminal.mouse_up(button, at, mods(event.modifiers)) {
             self.copy_to_primary(cx);
@@ -149,10 +154,11 @@ impl TerminalView {
     pub fn let_go(&mut self) {
         self.scrollbar.held = None;
         self.links.forget();
+        self.drag_out = None;
         self.terminal.let_go();
     }
 
-    fn position(&self, pointer: Point<Pixels>) -> Option<dinorex_term::Position> {
+    pub(crate) fn position(&self, pointer: Point<Pixels>) -> Option<dinorex_term::Position> {
         Some(self.grid.as_ref()?.position(pointer))
     }
 

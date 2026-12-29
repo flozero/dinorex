@@ -4,26 +4,35 @@ use std::path::PathBuf;
 
 /// The path in a `file://` address, if it is on this machine. Shells give their folder this way.
 pub(crate) fn on_this_machine(address: &str) -> Option<PathBuf> {
+    on_machine(address, &host_name())
+}
+
+/// The same for the machine with this name.
+pub(crate) fn on_machine(address: &str, name: &str) -> Option<PathBuf> {
+    let (host, path) = read(address)?;
+    let is_there = host.is_empty() || host == "localhost" || host.eq_ignore_ascii_case(name);
+    is_there.then_some(path)
+}
+
+/// The machine and the path.
+fn read(address: &str) -> Option<(&str, PathBuf)> {
     let rest = match address.split_at_checked("file://".len()) {
         Some((scheme, rest)) if scheme.eq_ignore_ascii_case("file://") => Some(rest),
         _ => address.strip_prefix("kitty-shell-cwd://"),
     };
     let Some(rest) = rest else {
         // Some programs give the path alone.
-        return address.starts_with('/').then(|| address.into());
+        return address.starts_with('/').then(|| ("", address.into()));
     };
     let (host, path) = rest.split_at(rest.find('/')?);
-    if !host.is_empty() && host != "localhost" && !host.eq_ignore_ascii_case(&host_name()) {
-        return None;
-    }
     // Kitty's own scheme is not encoded.
     if address.starts_with("kitty") {
-        return Some(path.into());
+        return Some((host, path.into()));
     }
-    decode_percents(path).map(PathBuf::from)
+    Some((host, decode_percents(path)?.into()))
 }
 
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     let name = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
     name.trim().to_owned()
 }

@@ -71,7 +71,9 @@ mod clipboard;
 mod clipboard_read;
 mod copy_keys;
 mod copy_mode;
+mod drag_out;
 mod drawing;
+mod files;
 mod find_bar;
 mod font_size;
 mod grid;
@@ -96,12 +98,14 @@ mod typed_path;
 mod view;
 
 pub use actions::*;
+pub use clipboard::Sending;
 pub use copy_keys::{COPY_MODE_KEYS, CopyModeAction};
 pub use dinorex_term::{Motion, Selecting, Target, Toward};
 pub use find_bar::FindShortcuts;
 pub use grid::Padding;
 pub use input::server_key;
 pub use keys::place_name;
+pub use runnable::could_run;
 pub use typed_path::shell_word;
 pub use view::{TerminalEvent, TerminalView};
 

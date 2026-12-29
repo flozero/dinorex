@@ -73,7 +73,7 @@ pub use copy::{CharacterSearch, Copying, Motion, Selecting};
 pub use engine::Source;
 pub use frame::{Colors, Cursor, CursorShape, Frame, Line, RowId, Scroll, Status};
 pub use image::{Image, ImageBounds, ImageLayer, Pixels, SourceRect};
-pub use link::{Link, Span, Spot, Target};
+pub use link::{Files, Link, Span, Spot, Target};
 pub use modes::{Modes, MouseReports};
 pub use place::Toward;
 pub use row::{Cell, Row, Run, Style};

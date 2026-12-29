@@ -188,11 +188,11 @@ fn the_menu_knows_its_link(cx: &mut TestAppContext) {
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
     rest(cx);
     let target = address("https://a.example/b");
-    let menu = TerminalEvent::Menu {
-        position: at,
-        link: Some(target.clone()),
+    let is_menu = |event| match event {
+        TerminalEvent::Menu { position, link } => position == at && link.as_ref() == Some(&target),
+        _ => false,
     };
-    assert!(side.events.try_iter().any(|event| event == menu));
+    assert!(side.events.try_iter().any(is_menu));
     cx.dispatch_action(crate::CopyLink);
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some("https://a.example/b"));
@@ -327,7 +327,7 @@ fn a_paste_comes_after_the_keys_that_wait_for_a_shortcut(cx: &mut TestAppContext
     assert_eq!(sent, [text("j"), Input::Paste("one".into())]);
     // The app forgets the sequence.
     let mut events = side.events.try_iter();
-    assert!(events.any(|event| event == TerminalEvent::Written));
+    assert!(events.any(|event| matches!(event, TerminalEvent::Written)));
 }
 
 #[gpui::test]
@@ -335,19 +335,72 @@ fn a_drop_is_a_paste_that_asks_first(cx: &mut TestAppContext) {
     let ([side, _], cx) = open(["", ""], cx);
     let sent = || -> Vec<Input> { side.inputs.try_iter().collect() };
     sent();
+    let risky = ClipboardItem::new_string("rm x\n".into());
+    side.view
+        .update(cx, |view, cx| view.drop_item(risky, None, cx));
+    rest(cx);
+    assert_eq!(sent(), []);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(sent(), []);
+}
+
+#[gpui::test]
+fn dropped_files_go_to_the_server_before_the_keys_that_follow(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    side.inputs.try_iter().for_each(drop);
+    side.events.try_iter().for_each(drop);
     let files = gpui::ExternalPaths(["/tmp/a b".into(), "/tmp/c".into()].into_iter().collect());
     let files = ClipboardItem {
         entries: vec![gpui::ClipboardEntry::ExternalPaths(files)],
     };
-    let risky = ClipboardItem::new_string("rm x\n".into());
+    let at = side.cell(3.5, 2.5, cx);
     side.view.update(cx, |view, cx| {
-        view.drop_item(files, cx);
-        view.drop_item(risky, cx);
+        assert_eq!(view.server_cell(at), Some(rex_client::Cell { x: 3, y: 2 }));
+        view.drop_item(files, Some(at), cx);
+        view.type_input(text("b"), cx);
     });
+    assert_eq!(side.inputs.try_iter().collect::<Vec<_>>(), []);
     rest(cx);
-    assert_eq!(sent(), [Input::Paste("'/tmp/a b' /tmp/c".into())]);
-    cx.simulate_keystrokes("escape");
-    assert_eq!(sent(), []);
+    // The files are not there, but the keys go on.
+    let events: Vec<_> = side.events.try_iter().collect();
+    let mut sending = events.iter();
+    assert!(
+        sending.any(|event| matches!(event, TerminalEvent::Sending(files) if files.count == 2))
+    );
+    let mut failed = events.iter();
+    assert!(failed.any(|event| matches!(event, TerminalEvent::PasteFailed(_))));
+    assert_eq!(side.inputs.try_iter().collect::<Vec<_>>(), [text("b")]);
+}
+
+#[gpui::test]
+fn every_link_on_screen_can_be_previewed(cx: &mut TestAppContext) {
+    let shown = "https://a.b/1 https://a.b/2\r\nhttps://a.b/1";
+    let ([side, _], cx) = open([shown, ""], cx);
+    let address = |name: &str| Target::Address(format!("https://a.b/{name}"));
+    let previews = |cx: &mut VisualTestContext| {
+        rest(cx);
+        let events = side.events.try_iter().filter_map(|event| match event {
+            TerminalEvent::Preview(links, at) => Some((links, at)),
+            _ => None,
+        });
+        events.collect::<Vec<_>>()
+    };
+    let second = side.cell(16.5, 0.5, cx);
+    cx.simulate_mouse_move(second, None, Modifiers::none());
+    cx.update(|window, cx| {
+        side.view
+            .update(cx, |view, cx| view.preview_links(window, cx))
+    });
+    let both = vec![address("1"), address("2")];
+    assert_eq!(previews(cx), [(both, 1)]);
+
+    let keys = Modifiers::control_shift();
+    cx.simulate_mouse_move(second, None, keys);
+    side.wait(cx, |view| view.links.is_shown());
+    cx.simulate_mouse_down(second, LEFT, keys);
+    cx.simulate_mouse_up(second, LEFT, keys);
+    assert_eq!(previews(cx), [(vec![address("2")], 0)]);
+    assert_eq!(side.opened(), []);
 }
 
 #[gpui::test]
@@ -460,7 +513,7 @@ fn is_asked(side: &Side, cx: &mut VisualTestContext) -> bool {
 fn an_enter_typed_before_a_question_does_not_answer_it(cx: &mut TestAppContext) {
     let ([side, _], cx) = open(["", ""], cx);
     side.view.update(cx, |view, cx| {
-        view.drop_item(ClipboardItem::new_string("rm x\n".into()), cx);
+        view.drop_item(ClipboardItem::new_string("rm x\n".into()), None, cx);
     });
     rest(cx);
     side.inputs.try_iter().for_each(drop);
@@ -530,7 +583,14 @@ fn only_a_yes_gives_the_clipboard(cx: &mut TestAppContext) {
     // Without a server nobody knows which program it is.
     rest(cx);
     let mut events = used.events.try_iter();
-    assert!(events.any(|event| event == TerminalEvent::ClipboardKept));
+    assert!(events.any(|event| matches!(event, TerminalEvent::ClipboardKept)));
+}
+
+fn is_not_connected(event: &TerminalEvent) -> bool {
+    matches!(
+        event,
+        TerminalEvent::PasteFailed(rex_client::Error::NotConnected)
+    )
 }
 
 #[gpui::test]
@@ -545,8 +605,7 @@ fn a_large_paste_does_not_block_what_follows(cx: &mut TestAppContext) {
     });
     rest(cx);
     // There is no server here.
-    let failed = TerminalEvent::PasteFailed(rex_client::Error::NotConnected);
-    assert!(side.events.try_iter().any(|event| event == failed));
+    assert!(side.events.try_iter().any(|event| is_not_connected(&event)));
     assert_eq!(side.inputs.try_iter().collect::<Vec<_>>(), [text("b")]);
 }
 

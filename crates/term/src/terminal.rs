@@ -190,6 +190,13 @@ impl Terminal {
         async { receiver.await.ok().flatten() }
     }
 
+    /// The text of all the lines on screen, from top to bottom. [`Spot::links`] finds their links.
+    pub fn spots(&self) -> impl Future<Output = Vec<Spot>> + Send + use<> {
+        let (sender, receiver) = oneshot::channel();
+        self.command(Command::Spots(sender));
+        async { receiver.await.unwrap_or_default() }
+    }
+
     /// Scrolls to the next prompt, if the shell marks them. In copy mode the cursor goes there.
     pub fn jump_to_prompt(&self, toward: Toward) {
         self.command(Command::JumpToPrompt(toward));

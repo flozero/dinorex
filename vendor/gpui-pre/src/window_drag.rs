@@ -12,7 +12,9 @@
 //! [`MouseExitEvent`]: crate::MouseExitEvent
 //! [`FileDropEvent::Ended`]: crate::FileDropEvent::Ended
 
-use crate::{Bounds, Pixels, Point, Window};
+use crate::{Bounds, ExternalDragPayload, FileDragPaths, Pixels, Window};
+#[cfg(feature = "render-to-image")]
+use crate::Point;
 
 /// What follows the pointer out of the window.
 #[derive(Clone)]
@@ -32,6 +34,14 @@ impl Window {
     /// window then goes on getting the moves of the pointer.
     pub fn start_window_drag(&self, picture: Option<DragPicture>) -> bool {
         self.platform_window.start_window_drag(picture)
+    }
+
+    /// The same with files, that other programs take too. They must be there already. A window of
+    /// the app gets them as files from another program.
+    pub fn start_file_drag(&self, files: FileDragPaths) -> bool {
+        let files = ExternalDragPayload::Files(files);
+        self.platform_window.can_start_external_drag()
+            && self.platform_window.start_external_drag(&files)
     }
 
     /// A picture of a part of the last frame, with round corners. `from_pointer` is the place of
