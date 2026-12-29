@@ -9,8 +9,8 @@ use dinorex_ui::settings::list::{Page, Setting};
 use dinorex_ui::themes::{ThemeFile, free_name, remove_theme, themes_folder};
 use dinorex_ui::{PillKind, Settings, TerminalColors, TextRole, Theme, Themes, Typography};
 use gpui::{
-    AnyElement, App, AppContext, Context, IntoElement, ParentElement, SharedString, Styled, Window,
-    div, prelude::*, px, rgb,
+    AnyElement, App, AppContext, Context, Entity, IntoElement, ParentElement, SharedString, Styled,
+    Window, div, prelude::*, px, rgb,
 };
 use std::rc::Rc;
 
@@ -182,9 +182,28 @@ impl Screen {
         cx.notify();
     }
 
+    /// For Escape, that is easy to press by mistake.
+    pub(super) fn ask_to_close_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let has_changes = |editor: &Entity<ThemeEditor>| editor.read(cx).has_changes();
+        if !self.editor.as_ref().is_some_and(has_changes) {
+            return self.close_editor(window, cx);
+        }
+        let screen = cx.weak_entity();
+        let question = Question {
+            title: "Forget the Changes?".into(),
+            text: "The theme stays as it was before you edited it.".into(),
+            button: "Forget".into(),
+            act: Rc::new(move |window, cx| {
+                // It fails when the window has closed.
+                let _ = screen.update(cx, |screen, cx| screen.close_editor(window, cx));
+            }),
+        };
+        self.ask(question, window, cx);
+    }
+
     pub(super) fn close_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = self.editor.take() {
-            editor.update(cx, |editor, cx| editor.cancel(cx));
+            editor.update(cx, |editor, cx| editor.hide(cx));
         }
         gpui::Focusable::focus_handle(self, cx).focus(window, cx);
         cx.notify();

@@ -11,8 +11,8 @@ use dinorex_ui::settings::list;
 use dinorex_ui::themes::{ThemeFile, save_theme, show_draft, themes_folder};
 use dinorex_ui::{PillKind, TerminalColors, TextRole, Theme, Typography};
 use gpui::{
-    AppContext, Context, Entity, IntoElement, KeyDownEvent, ParentElement, Render, SharedString,
-    Styled, WeakEntity, Window, div, prelude::*, px,
+    AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
+    WeakEntity, Window, div, prelude::*, px,
 };
 use gpui_base::input::InputState;
 use std::time::{Duration, Instant};
@@ -131,11 +131,11 @@ impl ThemeEditor {
     fn set(&mut self, part: Part, color: u32, cx: &mut Context<Self>) {
         self.steps.note(part, &self.colors, Instant::now());
         *part.of(&mut self.colors) = color;
-        show_draft(Some(self.colors.clone()), cx);
+        self.show(cx);
         cx.notify();
     }
 
-    fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(before) = self.steps.undo() else {
             return;
         };
@@ -144,7 +144,7 @@ impl ThemeEditor {
             let color = *part.of(&mut self.colors);
             field.update(cx, |field, cx| field.set_color(color, window, cx));
         }
-        show_draft(Some(self.colors.clone()), cx);
+        self.show(cx);
         cx.notify();
     }
 
@@ -176,9 +176,18 @@ impl ThemeEditor {
         });
     }
 
+    /// The window has these colors.
+    pub fn show(&self, cx: &mut Context<Self>) {
+        show_draft(Some(self.colors.clone()), cx);
+    }
+
     /// The window has its own theme again.
-    pub fn cancel(&mut self, cx: &mut Context<Self>) {
+    pub fn hide(&self, cx: &mut Context<Self>) {
         show_draft(None, cx);
+    }
+
+    pub fn has_changes(&self) -> bool {
+        !self.steps.before.is_empty()
     }
 
     fn field(&self, wanted: Part) -> Option<Entity<ColorField>> {
@@ -196,7 +205,7 @@ impl ThemeEditor {
     fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let danger = Theme::get(cx).palette.danger;
         let undo = button("undo", "Undo", PillKind::Quiet)
-            .disabled(self.steps.before.is_empty())
+            .disabled(!self.has_changes())
             .on_click(cx.listener(|this, _, window, cx| this.undo(window, cx)));
         let cancel = button("cancel", "Cancel", PillKind::Quiet)
             .on_click(cx.listener(|this, _, window, cx| this.leave(window, cx)));
@@ -250,13 +259,6 @@ impl Render for ThemeEditor {
             .flex()
             .flex_col()
             .size_full()
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                let keys = &event.keystroke;
-                if keys.key == "z" && keys.modifiers.control && !keys.modifiers.shift {
-                    cx.stop_propagation();
-                    this.undo(window, cx);
-                }
-            }))
             .child(
                 div()
                     .id("editor")

@@ -293,7 +293,7 @@ impl ShortcutsPage {
                 .into_any_element(),
         };
         let press = icon_button("press", Icon::Command)
-            .pane_header()
+            .page()
             .active(is_pressing)
             .tooltip(Tooltip::new("Find by Pressing Keys"))
             .on_click(cx.listener(|this, _, window, cx| {

@@ -144,10 +144,18 @@ impl Screen {
         self.history.now().page
     }
 
+    /// The editor takes the place of the page of themes. It waits while another one is on screen.
+    fn editing(&self) -> Option<&Entity<ThemeEditor>> {
+        self.editor.as_ref().filter(|_| self.page() == Page::Themes)
+    }
+
     pub fn opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search
             .update(cx, |search, cx| search.set_value("", window, cx));
-        self.problem = None;
+        // It was left as it is by a click outside.
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |editor, cx| editor.show(cx));
+        }
         self.entered(window, cx);
         self.search.focus_handle(cx).focus(window, cx);
         cx.notify();
@@ -156,8 +164,8 @@ impl Screen {
     pub fn closed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.question = None;
         self.shortcuts.update(cx, |page, cx| page.stop(cx));
-        if let Some(editor) = self.editor.take() {
-            editor.update(cx, |editor, cx| editor.cancel(cx));
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |editor, cx| editor.hide(cx));
         }
         dinorex_ui::cancel_preview(cx);
     }
@@ -326,7 +334,14 @@ impl Screen {
         match keys.key.as_str() {
             "tab" => move_focus(!keys.modifiers.shift, window, cx),
             "escape" if is_plain && self.is_searching(cx) => self.search_for("", window, cx),
-            "escape" if is_plain && self.editor.is_some() => self.close_editor(window, cx),
+            "z" if keys.modifiers == Modifiers::control() => {
+                if let Some(editor) = self.editing().cloned() {
+                    editor.update(cx, |editor, cx| editor.undo(window, cx));
+                }
+            }
+            "escape" if is_plain && self.editing().is_some() => {
+                self.ask_to_close_editor(window, cx)
+            }
             "escape" if is_plain => self.close(window, cx),
             "down" | "up" if is_plain && self.focus.is_focused(window) => {
                 self.walk(keys.key == "down", window, cx)
@@ -343,18 +358,18 @@ impl Screen {
                 false => ("back", Icon::ChevronLeft, "Back"),
             };
             icon_button(id, icon)
-                .pane_header()
+                .page()
                 .disabled(!self.history.can_step(forward))
                 .tooltip(Tooltip::new(name))
                 .on_click(cx.listener(move |this, _, _, cx| this.step(forward, cx)))
         };
-        let title = match (self.is_searching(cx), &self.editor) {
+        let title = match (self.is_searching(cx), self.editing()) {
             (true, _) => SharedString::from("Search"),
             (false, Some(_)) => "Edit Theme".into(),
             (false, None) => self.page().title().into(),
         };
         let close = icon_button("close", Icon::Close)
-            .pane_header()
+            .page()
             .tooltip(Tooltip::new("Close Settings"))
             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
         let left = if is_narrow { px(10.) } else { INSET - px(4.) };
@@ -404,7 +419,7 @@ impl Screen {
     /// The page, with what is on it. Some pages scroll themselves.
     fn content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         if !self.is_searching(cx) {
-            if let Some(editor) = &self.editor {
+            if let Some(editor) = self.editing() {
                 return editor.clone().into_any_element();
             }
             if self.page() == Page::Shortcuts {

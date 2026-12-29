@@ -69,7 +69,7 @@ use std::rc::Rc;
 type OnChange<T> = Rc<dyn Fn(T, &mut Window, &mut App)>;
 
 /// Around the control that has the focus.
-fn focus_ring(cx: &App) -> Vec<BoxShadow> {
+pub(crate) fn focus_ring(cx: &App) -> Vec<BoxShadow> {
     let accent = Theme::get(cx).palette.accent.opacity(0.55);
     vec![BoxShadow::new(px(0.), px(0.), accent).spread_radius(px(3.))]
 }

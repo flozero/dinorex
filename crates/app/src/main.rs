@@ -83,9 +83,12 @@ fn start(options: Options, launches: Launches) {
             same_computer: !options.remote,
             ..rex_client::Options::default()
         };
-        open(remembered, server, options.folder, cx);
-        cx.spawn(async move |cx| follow_launches(launches, cx).await)
-            .detach();
+        cx.spawn(async move |cx| {
+            // All in one update: a notice about a wrong file waits for the first window.
+            cx.update(|cx| open(remembered, server, options.folder, cx));
+            follow_launches(launches, cx).await
+        })
+        .detach();
     });
 }
 
