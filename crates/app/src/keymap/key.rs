@@ -108,6 +108,36 @@ pub fn us_place(character: char) -> Option<String> {
     }
 }
 
+impl Mods {
+    /// Before the name of a key: `Ctrl+Shift+`.
+    pub fn readable(self) -> String {
+        let mods = [
+            (self.ctrl, "Ctrl+"),
+            (self.alt, "Alt+"),
+            (self.shift, "Shift+"),
+            (self.cmd, "Super+"),
+        ];
+        let mods = mods.iter().filter(|(on, _)| *on);
+        mods.map(|(_, name)| *name).collect()
+    }
+}
+
+impl Name {
+    pub fn readable(&self) -> String {
+        match self {
+            Self::Char(character) => character.to_uppercase().to_string(),
+            Self::Named(name) => {
+                let known = NAMES.iter().find(|(known, _)| known == name);
+                known.map_or_else(|| name.to_uppercase(), |(_, text)| (*text).to_owned())
+            }
+            Self::Place(place) => match us_character(place) {
+                Some(character) => character.to_uppercase().to_string(),
+                None => place.replace('_', " "),
+            },
+        }
+    }
+}
+
 impl Key {
     /// `None` for a key this version does not know.
     pub fn parse(text: &str) -> Option<Self> {
@@ -154,25 +184,7 @@ impl Key {
 
     /// As people read it: `Ctrl+Shift+Page Up`.
     pub fn readable(&self) -> String {
-        let name = match &self.name {
-            Name::Char(character) => character.to_uppercase().to_string(),
-            Name::Named(name) => {
-                let known = NAMES.iter().find(|(known, _)| known == name);
-                known.map_or_else(|| name.to_uppercase(), |(_, text)| (*text).to_owned())
-            }
-            Name::Place(place) => match us_character(place) {
-                Some(character) => character.to_uppercase().to_string(),
-                None => place.replace('_', " "),
-            },
-        };
-        let mods = [
-            (self.mods.ctrl, "Ctrl+"),
-            (self.mods.alt, "Alt+"),
-            (self.mods.shift, "Shift+"),
-            (self.mods.cmd, "Super+"),
-        ];
-        let mods = mods.iter().filter(|(on, _)| *on).map(|(_, name)| *name);
-        mods.collect::<String>() + &name
+        self.mods.readable() + &self.name.readable()
     }
 
     /// The name of a key without character, when no modifier is held with it.

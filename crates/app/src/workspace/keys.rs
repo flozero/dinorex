@@ -54,7 +54,7 @@ impl Workspace {
     pub fn change_keys(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Keys)) {
         change(&mut self.keys);
         self.tell_mode(cx);
-        cx.notify();
+        self.follow_hints(true, cx);
     }
 
     /// The terminal of the current pane.
@@ -129,6 +129,7 @@ impl Workspace {
     pub fn stop_sequence(&mut self, cx: &mut Context<Self>) {
         self.send_kept(true, cx);
         self.keys.stop_sequence();
+        self.follow_hints(false, cx);
     }
 
     /// The terminals keep the keys of a sequence that may be text. Now they send it or forget it.
@@ -215,8 +216,8 @@ impl Workspace {
         self.keys = keys;
         if mode_changed {
             self.tell_mode(cx);
-            cx.notify();
         }
+        self.follow_hints(mode_changed, cx);
         step
     }
 
@@ -284,6 +285,7 @@ impl Workspace {
         if self.picker().is_some() {
             return action == "client.palette.toggle"
                 || action.starts_with("client.list.")
+                || action == "client.key_hints.show"
                 || actions::opens_page(action)
                 || edit_in_field(action).is_some();
         }

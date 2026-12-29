@@ -22,6 +22,9 @@ pub enum Step {
     Run(Box<Binding>),
 }
 
+/// Shows what a sequence waits for, so the sequence goes on.
+const SHOW_HINTS: &str = "client.key_hints.show";
+
 /// The state of the keys of a window.
 #[derive(Clone, Debug, Default)]
 pub struct Keys {
@@ -94,6 +97,19 @@ impl Keys {
         &self.pending
     }
 
+    /// The places that hear the next key, the modes first. An exclusive mode is the last one.
+    pub fn places<'a>(&'a self, keymap: &Keymap) -> Vec<Option<&'a str>> {
+        let mut places = Vec::new();
+        for active in self.modes.iter().rev() {
+            places.push(Some(active.name.as_str()));
+            if keymap.mode(&active.name).is_some_and(|mode| mode.exclusive) {
+                return places;
+            }
+        }
+        places.push(None);
+        places
+    }
+
     /// Whether the terminal keeps the keys of the sequence, in case they are text.
     pub fn is_text(&self) -> bool {
         self.is_text
@@ -157,7 +173,7 @@ impl Keys {
                 continue;
             };
             let found = self.find(press, Some(&mode.name), keymap, now);
-            let is_run = matches!(found, Found::Run(_));
+            let is_run = matches!(found, Found::Run(binding) if binding.action != SHOW_HINTS);
             if let Some(step) = self.take(found, press) {
                 if is_run && active.once {
                     self.modes.retain(|other| *other != active);
@@ -231,6 +247,9 @@ impl Keys {
                 self.is_text = press.is_plain() && (is_first || self.is_text);
                 self.pending = keys;
                 return Some(Step::Wait);
+            }
+            Found::Run(binding) if binding.action == SHOW_HINTS => {
+                return Some(Step::Run(Box::new(binding.clone())));
             }
             Found::Run(binding) => Step::Run(Box::new(binding.clone())),
             Found::Busy => Step::Ignore,

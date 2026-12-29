@@ -3,7 +3,9 @@
 use super::TabBar;
 use super::layout::{shows_dots, shows_icon};
 use crate::core::Tab;
-use crate::tab_parts::{Ink, activity, close_button, deck, deck_extra, part, title_or_message};
+use crate::tab_parts::{
+    Ink, activity, close_button, deck, deck_extra, part, shown_shortcut, title_or_message,
+};
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::{AnimationStyle, Metrics, Motion, TextRole, Theme, Typography, scaled};
 use gpui::{
@@ -28,6 +30,8 @@ pub struct TabView<'a> {
     pub picked: bool,
     pub hovered: bool,
     pub dragged: bool,
+    /// The key that goes to it, while the modifiers before it are held.
+    pub shortcut: Option<SharedString>,
     /// A line on the left, between this tab and the one before.
     pub divider: bool,
 }
@@ -48,6 +52,8 @@ impl TabView<'_> {
             transition(part(key, name), target, policy, window, cx)
         };
         let hover = fade(self.hovered && !self.selected, "hover", window, cx);
+        let shortcut = part(key, "shortcut");
+        let shortcut = shown_shortcut(shortcut, self.shortcut.clone(), window, cx);
         let divider = fade(self.divider, "divider", window, cx);
         let named = Named::Tab(self.session.clone(), self.tab.id.clone());
 
@@ -84,12 +90,13 @@ impl TabView<'_> {
         };
         // The cross and the dots take the same place.
         let asked = workspace.read(cx).asked_about(&named);
-        let show_close = (self.hovered || asked.is_some()) && !self.dragged;
-        let dots = match shows_dots(self.width) && !show_close {
+        let has_shortcut = shortcut.is_some();
+        let show_close = (self.hovered || asked.is_some()) && !self.dragged && !has_shortcut;
+        let dots = match shows_dots(self.width) && !show_close && !has_shortcut {
             true => activity(self.tab, ink.text),
             false => None,
         };
-        let text_end = match show_close || dots.is_some() {
+        let text_end = match show_close || dots.is_some() || has_shortcut {
             true => CLOSE + px(8.),
             false => TEXT_END,
         };
@@ -136,7 +143,7 @@ impl TabView<'_> {
                     .text_color(ink.text)
                     .child(text),
             )
-            .child(end);
+            .child(end.children(shortcut));
         self.listen(tab, bar)
             .when(self.dragged, |tab| {
                 tab.rounded(rounded).shadow(vec![

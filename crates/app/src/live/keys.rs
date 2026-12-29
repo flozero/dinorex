@@ -76,7 +76,7 @@ impl<'a> Keyboard<'a> {
         self.panes().0.len()
     }
 
-    fn is_zoomed(&mut self) -> bool {
+    pub fn is_zoomed(&mut self) -> bool {
         self.app.workspace(0, |workspace, _, cx| {
             let session = workspace.session(cx).unwrap();
             workspace.tab(&session).unwrap().zoomed_block.is_some()

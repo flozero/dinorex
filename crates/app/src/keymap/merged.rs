@@ -123,18 +123,31 @@ impl Keymap {
     /// The keys to show for an action. A key that a higher layer uses for something else does not
     /// count.
     pub fn shortcut(&self, call: &Call) -> Option<String> {
+        self.keys_of(call).map(readable)
+    }
+
+    pub fn keys_of(&self, call: &Call) -> Option<&[Key]> {
         let is_hidden = |binding: &Binding| {
             let above = self.bindings.iter().take_while(|other| *other != binding);
             let mut above = above.filter(|other| other.mode.is_none());
-            above.any(|other| other.source != binding.source && other.keys == binding.keys)
+            above
+                .any(|other| other.source != binding.source && are_same(&other.keys, &binding.keys))
         };
         let mut bindings = self.bindings.iter();
         let found = bindings.find(|binding| {
             let is_it = binding.action == *call.name && binding.args == call.args;
             is_it && binding.mode.is_none() && !is_hidden(binding)
         });
-        Some(readable(&found?.keys))
+        Some(&found?.keys)
     }
+}
+
+/// Whether these are the same keys on the keyboard. A sign and a place are compared as on a US one.
+fn are_same(some: &[Key], others: &[Key]) -> bool {
+    let is_same = |(one, other): (&Key, &Key)| {
+        one.mods == other.mods && one.name.readable() == other.name.readable()
+    };
+    some.len() == others.len() && some.iter().zip(others).all(is_same)
 }
 
 impl Merged {
@@ -354,6 +367,16 @@ mod tests {
         let shown = keymap.shortcut(&Call::from("pane.zoom"));
         assert_eq!(shown.as_deref(), Some("Alt+T"));
         assert_eq!(keymap.bindings[0].server_keys()[0].to_string(), "cmd+t");
+    }
+
+    #[test]
+    fn a_sign_hides_the_same_key_written_as_a_place() {
+        let above = json!([
+            {"keys": ["ctrl+shift+2"], "action": "pane.zoom", "source": "init.lua:1"},
+        ]);
+        let keymap = merged(above, &[]);
+        let tab = |index: i64| keymap.shortcut(&Call::from("client.tab.goto").with("index", index));
+        assert_eq!((tab(1).as_deref(), tab(2)), (Some("Ctrl+Shift+1"), None));
     }
 
     #[test]

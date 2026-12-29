@@ -4,6 +4,7 @@ use crate::actions::RunCall;
 use crate::bar::TabBar;
 use crate::core::Core;
 use crate::drag;
+use crate::hints;
 use crate::palette;
 use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
 use crate::server_view::{empty_view, lost_connection};
@@ -367,6 +368,14 @@ impl Render for Shell {
         let bar = bar(shares.above, true).or_else(|| bar(shares.below, false));
         let side = side(shares.left, true).or_else(|| side(shares.right, false));
         let popup = self.popup(window, cx);
+        // Over the panes only.
+        let around_panes = Edges {
+            top: px(0.),
+            right: sidebar_width * shares.right,
+            bottom: metrics.bar_height * shares.below,
+            left: sidebar_width * shares.left,
+        };
+        let hints = hints::layer(&self.workspace, around_panes, window, cx);
         let palette = palette::layer(&self.workspace, window, cx);
 
         let content = div()
@@ -382,6 +391,7 @@ impl Render for Shell {
             )
             .children(side)
             .children(bar)
+            .children(hints)
             .children(popup)
             .children(palette)
             .children(drag::layer(&self.workspace, window, cx))
@@ -391,6 +401,9 @@ impl Render for Shell {
             content
                 .capture_key_down(cx.listener(Workspace::key_down))
                 .capture_key_up(cx.listener(Workspace::key_up))
+                .on_modifiers_changed(
+                    cx.listener(|workspace, event, _, cx| workspace.hold_modifiers(event, cx)),
+                )
                 .on_action(cx.listener(|workspace, RunCall(call), window, cx| {
                     workspace.run_call(call, window, cx)
                 }))

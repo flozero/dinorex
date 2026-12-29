@@ -28,6 +28,7 @@ pub use rename::Named;
 
 use crate::core::{self, Core};
 use crate::failure;
+use crate::hints::Hints;
 use crate::keymap::{self, Keys};
 use crate::palette::{Openers, Palette};
 use crate::prompts;
@@ -97,6 +98,7 @@ pub struct Workspace {
     terminals: Vec<WeakEntity<TerminalView>>,
     /// The mode of the shortcuts keeps the input methods out of the terminals.
     ignores_text: bool,
+    pub(crate) hints: Hints,
     places: places::Places,
     /// The window it is in.
     pub(crate) id: gpui::WindowId,
@@ -116,6 +118,7 @@ impl Workspace {
             .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             this.stop_sequence(cx);
+            this.forget_tab_keys(cx);
             if window.is_window_active() {
                 this.come_back(cx);
             }
@@ -180,6 +183,7 @@ impl Workspace {
             held_key: None,
             terminals: Vec::new(),
             ignores_text: false,
+            hints: Hints::default(),
             places: places::Places::default(),
             id,
             fullscreen: remembered.fullscreen,

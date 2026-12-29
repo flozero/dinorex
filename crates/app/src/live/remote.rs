@@ -156,10 +156,7 @@ fn a_named_pane_is_the_one_that_acts(cx: &mut TestAppContext) {
     }
 
     // What needs the screen says so. A terminal is there once its tab was on screen.
-    for (action, args) in [
-        ("pane.paste", json!({})),
-        ("client.find.open", json!({})),
-    ] {
+    for (action, args) in [("pane.paste", json!({})), ("client.find.open", json!({}))] {
         let why = ask(&mut test, action, args, Some(&hidden)).unwrap_err();
         assert!(why.contains("not on screen"), "{action}: {why}");
     }

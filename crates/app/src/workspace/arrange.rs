@@ -43,7 +43,7 @@ impl Workspace {
     }
 
     /// Every tab in the order of the screen. A sidebar shows the tabs of all the sessions.
-    fn tabs_on_screen(&self, cx: &App) -> Vec<(SessionId, WindowId)> {
+    pub fn tabs_on_screen(&self, cx: &App) -> Vec<(SessionId, WindowId)> {
         let sidebar = Settings::get(cx).toolbar_placement.is_sidebar();
         let state = self.core.read(cx).state();
         let current = self.current_session();

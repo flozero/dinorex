@@ -24,7 +24,9 @@ mod press;
 mod server_key;
 
 pub use engine::{Keys, Situation, Step};
-pub use key::{Key, readable as readable_keys};
+pub use key::{Key, Mods, Name, readable as readable_keys};
+#[cfg(test)]
+pub use merged::binding;
 pub use merged::{Binding, DEFAULT, Keymap, Mode, SETTINGS};
 pub use own_file::path as own_path;
 pub use press::Press;

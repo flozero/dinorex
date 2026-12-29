@@ -3,7 +3,9 @@
 use super::Sidebar;
 use super::mouse::Dragged;
 use crate::core::Tab;
-use crate::tab_parts::{Ink, activity, close_button, deck, deck_extra, part, title_or_message};
+use crate::tab_parts::{
+    Ink, activity, close_button, deck, deck_extra, part, shown_shortcut, title_or_message,
+};
 use crate::workspace::Named;
 use dinorex_ui::{
     AnimationStyle, Icon, Metrics, Motion, Settings, TextRole, Theme, Tooltip, Typography,
@@ -25,6 +27,8 @@ pub struct RowState {
     pub picked: bool,
     pub hovered: bool,
     pub width: Pixels,
+    /// The key that goes to it, while the modifiers before it are held.
+    pub shortcut: Option<SharedString>,
 }
 
 fn hover_share(key: &SharedString, hovered: bool, window: &mut Window, cx: &mut App) -> f32 {
@@ -74,13 +78,15 @@ impl Sidebar {
         let icon = metrics.sidebar_icon;
         let text_x = metrics.sidebar_title_x + deck_extra(tab, icon, cx);
         let asked = self.workspace.read(cx).asked_about(&named);
-        let show_close = state.hovered || asked.is_some();
-        let working = if show_close {
+        let shortcut = shown_shortcut(part(&tab.key, "shortcut"), state.shortcut, window, cx);
+        let has_shortcut = shortcut.is_some();
+        let show_close = (state.hovered || asked.is_some()) && !has_shortcut;
+        let working = if show_close || has_shortcut {
             None
         } else {
             activity(tab, ink.text)
         };
-        let text_end = match show_close || working.is_some() {
+        let text_end = match show_close || working.is_some() || has_shortcut {
             true => CLOSE + px(8.),
             false => px(10.),
         };
@@ -124,7 +130,7 @@ impl Sidebar {
                     .text_color(ink.text)
                     .child(text),
             )
-            .child(end)
+            .child(end.children(shortcut))
             .on_hover(self.follow_hover(&tab.key, cx));
         let (press, menu) = (named.clone(), named.clone());
         row.on_mouse_down(

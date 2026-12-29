@@ -26,6 +26,8 @@ pub enum Need {
     Sidebar,
     Notice,
     Mode,
+    /// A sequence that waits for a key, or a mode.
+    Hints,
     /// The palette, or another list with a field.
     List,
 }
@@ -78,6 +80,7 @@ impl Need {
                 "There is no notice.",
             ),
             Self::List => (workspace.picker().is_some(), "No list is open."),
+            Self::Hints => (workspace.has_hints(), "No key is waited for."),
             Self::Mode => (workspace.keys().mode().is_some(), "No mode is on."),
         };
         (!is_there).then_some(why_not)

@@ -7,6 +7,7 @@ mod core;
 mod drag;
 mod failure;
 mod gpu;
+mod hints;
 mod instance;
 mod keymap;
 #[cfg(test)]

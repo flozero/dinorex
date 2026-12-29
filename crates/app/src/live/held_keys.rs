@@ -146,7 +146,10 @@ fn the_key_that_ends_a_search_does_not_leave_copy_mode(cx: &mut TestAppContext) 
 fn a_key_held_since_before_a_page_does_nothing_in_it(cx: &mut TestAppContext) {
     let mut test = Keyboard::start("", 2, cx);
     test.press("alt-d");
-    test.rex.create_session(Some("other"), &cat()).wait().unwrap();
+    test.rex
+        .create_session(Some("other"), &cat())
+        .wait()
+        .unwrap();
     let pages = [
         ("client.palette.toggle", "commands"),
         ("session.switch", "sessions"),
@@ -195,7 +198,10 @@ fn enter_held_in_the_palette_does_nothing_in_the_next_page(cx: &mut TestAppConte
         test.app.state().session(&session).unwrap().label.clone()
     };
     let before = name(&mut test);
-    test.rex.create_session(Some("other"), &cat()).wait().unwrap();
+    test.rex
+        .create_session(Some("other"), &cat())
+        .wait()
+        .unwrap();
     let titles = [
         "change session",
         "rename session",

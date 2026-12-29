@@ -125,6 +125,7 @@ impl TabBar {
         let is_faded =
             |id: &WindowId, cx: &App| is_lifted(id) || self.workspace.read(cx).is_elsewhere(id, cx);
 
+        let shortcuts = self.workspace.read(cx).tab_keys(cx);
         let mut views = Vec::with_capacity(layout.count);
         let mut on_top = None;
         for (place, &index) in order.iter().enumerate() {
@@ -159,6 +160,7 @@ impl TabBar {
                 picked: workspace.read(cx).is_picked(&tab.id),
                 hovered: drag.is_none() && self.hovered.as_ref() == Some(&tab.key),
                 dragged: dragged.is_some(),
+                shortcut: shortcuts.get(&tab.id).cloned(),
                 divider: drag.is_none()
                     && previous.is_some_and(|other| !is_loud(other, self) && !is_loud(index, self)),
                 tab: &tab,

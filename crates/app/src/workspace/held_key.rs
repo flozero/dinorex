@@ -31,6 +31,7 @@ fn code() -> Option<u32> {
 
 impl Workspace {
     pub fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.forget_tab_keys(cx);
         let focused = window.focused(cx);
         // A field can have taken the press before the window saw it.
         let goes_on = |held: &HeldKey| held.goes_on(&focused);
