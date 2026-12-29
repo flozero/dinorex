@@ -127,7 +127,8 @@ pub const SECTIONS: &[Section] = &[
                 .ready(field!(cursor_rounded)),
             switch("terminal.cursor.smooth", "Smooth movement")
                 .words("cursor glide animation")
-                .feature("cursor-smooth-movement"),
+                .feature("cursor-smooth-movement")
+                .ready(field!(cursor_smooth)),
             switch("terminal.cursor.shaders", "Cursor trail")
                 .words("shader effect")
                 .feature("cursor-cursor-shaders"),

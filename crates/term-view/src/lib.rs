@@ -71,6 +71,7 @@ mod clipboard;
 mod clipboard_read;
 mod copy_keys;
 mod copy_mode;
+mod cursor_glide;
 mod drag_out;
 mod drawing;
 mod faces;

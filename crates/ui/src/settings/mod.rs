@@ -185,6 +185,8 @@ pub struct Settings {
     pub cursor_blink_interval: Duration,
     pub cursor_thickness: Pixels,
     pub cursor_rounded: bool,
+    /// It slides from one cell to the next.
+    pub cursor_smooth: bool,
 
     pub smooth_scrolling: bool,
     pub copy_on_selection: bool,
@@ -298,6 +300,7 @@ impl Default for Settings {
             cursor_blink_interval: Duration::from_millis(600),
             cursor_thickness: px(1.),
             cursor_rounded: false,
+            cursor_smooth: false,
 
             smooth_scrolling: false,
             copy_on_selection: false,
