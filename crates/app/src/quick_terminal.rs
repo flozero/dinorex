@@ -5,6 +5,10 @@
 //!
 //! The compositor chooses the screen. So the window first covers it all, with nothing drawn, only
 //! to know its size. Then it takes the place of the panel.
+//!
+//! Where the focus follows the pointer, a window beside the panel would take the keyboard as soon
+//! as the mouse moves. So the panel holds the keyboard, and a [`Backdrop`] notices the clicks
+//! beside it. When the panel must stay open, there is neither.
 
 use crate::shell::Shell;
 use crate::window_frame::{FLOATING_INSET, floating_frame};
@@ -12,9 +16,9 @@ use crate::windows::{self, WindowMemory};
 use dinorex_ui::{Motion, QuickEdge, QuickScreen, QuickTerminal, Settings};
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
 use gpui::{
-    AnyElement, App, Bounds, Context, IntoElement, Pixels, Size, Styled, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowKind, WindowOptions, div,
-    point, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, DisplayId, IntoElement, MouseDownEvent, Pixels, Render, Size,
+    Styled, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle,
+    WindowKind, WindowOptions, div, point, prelude::*, px, size,
 };
 use gpui_base::motion::Presence;
 
@@ -33,29 +37,81 @@ pub struct Panel {
     screen: Option<Size<Pixels>>,
     settings: QuickTerminal,
     has_been_active: bool,
-    /// The pointer has been over it.
-    is_reached: bool,
+    backdrop: Option<WindowHandle<Backdrop>>,
     is_closing: bool,
 }
 
 /// Shows the panel, or hides it.
 pub fn toggle(cx: &mut App) {
-    let open = windows::quick(cx);
-    let mut all = cx.windows().into_iter();
-    let window = open.and_then(|id| all.find(|window| window.window_id() == id));
-    let Some(shell) = window.and_then(|window| window.downcast::<Shell>()) else {
+    let Some(shell) = open_shell(cx) else {
         return open_panel(cx);
     };
+    change(shell, cx, |panel| panel.is_closing = !panel.is_closing);
+}
+
+fn change(shell: WindowHandle<Shell>, cx: &mut App, change: impl FnOnce(&mut Panel) + 'static) {
     // It may be in the middle of an update: its own shortcut can hide it.
     cx.defer(move |cx| {
         // It fails only when the window has just closed.
         let _ = shell.update(cx, |shell, _, cx| {
             if let Some(panel) = &mut shell.panel {
-                panel.is_closing = !panel.is_closing;
+                change(panel);
                 cx.notify();
             }
         });
     });
+}
+
+fn open_shell(cx: &App) -> Option<WindowHandle<Shell>> {
+    let id = windows::quick(cx)?;
+    let mut all = cx.windows().into_iter();
+    let window = all.find(|window| window.window_id() == id)?;
+    window.downcast::<Shell>()
+}
+
+/// Covers the screen under the panel. It draws nothing, and a click on it hides the panel.
+pub struct Backdrop;
+
+impl Render for Backdrop {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let hide = |_: &MouseDownEvent, _: &mut Window, cx: &mut App| {
+            if let Some(shell) = open_shell(cx) {
+                change(shell, cx, |panel| panel.is_closing = true);
+            }
+        };
+        div().size_full().on_any_mouse_down(hide)
+    }
+}
+
+/// `None` when it does not open: the panel works without it.
+fn open_backdrop(display: Option<DisplayId>, cx: &mut App) -> Option<WindowHandle<Backdrop>> {
+    let options = WindowOptions {
+        kind: WindowKind::LayerShell(layer(None, KeyboardInteractivity::None)),
+        focus: false,
+        ..window_options(display)
+    };
+    cx.open_window(options, |_, cx| cx.new(|_| Backdrop)).ok()
+}
+
+/// A window that the compositor sizes.
+fn window_options(display_id: Option<DisplayId>) -> WindowOptions {
+    let bounds = Bounds::new(point(px(0.), px(0.)), UNKNOWN);
+    WindowOptions {
+        titlebar: None,
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        display_id,
+        app_id: Some("dinorex".into()),
+        window_background: WindowBackgroundAppearance::Transparent,
+        window_decorations: Some(WindowDecorations::Client),
+        ..Default::default()
+    }
+}
+
+fn keyboard(settings: &QuickTerminal) -> KeyboardInteractivity {
+    match settings.close_unfocused {
+        true => KeyboardInteractivity::Exclusive,
+        false => KeyboardInteractivity::OnDemand,
+    }
 }
 
 fn open_panel(cx: &mut App) {
@@ -65,18 +121,10 @@ fn open_panel(cx: &mut App) {
         QuickScreen::First => cx.displays().first().map(|display| display.id()),
     };
     let options = WindowOptions {
-        titlebar: None,
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-            point(px(0.), px(0.)),
-            UNKNOWN,
-        ))),
-        display_id: display,
-        kind: WindowKind::LayerShell(layer(None, KeyboardInteractivity::Exclusive)),
-        app_id: Some("dinorex".into()),
-        window_background: WindowBackgroundAppearance::Transparent,
-        window_decorations: Some(WindowDecorations::Client),
-        ..Default::default()
+        kind: WindowKind::LayerShell(layer(None, keyboard(&settings))),
+        ..window_options(display)
     };
+    let backdrop = settings.close_unfocused.then(|| open_backdrop(display, cx));
     let memory = WindowMemory {
         quick: true,
         ..WindowMemory::default()
@@ -85,7 +133,7 @@ fn open_panel(cx: &mut App) {
         screen: None,
         settings,
         has_been_active: false,
-        is_reached: false,
+        backdrop: backdrop.flatten(),
         is_closing: false,
     };
     let core = windows::core(cx);
@@ -145,6 +193,7 @@ impl Panel {
         cx.observe_window_bounds(window, |shell, window, cx| {
             if let Some(panel) = &mut shell.panel
                 && panel.screen.is_none()
+                && window.viewport_size() != UNKNOWN
             {
                 panel.screen = Some(window.viewport_size());
                 panel.apply(window);
@@ -174,18 +223,23 @@ impl Panel {
             }
         })
         .detach();
+        cx.on_release(|shell, cx| {
+            let backdrop = shell.panel.take().and_then(|panel| panel.backdrop);
+            if let Some(backdrop) = backdrop {
+                // It fails only when it has closed too.
+                let _ = backdrop.update(cx, |_, window, _| window.remove_window());
+            }
+        })
+        .detach();
     }
 
-    /// Where the focus follows the pointer, a window under it would take the keyboard as soon as
-    /// it moves. So the panel holds the keyboard until the pointer comes to it.
     fn apply(&self, window: &Window) {
         let Some(screen) = self.screen else { return };
-        let keyboard = match self.is_reached {
-            true => KeyboardInteractivity::OnDemand,
-            false => KeyboardInteractivity::Exclusive,
-        };
         let panel = place(&self.settings, screen);
-        window.set_layer_shell(&layer(Some(margins(panel, screen)), keyboard));
+        window.set_layer_shell(&layer(
+            Some(margins(panel, screen)),
+            keyboard(&self.settings),
+        ));
         let shadow = point(FLOATING_INSET, FLOATING_INSET);
         window.set_input_region(Some(&[Bounds::new(shadow, panel.size)]));
     }
@@ -233,16 +287,7 @@ impl Shell {
             QuickEdge::Left => frame.left(-all.width * hidden),
             QuickEdge::Right => frame.left(all.width * hidden),
         };
-        let reach = cx.listener(|shell: &mut Self, _: &bool, window, _| {
-            if let Some(panel) = &mut shell.panel
-                && !panel.is_reached
-            {
-                panel.is_reached = true;
-                panel.apply(window);
-            }
-        });
-        let view = div().id("quick-terminal").size_full().on_hover(reach);
-        view.child(frame).into_any_element()
+        div().size_full().child(frame).into_any_element()
     }
 }
 
