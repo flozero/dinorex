@@ -47,7 +47,10 @@ mod blink;
 mod cell;
 mod clipboard;
 mod clipboard_read;
+mod copy_keys;
+mod copy_mode;
 mod drawing;
+mod find_bar;
 mod font_size;
 mod grid;
 mod images;
@@ -70,7 +73,8 @@ mod tests;
 mod view;
 
 pub use actions::*;
-pub use dinorex_term::Target;
+pub use copy_keys::{COPY_MODE_KEYS, CopyModeAction};
+pub use dinorex_term::{Motion, Selecting, Target, Toward};
 pub use grid::Padding;
 pub use view::{TerminalEvent, TerminalView};
 

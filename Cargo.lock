@@ -1418,6 +1418,7 @@ dependencies = [
  "dinorex-term",
  "dinorex-ui",
  "futures",
+ "gpui-base",
  "gpui-pre",
  "gpui-pre-platform",
  "image",

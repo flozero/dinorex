@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::time::Instant;
 
 use gpui::{
-    Bounds, Context, EntityInputHandler, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, Pixels,
-    UTF16Selection, Window,
+    Bounds, Context, EntityInputHandler, KeyDownEvent, KeyUpEvent, Keystroke,
+    ModifiersChangedEvent, Pixels, UTF16Selection, Window,
 };
 use rex_client::{Input, KeyAction};
 
@@ -27,6 +27,9 @@ impl TerminalView {
             return;
         }
         self.last_key = Some(Instant::now());
+        if self.is_copying() {
+            return self.copy_mode_key(&event.keystroke, window, cx);
+        }
         if self.has_failed() && event.keystroke.key == "enter" {
             return self.retry(cx);
         }
@@ -59,6 +62,7 @@ impl TerminalView {
 
     pub(crate) fn before_typing(&mut self, cx: &mut Context<Self>) {
         self.claim_if_lost(cx);
+        self.show_live();
         self.glide.stop();
         self.blink.restart(cx);
     }
@@ -95,6 +99,8 @@ impl TerminalView {
         let raw = gpui::raw_key().filter(|raw| keys::is_modifier(*raw));
         if let Some(raw) = raw
             && self.question.is_none()
+            // The program may have seen it go down before copy mode.
+            && !(raw.pressed && self.is_copying())
         {
             let action = if raw.pressed {
                 KeyAction::Press
@@ -145,10 +151,21 @@ impl EntityInputHandler for TerminalView {
         &mut self,
         _: Option<Range<usize>>,
         text: &str,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.preedit.clear();
+        if self.is_copying() {
+            // A sign that takes two keys on this layout.
+            for character in text.chars() {
+                let keystroke = Keystroke {
+                    key_char: Some(character.to_string()),
+                    ..Default::default()
+                };
+                self.copy_mode_key(&keystroke, window, cx);
+            }
+            return cx.notify();
+        }
         if !text.is_empty() && self.question.is_none() {
             self.type_input(Input::Text(text.to_string()), cx);
         }
