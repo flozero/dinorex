@@ -1889,6 +1889,12 @@ impl PlatformWindow for WaylandWindow {
 
     fn activate(&self) {
         let state = self.borrow();
+        // HERDR: a token of the desktop is enough by itself.
+        if let Some(activation) = &state.globals.activation
+            && let Some(token) = crate::linux::take_activation_token()
+        {
+            return activation.activate(token, &state.surface);
+        }
         if let (Some(activation), Some(app_id)) = (&state.globals.activation, state.app_id.clone())
         {
             let token = activation.get_activation_token(
