@@ -449,6 +449,7 @@ impl Workspace {
             return;
         }
         self.core.update(cx, |core, _| core.is_first_run = false);
+        cx.defer(windows::save);
         match welcome::is_known(self, cx) {
             true => welcome::show(self, cx),
             false if self.session.is_none() => self.new_session(None, cx),

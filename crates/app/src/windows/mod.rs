@@ -3,7 +3,7 @@
 mod list;
 mod memory;
 
-pub use memory::{Memory, WindowMemory, is_first_run};
+pub use memory::{Memory, WindowMemory};
 
 use crate::core::Core;
 use crate::drag::drag;
@@ -253,7 +253,8 @@ pub fn save(cx: &mut App) {
     let Some(windows) = cx.try_global::<Windows>() else {
         return;
     };
-    let marks = windows.core.read(cx).marks().clone();
+    let core = windows.core.read(cx);
+    let (marks, welcomed) = (core.marks().clone(), !core.is_first_run);
     let settings = Settings::get(cx);
     let sidebar_width = settings.sidebar_width.into();
     let recent_paths = recent_paths::get(cx).to_vec();
@@ -271,6 +272,7 @@ pub fn save(cx: &mut App) {
             sidebar_width: Some(sidebar_width),
             recent_paths,
             marks,
+            welcomed,
         };
         if memory != windows.saved {
             windows.saved = memory.clone();

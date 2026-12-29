@@ -24,6 +24,14 @@ pub struct Memory {
     pub recent_paths: Vec<String>,
     /// What the user has seen of the programs.
     pub marks: Marks,
+    /// The onboarding has opened by itself. A file from before this was written is of a user who
+    /// knows the app.
+    #[serde(default = "yes")]
+    pub welcomed: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -53,16 +61,22 @@ fn path() -> Option<PathBuf> {
     Some(folder.join("dinorex/state.json"))
 }
 
-/// Whether the user has never opened this app: it has left no file. Ask before it writes one.
-pub fn is_first_run() -> bool {
-    let settings = settings::files::config_folder().map(|folder| folder.join("settings.json"));
-    let files = [path(), settings];
-    files.into_iter().flatten().all(|file| !file.exists())
+/// Whether the user has settings: then they know the app.
+fn has_settings() -> bool {
+    let folder = settings::files::config_folder();
+    folder.is_some_and(|folder| folder.join("settings.json").exists())
 }
 
 impl Memory {
+    /// Call it before the app writes a file.
     pub fn load() -> Self {
-        path().map(|path| Self::read(&path)).unwrap_or_default()
+        match path().filter(|path| path.exists()) {
+            Some(path) => Self::read(&path),
+            None => Self {
+                welcomed: has_settings(),
+                ..Self::default()
+            },
+        }
     }
 
     /// Puts the place of the tabs in the settings, if the user has not chosen one there.
@@ -83,7 +97,10 @@ impl Memory {
         };
         serde_json::from_slice(&text).unwrap_or_else(|error| {
             eprintln!("dinorex: {} is not used: {error}", path.display());
-            Self::default()
+            Self {
+                welcomed: true,
+                ..Self::default()
+            }
         })
     }
 
@@ -189,8 +206,11 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("state.json");
         std::fs::write(&path, r#"{"windows": [{"sess"#).unwrap();
-        assert_eq!(Memory::read(&path), Memory::default());
-        assert_eq!(Memory::read(&folder.join("none")), Memory::default());
+        let empty = Memory {
+            welcomed: true,
+            ..Memory::default()
+        };
+        assert_eq!(Memory::read(&path), empty);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
@@ -200,5 +220,13 @@ mod tests {
         let memory: Memory = serde_json::from_str(text).unwrap();
         assert_eq!(memory.tabs.as_deref(), Some("left"));
         assert_eq!(memory.windows[0].tab.as_deref(), Some("t"));
+        assert!(memory.welcomed);
+    }
+
+    #[test]
+    fn a_first_run_without_a_server_still_waits_for_its_welcome() {
+        let text = serde_json::to_string(&Memory::default()).unwrap();
+        let memory: Memory = serde_json::from_str(&text).unwrap();
+        assert!(!memory.welcomed);
     }
 }

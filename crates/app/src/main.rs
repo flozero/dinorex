@@ -70,7 +70,6 @@ fn main() {
 fn start(options: Options, launches: Launches) {
     let app = gpui_platform::application().with_assets(Assets);
     app.run(move |cx| {
-        let is_first_run = windows::is_first_run();
         let remembered = Memory::load();
         let defaults = Settings::default();
         let settings = Settings {
@@ -91,39 +90,30 @@ fn start(options: Options, launches: Launches) {
             same_computer: !options.remote,
             ..rex_client::Options::default()
         };
-        let start = Start {
-            request: options.request,
-            is_first_run,
-        };
         cx.spawn(async move |cx| {
             // All in one update: a notice about a wrong file waits for the first window.
-            cx.update(|cx| open(remembered, server, start, cx));
+            cx.update(|cx| open(remembered, server, options.request, cx));
             follow_launches(launches, cx).await
         })
         .detach();
     });
 }
 
-struct Start {
-    request: Request,
-    is_first_run: bool,
-}
-
-fn open(memory: Memory, server: rex_client::Options, start: Start, cx: &mut App) {
+fn open(memory: Memory, server: rex_client::Options, request: Request, cx: &mut App) {
     drag::init(cx);
     files::init(files::Places::of_the_user(), cx);
     tunnels::init(cx);
     sound::init(cx);
     match Core::start(server, memory.marks.clone(), cx) {
         Ok(core) => {
-            core.update(cx, |core, _| core.is_first_run = start.is_first_run);
+            core.update(cx, |core, _| core.is_first_run = !memory.welcomed);
             notify::start(&core, cx);
             keymap::start(&core, keymap::own_path(), cx);
             remote::start(&core, cx);
             prompts::start(&core, cx);
             palette::recent_paths::init(memory.recent_paths.clone(), cx);
             windows::init(core, memory, cx);
-            start.request.answer(cx);
+            request.answer(cx);
             settings::follow_mistakes(cx)
         }
         Err(error) => {
