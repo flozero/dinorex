@@ -269,7 +269,8 @@ fn a_terminal_goes_on_in_another_session() {
     }
     let mut last = readers.pop().unwrap();
     drop(readers);
-    let text = || rex.text(&b, &block).wait().unwrap();
+    // An error until the last move is done.
+    let text = || rex.text(&b, &block).wait().unwrap_or_default();
     rex.input(&b, &block, &Input::Text("moved".into())).unwrap();
     soon("what was typed", || text().contains("moved"));
     assert!(matches!(next(&mut last), TerminalOutput::Snapshot(_)));
