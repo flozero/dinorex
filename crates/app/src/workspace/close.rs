@@ -223,6 +223,9 @@ impl Workspace {
             true => closing.or_session(&session),
             false => closing,
         };
+        if let Closing::Panes(id, panes) = &closing {
+            self.keep_layout(id, panes, cx);
+        }
         let core = self.core.clone();
         let closed: Vec<u64> = core.update(cx, |core, cx| match &closing {
             Closing::Panes(id, panes) => {

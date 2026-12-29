@@ -9,6 +9,7 @@ mod arrange;
 mod carry;
 mod close;
 mod filter;
+mod floating;
 mod held_key;
 mod keys;
 mod only_tab;
@@ -86,6 +87,7 @@ pub struct Workspace {
     notices: Entity<NoticeArea>,
     /// What the notice with the Undo button is about. See `Core::last_close`.
     undoable: Option<Instant>,
+    floating: floating::Floating,
     filter: Filter,
     collapsed: BTreeSet<String>,
     folded: bool,
@@ -174,6 +176,7 @@ impl Workspace {
             asking: None,
             notices: cx.new(|_| NoticeArea::new(shortcut)),
             undoable: None,
+            floating: floating::Floating::default(),
             filter: Filter::new(window, cx),
             collapsed: remembered.collapsed_sessions.clone(),
             folded: remembered.sidebar_folded,

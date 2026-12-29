@@ -71,7 +71,9 @@ impl Need {
                 "There is no other pane in this tab.",
             ),
             Self::NoZoom => (
-                panes().is_some_and(|tab| tab.zoomed_block.is_none()),
+                workspace.current_pane(cx).is_some_and(|(_, pane)| {
+                    panes().is_some_and(|tab| tab.zoomed_with(&pane).is_none())
+                }),
                 "A zoomed pane fills this tab.",
             ),
             Self::Terminal | Self::CopyMode if workspace.target_is_hidden(cx) => (false, HIDDEN),

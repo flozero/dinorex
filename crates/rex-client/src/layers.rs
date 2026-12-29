@@ -123,6 +123,31 @@ impl Window {
         self.floating().any(|layer| layer.contains(block))
     }
 
+    /// The zoomed pane that hides this one, or is it: each zoom only concerns the layout or the
+    /// floating panes.
+    pub fn zoomed_with(&self, block: &BlockId) -> Option<&BlockId> {
+        match self.floats(block) {
+            true => self
+                .zoomed_block
+                .as_ref()
+                .filter(|zoomed| self.floats(zoomed)),
+            false => self.tiled_zoomed_block.as_ref(),
+        }
+    }
+
+    pub fn is_zoomed(&self, block: &BlockId) -> bool {
+        self.zoomed_with(block) == Some(block)
+    }
+
+    /// Whether the pane is on screen with its tab: not minimized, nor behind a zoomed one.
+    pub fn is_visible(&self, block: &BlockId) -> bool {
+        let is_minimized = self.layer_of(block).is_none_or(Layer::is_minimized);
+        let front = self.zoomed_block.as_ref();
+        let front = front.filter(|front| self.floats(front));
+        let is_behind = |zoomed: &BlockId| zoomed != block;
+        !is_minimized && !front.or(self.zoomed_with(block)).is_some_and(is_behind)
+    }
+
     fn focused_layer(&self) -> Option<&Layer> {
         self.layer_of(self.focused_block.as_ref()?)
     }

@@ -3,11 +3,11 @@
 //! Next to another window or the screen's edge, the compositor owns the edge:
 //! the corners are square, and there is no shadow and no resize zone.
 
+use crate::edges::{self, EDGES};
 use dinorex_ui::{Elevation, Theme, hairline};
 use gpui::{
-    App, Bounds, BoxShadow, Corners, CursorStyle, Decorations, Div, IntoElement, MouseButton,
-    ParentElement, Pixels, ResizeEdge, Size, Styled, Tiling, Window, div, point, prelude::*, px,
-    size,
+    App, Bounds, BoxShadow, Corners, Decorations, Div, IntoElement, MouseButton, ParentElement,
+    Pixels, ResizeEdge, Size, Styled, Tiling, Window, div, point, prelude::*, px, size,
 };
 
 /// Room for the shadow around a floating window.
@@ -15,21 +15,6 @@ pub const FLOATING_INSET: Pixels = px(24.);
 
 /// How far a resize zone reaches inside and outside the visible edge.
 const GRIP: Pixels = px(5.);
-/// The side of the zones at the corners.
-const CORNER: Pixels = px(16.);
-
-const EDGES: [ResizeEdge; 8] = [
-    ResizeEdge::Top,
-    ResizeEdge::Bottom,
-    ResizeEdge::Left,
-    ResizeEdge::Right,
-    // Last, so that they are above the sides.
-    ResizeEdge::TopLeft,
-    ResizeEdge::TopRight,
-    ResizeEdge::BottomLeft,
-    ResizeEdge::BottomRight,
-];
-
 /// The size of the window without the room for its shadow.
 pub fn content_size(window: &Window) -> Size<Pixels> {
     let inset = if is_floating(window) {
@@ -100,31 +85,12 @@ pub fn window_frame(content: impl IntoElement, window: &mut Window, cx: &App) ->
         .children(EDGES.map(resize_zone))
 }
 
-fn cursor(edge: ResizeEdge) -> CursorStyle {
-    match edge {
-        ResizeEdge::Top | ResizeEdge::Bottom => CursorStyle::ResizeUpDown,
-        ResizeEdge::Left | ResizeEdge::Right => CursorStyle::ResizeLeftRight,
-        ResizeEdge::TopLeft | ResizeEdge::BottomRight => CursorStyle::ResizeUpLeftDownRight,
-        ResizeEdge::TopRight | ResizeEdge::BottomLeft => CursorStyle::ResizeUpRightDownLeft,
-    }
-}
-
 fn resize_zone(edge: ResizeEdge) -> Div {
-    let start = FLOATING_INSET - GRIP;
-    let zone = div().absolute();
-    let zone = match edge {
-        ResizeEdge::Top => zone.top(start).left(start).right(start).h(GRIP * 2.),
-        ResizeEdge::Bottom => zone.bottom(start).left(start).right(start).h(GRIP * 2.),
-        ResizeEdge::Left => zone.left(start).top(start).bottom(start).w(GRIP * 2.),
-        ResizeEdge::Right => zone.right(start).top(start).bottom(start).w(GRIP * 2.),
-        ResizeEdge::TopLeft => zone.top(start).left(start).size(CORNER),
-        ResizeEdge::TopRight => zone.top(start).right(start).size(CORNER),
-        ResizeEdge::BottomLeft => zone.bottom(start).left(start).size(CORNER),
-        ResizeEdge::BottomRight => zone.bottom(start).right(start).size(CORNER),
-    };
-    zone.cursor(cursor(edge))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+    edges::zone(edge, FLOATING_INSET, GRIP).on_mouse_down(
+        MouseButton::Left,
+        move |_, window, cx| {
             cx.stop_propagation();
             window.start_window_resize(edge);
-        })
+        },
+    )
 }

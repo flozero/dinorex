@@ -25,10 +25,10 @@ use crate::reorder;
 use crate::workspace::Workspace;
 use dinorex_ui::Tile;
 use gpui::{
-    App, AppContext, Bounds, Context, Entity, Global, Pixels, Point, SharedString, Task,
+    App, AppContext, Bounds, Context, Entity, Global, Modifiers, Pixels, Point, SharedString, Task,
     WeakEntity, Window,
 };
-use rex_client::{BlockId, SessionId, WindowId};
+use rex_client::{BlockId, Rect, SessionId, WindowId};
 use std::time::Duration;
 
 /// How far out of its row something goes before it is lifted.
@@ -66,6 +66,10 @@ pub enum Target {
     Tab(SessionId, WindowId),
     /// A place among the panes of the tab on screen.
     Panes(PaneSpot),
+    /// Over them, in shares of the tab.
+    Float(Rect),
+    /// It is there already: a floating pane follows the pointer itself.
+    Here,
 }
 
 /// What follows the pointer.
@@ -101,6 +105,10 @@ struct Held {
     /// `None` out of our windows.
     pointer: Option<(gpui::WindowId, Point<Pixels>)>,
     target: Option<Target>,
+    /// Held since the last move.
+    modifiers: Modifiers,
+    /// What is carried follows the pointer in its place: no chip stands for it.
+    in_place: bool,
     /// The tab under the pointer, and the one that opens soon.
     over: Option<WindowId>,
     opening: Option<(WindowId, Task<()>)>,
@@ -157,6 +165,8 @@ impl Drag {
             phase,
             pointer: None,
             target: None,
+            modifiers: Modifiers::default(),
+            in_place: false,
             over: None,
             opening: None,
             drawn: None,
@@ -169,6 +179,44 @@ impl Drag {
     pub fn carried(&self) -> Option<&Carried> {
         let held = self.held.as_ref()?;
         matches!(held.phase, Phase::Carried).then_some(&held.load.carried)
+    }
+
+    /// The same, when a chip stands for it.
+    pub fn lifted(&self) -> Option<&Carried> {
+        let in_place = self.held.as_ref().is_some_and(|held| held.in_place);
+        self.carried().filter(|_| !in_place)
+    }
+
+    /// How far the pointer has gone since the press, in the window of the press.
+    pub fn moved(&self) -> Option<Point<Pixels>> {
+        let held = self.held.as_ref()?;
+        let (window, at) = held.pointer?;
+        (window == held.from).then_some(at - held.load.pressed_at)
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// Nothing was released: what was carried goes back.
+    pub fn is_returning(&self) -> bool {
+        let held = self.held.as_ref();
+        held.is_some_and(|held| matches!(held.phase, Phase::Returning(_)))
+    }
+
+    /// The keys held at the last move.
+    pub fn modifiers(&self) -> Modifiers {
+        self.held
+            .as_ref()
+            .map(|held| held.modifiers)
+            .unwrap_or_default()
+    }
+
+    /// Until the next move, no chip stands for what is carried.
+    pub fn stay_in_place(&mut self) {
+        if let Some(held) = &mut self.held {
+            held.in_place = true;
+        }
     }
 
     /// The pointer, if it carries something over this window.
@@ -185,7 +233,13 @@ impl Drag {
     }
 
     /// Follows the pointer. The target is not known any more: what is under the pointer says it.
-    fn move_to(&mut self, window: gpui::WindowId, at: Point<Pixels>, cx: &mut Context<Self>) {
+    fn move_to(
+        &mut self,
+        window: gpui::WindowId,
+        at: Point<Pixels>,
+        modifiers: Modifiers,
+        cx: &mut Context<Self>,
+    ) {
         let Some(held) = &mut self.held else { return };
         match held.phase {
             Phase::Pressed if !reorder::is_drag(at - held.load.pressed_at) => return,
@@ -194,6 +248,8 @@ impl Drag {
             Phase::Returning(_) => return,
         }
         held.pointer = Some((window, at));
+        held.modifiers = modifiers;
+        held.in_place = false;
         held.target = None;
         held.over = None;
         cx.notify();

@@ -1,6 +1,6 @@
 //! The other pages. Most of them come later.
 
-use super::{Control, Page, Section, choice, choices, field, number, range, setting, switch};
+use super::{Control, Page, Section, choice, choices, field, setting, switch};
 use crate::settings::{Density, NoticePosition};
 
 pub const SECTIONS: &[Section] = &[
@@ -214,13 +214,6 @@ pub const SECTIONS: &[Section] = &[
                 Control::Share,
             )
             .feature("quick-terminal-window-transparency")
-            .later(5),
-            number(
-                "quick_terminal.minimized",
-                "Minimized floating windows",
-                range(0., 10., 1., ""),
-            )
-            .feature("floating-windows-minimized-floating-windows")
             .later(5),
         ],
         more: None,

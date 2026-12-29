@@ -18,13 +18,14 @@ pub enum PaneSpot {
 }
 
 /// The place under the pointer. `held` is the carried pane, when it can swap with one of these.
+/// `area` is what the panes fill, `None` in a floating window: its rim is not a place.
 pub fn pane_spot(
     panes: &[(BlockId, Bounds<Pixels>)],
-    area: Size<Pixels>,
+    area: Option<Size<Pixels>>,
     at: Point<Pixels>,
     held: Option<&BlockId>,
 ) -> Option<PaneSpot> {
-    if panes.len() > 1 {
+    if let Some(area) = area.filter(|_| panes.len() > 1) {
         let (toward, distance) = nearest_edge(Bounds::new(Point::default(), area), at);
         if distance < RIM {
             return Some(PaneSpot::Along(toward));
@@ -153,7 +154,7 @@ mod tests {
 
     fn spot_at(x: f32, y: f32, held: Option<&str>) -> Option<PaneSpot> {
         let held = held.map(BlockId::new);
-        pane_spot(&panes(), AREA, point(px(x), px(y)), held.as_ref())
+        pane_spot(&panes(), Some(AREA), point(px(x), px(y)), held.as_ref())
     }
 
     fn beside(name: &str, toward: Toward) -> Option<PaneSpot> {
@@ -182,7 +183,7 @@ mod tests {
         assert_eq!(spot_at(404., 100., Some("a")), along(Toward::Right));
         assert_eq!(spot_at(100., 3., Some("a")), along(Toward::Up));
         let one = [(BlockId::new("a"), at(0., 0., 408., 408.))];
-        let found = pane_spot(&one, AREA, point(px(3.), px(200.)), None);
+        let found = pane_spot(&one, Some(AREA), point(px(3.), px(200.)), None);
         assert_eq!(found, beside("a", Toward::Left), "alone, it is the same");
     }
 

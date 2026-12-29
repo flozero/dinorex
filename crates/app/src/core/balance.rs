@@ -5,7 +5,7 @@ use crate::panes::even_ratios;
 use crate::windows;
 use dinorex_ui::{Notice, NoticeKind, Settings};
 use gpui::Context;
-use rex_client::{BlockId, Session, SessionId, SplitId, Window, WindowId};
+use rex_client::{BlockId, Node, Session, SessionId, SplitId, Window, WindowId};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
@@ -40,7 +40,7 @@ impl Core {
 
     /// Gives every pane of the tab its even share, the moved dividers included.
     pub fn balance(&mut self, session: &SessionId, tab: &Window, cx: &mut Context<Self>) {
-        for (split, _) in tiles(tab).map(even_ratios).unwrap_or_default() {
+        for (split, _) in layouts(tab).flat_map(even_ratios) {
             self.splits.kept.remove(&split);
         }
         self.even(session, tab, cx);
@@ -105,15 +105,15 @@ impl Core {
 /// Two ratios this close are the same.
 const CLOSE: f64 = 0.001;
 
-fn tiles(tab: &Window) -> Option<&rex_client::Node> {
-    tab.tiled()?.layout.as_ref()
+/// The panes side by side in the tab, then the ones in each floating window.
+fn layouts(tab: &Window) -> impl Iterator<Item = &Node> {
+    tab.layers.iter().filter_map(|layer| layer.layout.as_ref())
 }
 
 fn split_ratios(tab: &Window) -> impl Iterator<Item = (SplitId, f64)> {
-    let layout = tiles(tab);
-    let splits = layout.map(even_ratios).unwrap_or_default().into_iter();
-    splits.filter_map(move |(id, _)| {
-        let ratio = layout?.split(&id)?.ratio;
+    let splits = layouts(tab).flat_map(even_ratios);
+    splits.filter_map(|(id, _)| {
+        let ratio = layouts(tab).find_map(|layout| layout.split(&id))?.ratio;
         Some((id, ratio))
     })
 }
@@ -138,12 +138,10 @@ fn tell_evened(cx: &mut Context<Core>) {
 
 /// The dividers that are not at their even place, without the ones to keep.
 fn ratios_to_change(tab: &Window, kept: &HashSet<SplitId>) -> Vec<(SplitId, f64)> {
-    let Some(layout) = tiles(tab) else {
-        return Vec::new();
-    };
-    let mut ratios = even_ratios(layout);
+    let now: HashMap<_, _> = split_ratios(tab).collect();
+    let mut ratios: Vec<_> = layouts(tab).flat_map(even_ratios).collect();
     ratios.retain(|(id, ratio)| {
-        let now = layout.split(id).map(|split| split.ratio);
+        let now = now.get(id);
         !kept.contains(id) && now.is_some_and(|now| (now - ratio).abs() > CLOSE)
     });
     ratios

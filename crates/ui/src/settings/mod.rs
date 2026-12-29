@@ -84,6 +84,7 @@ pub struct Settings {
     pub inactive_surface_opacity: f32,
     /// Shares the space evenly when a pane opens or closes.
     pub autobalance_splits: bool,
+    pub minimized_corner: MinimizedCorner,
     pub focus_follows_mouse: bool,
     pub confirm_close: ConfirmClose,
     /// How long a program has "just finished", for the question before closing.
@@ -200,6 +201,7 @@ impl Default for Settings {
             inactive_content_opacity: 0.7,
             inactive_surface_opacity: 0.7,
             autobalance_splits: true,
+            minimized_corner: MinimizedCorner::default(),
             focus_follows_mouse: false,
             confirm_close: ConfirmClose::default(),
             just_finished_limit: Duration::from_secs(60),

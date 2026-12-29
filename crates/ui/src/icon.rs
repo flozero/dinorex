@@ -69,6 +69,7 @@ svg_set! { Icon in "icons" {
     InfoFilled => "circle-info-filled",
     Link => "link",
     Microphone => "mic",
+    Minimize => "minus",
     Move => "move",
     Package => "package",
     Person => "user",

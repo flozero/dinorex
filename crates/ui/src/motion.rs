@@ -18,6 +18,8 @@ pub enum Motion {
     PaneZoom,
     /// Panes that change places or sizes.
     PaneMove,
+    /// A floating pane that goes to its capsule, or comes back.
+    PaneMinimize,
     /// Tabs that move or change width.
     TabGeometry,
     /// The tabs of the session that leaves the bar, then those of the next one.
@@ -66,6 +68,7 @@ impl Motion {
             Self::PaneHeaderButton | Self::Shortcut => 70,
             Self::PaneSplit => 180,
             Self::PaneZoom | Self::PaneMove => 300,
+            Self::PaneMinimize => 240,
             Self::TabGeometry => 280,
             Self::TabsOut => 120,
             Self::TabsIn => 200,

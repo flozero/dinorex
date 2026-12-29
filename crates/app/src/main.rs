@@ -7,6 +7,7 @@ mod calm;
 mod close_card;
 mod core;
 mod drag;
+mod edges;
 mod failure;
 mod files;
 mod gpu;
