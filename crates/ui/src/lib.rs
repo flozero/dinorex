@@ -13,6 +13,7 @@ mod motion;
 mod notice;
 mod notice_area;
 mod notice_queue;
+pub mod picker;
 mod pill_button;
 mod popup;
 mod program_tile;

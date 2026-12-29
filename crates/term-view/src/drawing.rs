@@ -11,16 +11,17 @@ use gpui::{
     Pixels, TextRun, UnderlineStyle, Window, fill, font, px, rgb,
 };
 
+use crate::find_bar::FOUND_DIM;
 use crate::grid::{Grid, Padding};
 use crate::mouse;
-use crate::paint::{Preedit, Scene, SceneCursor};
+use crate::paint::{MatchColors, Preedit, Scene, SceneCursor};
 use crate::row::{self, Dim};
 use crate::scroll;
 use crate::shape::Shaper;
 use crate::view::TerminalView;
 
 /// How long the selection stays bright after a copy, and how long it takes to fade.
-const FLASH: Duration = Duration::from_millis(180);
+pub const FLASH: Duration = Duration::from_millis(180);
 const FLASH_FADE: Duration = Duration::from_millis(800);
 const FLASH_COLOR: u32 = 0x2f7cf6;
 
@@ -40,8 +41,7 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) -> Prepared {
         let now = Instant::now();
-        let frame = self.terminal.frame();
-        self.follow(&frame, cx);
+        let frame = self.frame.clone();
         if let Some(at) = self.links.frame_changed(&frame) {
             self.look_for_link(at, cx);
         }
@@ -102,7 +102,7 @@ impl TerminalView {
         let text = window.text_system().clone();
         let dim = self.inactive.then(|| dim(cx));
         let color = |value: Hsla| dim.map_or(value, |dim| dim.apply(value));
-        self.rows.set_dim(dim);
+        self.rows.set_dim(found_dim(&frame, dim, cx).or(dim));
         let mut rows = Vec::with_capacity(frame.lines.len());
         if let Some(shaper) = &mut self.shaper {
             for line in &frame.lines {
@@ -121,8 +121,9 @@ impl TerminalView {
             selection: color(hue(colors.selection)),
             selection_text: color(hue(colors.selection_text)),
             flash: self.flash(now),
+            matches: match_colors(cx, color),
             cursor: self
-                .cursor(&frame, &colors, window)
+                .cursor(&frame, &colors, window, cx)
                 .map(|cursor| SceneCursor {
                     color: color(cursor.color),
                     ..cursor
@@ -141,21 +142,22 @@ impl TerminalView {
         frame: &Frame,
         colors: &TerminalColors,
         window: &Window,
+        cx: &App,
     ) -> Option<SceneCursor> {
         let cursor = frame.cursor?;
         let focused = self.has_keyboard(window);
         if focused && cursor.blinking && !self.blink.is_on() {
             return None;
         }
-        let own = frame
-            .colors
-            .cursor
-            .map(row::color)
-            .unwrap_or(hue(colors.cursor));
-        let text = if own == hue(colors.cursor) {
-            hue(colors.cursor_text)
+        let palette = &Theme::get(cx).palette;
+        let own = frame.colors.cursor.map(row::color);
+        let own = own.unwrap_or(hue(colors.cursor));
+        let (color, text) = if frame.copying.is_some() {
+            (palette.accent_solid, palette.accent_on_solid)
+        } else if own == hue(colors.cursor) {
+            (own, hue(colors.cursor_text))
         } else {
-            row::color(frame.colors.background)
+            (own, row::color(frame.colors.background))
         };
         Some(SceneCursor {
             column: cursor.column,
@@ -166,7 +168,7 @@ impl TerminalView {
             } else {
                 CursorShape::BlockHollow
             },
-            color: own,
+            color,
             text,
         })
     }
@@ -277,6 +279,30 @@ fn dim(cx: &App) -> Dim {
     Dim {
         behind: surfaces.window.blend(surfaces.pane_inactive),
         opacity: Settings::get(cx).inactive_content_opacity,
+    }
+}
+
+/// During a search only what was found keeps its colors.
+fn found_dim(frame: &Frame, dim: Option<Dim>, cx: &App) -> Option<Dim> {
+    frame.found.as_ref()?;
+    let own = Dim {
+        behind: hue(Theme::get(cx).terminal.background),
+        opacity: 1.0,
+    };
+    let dim = dim.unwrap_or(own);
+    Some(Dim {
+        opacity: dim.opacity * FOUND_DIM,
+        ..dim
+    })
+}
+
+fn match_colors(cx: &App, color: impl Fn(Hsla) -> Hsla) -> MatchColors {
+    let surfaces = &Theme::get(cx).surfaces;
+    MatchColors {
+        current: color(surfaces.match_current),
+        on_current: color(surfaces.on_match_current),
+        other: color(surfaces.match_other),
+        other_edge: color(surfaces.match_other_edge),
     }
 }
 

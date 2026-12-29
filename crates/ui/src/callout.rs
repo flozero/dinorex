@@ -32,6 +32,10 @@ impl Target {
             .absolute()
             .size_full()
     }
+
+    pub fn bounds(&self) -> Option<Bounds<Pixels>> {
+        self.0.get()
+    }
 }
 
 /// Draws `child` on a card that points at the target, inside the parent. While it opens or closes,

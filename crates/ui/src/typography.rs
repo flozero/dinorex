@@ -40,6 +40,8 @@ pub enum TextRole {
     /// Headings in a popup or the sidebar.
     Heading,
     Shortcut,
+    /// The name of a page, in the field of a picker.
+    Chip,
     /// Subtitles, ages, messages and tooltips.
     Caption,
     Keycap,
@@ -59,6 +61,7 @@ impl TextRole {
             Self::CardButton => (13., 16., FontWeight::MEDIUM),
             Self::Heading => (11., 14., FontWeight::MEDIUM),
             Self::Shortcut => (12., 16., FontWeight::NORMAL),
+            Self::Chip => (12., 16., FontWeight::SEMIBOLD),
             Self::Caption => (11., 14., FontWeight::NORMAL),
             Self::Keycap => (10., 12., FontWeight::MEDIUM),
         }

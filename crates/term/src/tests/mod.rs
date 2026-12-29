@@ -1,7 +1,10 @@
+mod copy;
 mod engine;
 mod images;
 mod links;
+mod prompts;
 mod rows;
+mod search;
 mod selection;
 mod view;
 

@@ -175,3 +175,98 @@ fn nobody_looks_so_nothing_is_drawn() {
     setup.terminal.set_visible(true);
     setup.wait(|frame| texts(frame).contains(&"hidden"));
 }
+
+#[test]
+fn a_search_goes_on_during_output() {
+    let setup = start(&count(1, 100));
+    setup.terminal.search("7");
+    let found = |frame: &Frame| {
+        frame
+            .found
+            .as_ref()
+            .map(|found| (found.total, found.current))
+    };
+    setup.wait(|frame| found(frame) == Some((20, Some(1))));
+    setup.terminal.go_to_match(Toward::Older);
+    let frame = setup.wait(|frame| found(frame) == Some((20, Some(2))));
+    assert_eq!(texts(&frame)[2], "87");
+    setup.write("\r\n7");
+    let frame = setup.wait(|frame| found(frame) == Some((21, Some(3))));
+    assert_eq!(texts(&frame)[2], "87");
+    setup.terminal.search("");
+    setup.wait(|frame| frame.found.is_none());
+}
+
+#[test]
+fn copy_mode_stands_still_during_output() {
+    let setup = start(&format!("{}\r\nlast word", count(1, 30)));
+    let copying = |frame: &Frame| frame.copying.map(|copying| (copying.line, copying.column));
+    setup.terminal.enter_copy_mode();
+    setup.terminal.copy_go(Motion::WordBackward, None, false);
+    setup.write("\r\nmore\x1b[2J\x1b[H\x1b[3Jother");
+    let frame = setup.wait(|frame| copying(frame) == Some((31, 6)));
+    assert_eq!(texts(&frame)[4], "last word");
+    // The size changes both.
+    setup.send(TerminalOutput::Resize(size(30, 4)));
+    setup.wait(|frame| frame.columns == 30 && copying(frame) == Some((31, 6)));
+    setup.terminal.copy_select(Selecting::Characters);
+    setup.terminal.copy_go(Motion::LineEnd, None, false);
+    let text = setup.terminal.selected_text();
+    setup.terminal.leave_copy_mode();
+    assert_eq!(answer(text).as_deref(), Some("word"));
+    let frame = setup.wait(|frame| frame.copying.is_none());
+    assert_eq!((texts(&frame)[0], frame.columns), ("other", 30));
+    assert!(!frame.has_selection);
+}
+
+#[test]
+fn copy_mode_waits_for_the_end_of_a_frame() {
+    let setup = start("");
+    setup.write("one\x1b[?2026h\x1b[Hhalf");
+    setup.wait(|frame| texts(frame).first() == Some(&"one"));
+    setup.terminal.enter_copy_mode();
+    setup.terminal.copy_go(Motion::LineEnd, None, false);
+    setup.write(" full\x1b[?2026l");
+    let frame = setup.wait(|frame| frame.copying.is_some());
+    assert_eq!(texts(&frame)[0], "half full");
+}
+
+#[test]
+fn copy_mode_starts_even_if_a_frame_never_ends() {
+    let setup = start("text\x1b[?2026h");
+    setup.terminal.enter_copy_mode();
+    let frame = setup.wait(|frame| frame.copying.is_some());
+    assert_eq!(texts(&frame)[0], "text");
+}
+
+#[test]
+fn the_mouse_moves_the_cursor_of_copy_mode() {
+    let mut setup = start(&format!("{}\x1b[?1003h", count(100, 130)));
+    setup.terminal.enter_copy_mode();
+    setup.wait(|frame| frame.copying.is_some());
+    let at = |x: f64, y: f64| Position { x, y };
+    setup
+        .terminal
+        .mouse_down(MouseButton::Left, at(1.5, 1.5), Mods::default());
+    let frame = setup.wait(|frame| frame.copying.is_some_and(|copying| copying.line == 28));
+    assert_eq!(frame.copying.unwrap().column, 2);
+    setup.terminal.mouse_move(at(3.0, 2.5), Mods::default());
+    setup
+        .terminal
+        .mouse_up(MouseButton::Left, at(3.0, 2.5), Mods::default());
+    let frame = setup.wait(|frame| frame.has_selection);
+    let copying = frame.copying.unwrap();
+    assert_eq!(
+        (copying.line, copying.selecting),
+        (29, Some(Selecting::Characters))
+    );
+    setup.terminal.copy_go(Motion::Down, None, false);
+    let frame = setup.wait(|frame| frame.copying.unwrap().line == 30);
+    assert!(frame.has_selection);
+    // Nothing went to the program, that wants the mouse.
+    assert!(setup.inputs.try_recv().is_err());
+    setup
+        .terminal
+        .wheel(0.0, -2.5, at(1.0, 1.0), Mods::default());
+    setup.wait(|frame| frame.scroll.top == 23.5);
+}

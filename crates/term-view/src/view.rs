@@ -3,11 +3,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dinorex_term::{CursorDefaults, Frame, ScrollTo, Status, Terminal};
+use dinorex_term::{CursorDefaults, Frame, ScrollTo, Status, Terminal, Toward};
 use dinorex_ui::{TerminalColors, Theme};
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, ParentElement, Pixels,
-    Point, Render, Styled, Subscription, Task, Window, canvas, div, prelude::*,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyContext,
+    ParentElement, Pixels, Point, Render, Styled, Subscription, Task, Window, canvas, div,
+    prelude::*,
 };
 use rex_client::{BlockEvent, BlockId, Input, Rex, SessionId};
 
@@ -15,6 +16,8 @@ use crate::actions::*;
 use crate::blink::Blink;
 use crate::clipboard::Steps;
 use crate::clipboard_read;
+use crate::copy_mode::CopyMode;
+use crate::find_bar::FindBar;
 use crate::font_size;
 use crate::grid::{Grid, Padding};
 use crate::images::ImageCache;
@@ -46,6 +49,8 @@ pub enum TerminalEvent {
     },
     /// An input method wrote something: the keys before it are not a shortcut.
     Written,
+    /// An input method wrote this in copy mode, and the keys of the mode are shortcuts of the app.
+    CopyModeCharacter(char),
     /// The user clicked on the pane: give it the focus of the layout.
     Focused,
     /// The program ended, with this code. The screen stays.
@@ -66,7 +71,7 @@ pub struct TerminalView {
     pub(crate) block: BlockId,
     pub(crate) terminal: Terminal,
     pub(crate) focus: FocusHandle,
-    /// The last frame we were told about, for its status and modes. Drawing takes its own.
+    /// The last frame that was drawn.
     pub(crate) frame: Arc<Frame>,
 
     pub(crate) shaper: Option<Shaper>,
@@ -97,6 +102,7 @@ pub struct TerminalView {
     /// What the user types while it may be the start of a shortcut.
     pub(crate) kept: Option<Vec<Input>>,
     pub(crate) ignores_text: bool,
+    pub(crate) copy_keys_are_outside: bool,
     /// What an input method shows before it sends it.
     pub(crate) preedit: String,
     pub(crate) opening: Opening,
@@ -104,6 +110,10 @@ pub struct TerminalView {
     pub(crate) steps: Steps,
     pub(crate) last_key: Option<Instant>,
     pub(crate) copied: Option<Instant>,
+    pub(crate) find_bar: Option<FindBar>,
+    pub(crate) copying: Option<CopyMode>,
+    /// Copy mode is over, but its last frame stays for the flash.
+    pub(crate) leaving_copy_mode: Option<Task<()>>,
 
     _frames: Task<()>,
     _queries: Task<()>,
@@ -196,12 +206,16 @@ impl TerminalView {
             pressed_keys: Vec::new(),
             kept: None,
             ignores_text: false,
+            copy_keys_are_outside: false,
             preedit: String::new(),
             opening: Opening::default(),
             question: None,
             steps: Steps::default(),
             last_key: None,
             copied: None,
+            find_bar: None,
+            copying: None,
+            leaving_copy_mode: None,
             _subscriptions: subscriptions,
         };
         view.wait_for_output(cx);
@@ -214,6 +228,9 @@ impl TerminalView {
         self._queries = clipboard_read::follow(&terminal, cx);
         self.terminal = terminal;
         self.links.forget();
+        self.copying = None;
+        self.leaving_copy_mode = None;
+        self.search_again(cx);
         self.watch_status(cx);
         self.wait_for_output(cx);
         cx.notify();
@@ -221,6 +238,11 @@ impl TerminalView {
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.focus, cx);
+    }
+
+    /// The user types in this pane: in the terminal, or in its find bar.
+    pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.is_focused(window) || self.is_typing_search(window, cx)
     }
 
     /// Say false when the tab of the terminal is hidden.
@@ -323,6 +345,22 @@ impl TerminalView {
         self.frame.scroll.top
     }
 
+    /// Scrolls to the prompt above, if the shell marks its prompts. In copy mode the cursor goes
+    /// there.
+    pub fn previous_prompt(&mut self, cx: &mut Context<Self>) {
+        self.jump_to_prompt(Toward::Older, cx);
+    }
+
+    pub fn next_prompt(&mut self, cx: &mut Context<Self>) {
+        self.jump_to_prompt(Toward::Newer, cx);
+    }
+
+    fn jump_to_prompt(&mut self, toward: Toward, cx: &mut Context<Self>) {
+        self.glide.stop();
+        self.terminal.jump_to_prompt(toward);
+        self.show_scrollbar(cx);
+    }
+
     pub fn has_selection(&self) -> bool {
         self.frame.has_selection
     }
@@ -408,17 +446,23 @@ impl TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let frame = self.terminal.frame();
+        self.follow(&frame, cx);
         let view = cx.entity();
         let painted = view.clone();
         let content = canvas(
             move |bounds, window, cx| view.update(cx, |view, cx| view.prepare(bounds, window, cx)),
             move |bounds, prepared, window, cx| prepared.paint(bounds, &painted, window, cx),
         );
-        div()
+        let context = if self.is_copying() {
+            KeyContext::parse(&format!("{KEY_CONTEXT} {COPY_MODE_CONTEXT}"))
+        } else {
+            KeyContext::parse(KEY_CONTEXT)
+        };
+        let terminal = div()
             .size_full()
-            .relative()
             .track_focus(&self.focus)
-            .key_context(KEY_CONTEXT)
+            .key_context(context.unwrap_or_default())
             .on_action(cx.listener(Self::copy))
             .on_action(|_: &Cut, _, _| {})
             .on_action(cx.listener(Self::paste))
@@ -443,7 +487,14 @@ impl Render for TerminalView {
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
             .on_modifiers_changed(cx.listener(Self::modifiers_changed))
-            .child(content.size_full())
+            .child(content.size_full());
+        // What is over the terminal is beside it here: its keys do not go to the program.
+        div()
+            .size_full()
+            .relative()
+            .child(terminal)
+            .children(self.render_copy_badge(cx))
+            .children(self.render_find_bar(window, cx))
             .children(self.render_opening(window, cx))
             .children(self.render_prompt(window, cx))
     }

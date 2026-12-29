@@ -29,14 +29,25 @@
 //! - [`Terminal::selected_text`] and [`Terminal::spot`] answer later: wait for them in a task.
 //!   Then call [`Spot::link`] on a background thread, since it looks for files.
 //!
+//! # To find and to copy
+//!
+//! - [`Terminal::search`] marks a text: [`Line::matches`] say where, in the same frame as the text,
+//!   and [`Frame::found`] has the numbers. [`Terminal::go_to_match`] goes on from there.
+//! - [`Terminal::jump_to_prompt`] needs a shell that marks its prompts (OSC 133).
+//! - [`Terminal::enter_copy_mode`] shows a copy of the terminal that stands still: the frames have
+//!   [`Frame::copying`]. The `copy_...` functions move its cursor and select, the search and the
+//!   mouse work on it. To copy, ask for [`Terminal::selected_text`], then leave.
+//!
 //! # Limits
 //!
 //! - ghostty-vt keeps at most 10 MB of images when it reads a snapshot, and has no option for it.
-//!   Older images above that are gone when a terminal is opened again.
+//!   Older images above that are gone when a terminal is opened again, and in copy mode.
+//! - Ghostty does not count a match of one letter in the first cell of a full screen program.
 //! - Programs cannot ask for shift with the mouse: ghostty-vt does not say if they did. Shift
 //!   always selects.
 
 mod clipboard;
+mod copy;
 mod engine;
 mod folder;
 mod frame;
@@ -44,9 +55,13 @@ mod image;
 mod link;
 mod modes;
 mod painter;
+mod place;
+mod prompts;
+mod reader;
 mod router;
 mod row;
 mod screen;
+mod search;
 mod selection;
 mod terminal;
 #[cfg(test)]
@@ -54,13 +69,16 @@ mod tests;
 mod theme;
 
 pub use clipboard::{ClipboardQueries, ClipboardQuery};
+pub use copy::{CharacterSearch, Copying, Motion, Selecting};
 pub use engine::Source;
 pub use frame::{Colors, Cursor, CursorShape, Frame, Line, RowId, Scroll, Status};
 pub use image::{Image, ImageBounds, ImageLayer, Pixels, SourceRect};
 pub use link::{Link, Span, Spot, Target};
 pub use modes::{Modes, MouseReports};
+pub use place::Toward;
 pub use row::{Cell, Row, Run, Style};
 pub use screen::{CursorDefaults, Screen, ScrollTo};
+pub use search::{Found, Match};
 pub use selection::Position;
 pub use terminal::{Frames, Terminal};
 

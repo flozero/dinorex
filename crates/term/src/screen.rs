@@ -2,7 +2,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use ghostty_vt::kitty::graphics::{RustPngDecoder, set_png_decoder};
 use ghostty_vt::snapshot::Decoder;
@@ -16,7 +17,10 @@ use crate::frame::{CursorShape, Frame};
 use crate::link::Spot;
 use crate::modes::Modes;
 use crate::painter::Painter;
+use crate::place::{Place, Toward};
+use crate::prompts::next_prompt;
 use crate::router::Situation;
+use crate::search::{Progress, Start};
 use crate::selection::{Position, Press, Selector, selected_text};
 use crate::{Result, theme};
 
@@ -48,7 +52,7 @@ pub enum ScrollTo {
 }
 
 pub struct Screen {
-    terminal: Terminal,
+    pub(crate) terminal: Terminal,
     /// Shared with the callback that takes a picture when the program starts to draw.
     painter: Rc<RefCell<Painter>>,
     /// Whether that callback must take one.
@@ -101,7 +105,7 @@ impl Screen {
             terminal.resize(columns, rows, cell.0, cell.1)?;
         }
 
-        let painter = Rc::new(RefCell::new(Painter::new(cell)?));
+        let painter = Rc::new(RefCell::new(Painter::new(&terminal, cell)?));
         let wants_picture = Rc::new(Cell::new(true));
         let (on_hold, wanted) = (painter.clone(), wants_picture.clone());
         // A program that uses synchronized output finished a frame, and starts the next one.
@@ -132,6 +136,7 @@ impl Screen {
     pub(crate) fn write_and_look(&mut self, bytes: &[u8], look: bool) -> bool {
         self.wants_picture.set(look);
         self.terminal.vt_write(bytes);
+        self.painter.borrow_mut().search.output_came();
         // The server answers the program and tells about titles and bells: the rest is dropped.
         let mut held = false;
         for event in self.terminal.events() {
@@ -145,7 +150,10 @@ impl Screen {
         if cell.0 == 0 || cell.1 == 0 {
             cell = CELL_SIZE;
         }
-        self.painter.borrow_mut().cell = cell;
+        let mut painter = self.painter.borrow_mut();
+        painter.cell = cell;
+        painter.search.output_came();
+        drop(painter);
         self.terminal.resize(size.cols, size.rows, cell.0, cell.1)
     }
 
@@ -190,7 +198,7 @@ impl Screen {
     #[cfg(test)]
     pub(crate) fn frame_from_scratch(&self) -> Result<Frame> {
         let known = self.painter.borrow();
-        let mut painter = Painter::new(known.cell)?;
+        let mut painter = Painter::new(&self.terminal, known.cell)?;
         painter.shift = known.shift;
         painter.capture(&self.terminal)?;
         Ok(painter.frame)
@@ -235,6 +243,33 @@ impl Screen {
                 .scroll_viewport(ScrollViewport::Row(target as usize));
         }
         Ok(())
+    }
+
+    /// Scrolls to the prompt above or below the first row of the view.
+    pub fn jump_to_prompt(&mut self, toward: Toward) -> Result<()> {
+        // A row that is cut by the edge is neither in view nor above it.
+        let top = match toward {
+            Toward::Older => self.top().ceil(),
+            Toward::Newer => self.top().floor(),
+        };
+        if let Some(row) = next_prompt(&self.terminal, top as u32, toward)? {
+            self.scroll(ScrollTo::Row(row.into()))?;
+        }
+        Ok(())
+    }
+
+    /// How many rows are above the view, with a fraction between two rows.
+    pub(crate) fn top(&self) -> f64 {
+        let offset = self.terminal.scrollbar().map_or(0, |bar| bar.offset);
+        offset as f64 + self.shift()
+    }
+
+    /// The same terminal with the same view, that no output will change.
+    pub(crate) fn standing_copy(&self) -> Result<Self> {
+        let mut copy = Self::from_snapshot(&self.snapshot()?)?;
+        copy.stop_hold()?;
+        copy.scroll(ScrollTo::Row(self.top()))?;
+        Ok(copy)
     }
 
     /// The user typed: back to the bottom, without selection.
@@ -311,7 +346,59 @@ impl Screen {
         Ok(())
     }
 
-    fn shift(&self) -> f64 {
+    /// Marks a text in the next frames. For measures.
+    pub fn search(&mut self, text: &str) -> Result<()> {
+        self.start_search(&text.into(), Start::Quiet)
+    }
+
+    /// Marks a text wherever it is. An empty text ends the search.
+    pub(crate) fn start_search(&mut self, text: &Arc<str>, start: Start) -> Result<()> {
+        let mut painter = self.painter.borrow_mut();
+        painter.search.set_text(&self.terminal, text, start)
+    }
+
+    /// Goes to the newest match. If the text is the selected one, its match is chosen instead.
+    pub(crate) fn search_from_selection(&mut self, text: &Arc<str>) -> Result<()> {
+        self.start_search(text, Start::AtNewest)?;
+        let selected = self.selected_text()?.unwrap_or_default();
+        if !text.is_empty()
+            && selected.eq_ignore_ascii_case(text)
+            && let Some(selection) = self.terminal.selection()?
+        {
+            let mut painter = self.painter.borrow_mut();
+            painter.search.choose(&self.terminal, &selection)?;
+        }
+        Ok(())
+    }
+
+    /// Goes to the next match, from a place or from the last one. It happens in
+    /// [`Screen::search_more`].
+    pub(crate) fn go_to_match(&self, from: Option<Place>, toward: Toward) {
+        self.painter.borrow_mut().search.go(from, toward);
+    }
+
+    pub(crate) fn search_due(&self) -> Option<Instant> {
+        self.painter.borrow().search.due()
+    }
+
+    /// Searches for about this long, when [`Screen::search_due`] says so.
+    pub(crate) fn search_more(&mut self, time: Duration) -> Result<Progress> {
+        self.painter.borrow_mut().search.work(&self.terminal, time)
+    }
+
+    /// Scrolls if these rows are not all in view, and puts them in the middle.
+    pub(crate) fn show_rows(&mut self, first: u32, last: u32) -> Result<()> {
+        let rows = f64::from(self.terminal.rows()?);
+        let (first, last) = (f64::from(first), f64::from(last));
+        let top = self.top();
+        if first >= top && last < top + rows {
+            return Ok(());
+        }
+        let above = ((rows - 1.0) / 2.0).floor();
+        self.scroll(ScrollTo::Row((first - above).max(0.0)))
+    }
+
+    pub(crate) fn shift(&self) -> f64 {
         self.painter.borrow().shift
     }
 }

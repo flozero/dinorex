@@ -15,6 +15,9 @@ use crate::images::BORDER;
 use crate::row::{self, PlacedGlyph, PlacedSprite, RowDrawing, TextLine, TextLineKind};
 use crate::sprite::Shape;
 
+/// The corners of a match, in points.
+const MATCH_RADIUS: f32 = 3.0;
+
 /// Everything the window needs to paint a frame.
 pub struct Scene {
     pub frame: Arc<Frame>,
@@ -30,6 +33,7 @@ pub struct Scene {
     pub selection_text: Hsla,
     /// Painted on the selection just after a copy.
     pub flash: Option<Hsla>,
+    pub matches: MatchColors,
     pub cursor: Option<SceneCursor>,
     /// False while text that blinks is hidden.
     pub blink_on: bool,
@@ -40,6 +44,15 @@ pub struct Scene {
     pub foreground: Hsla,
     /// For what has its own colors: images and emoji. The others are already mixed.
     pub opacity: Option<f32>,
+}
+
+/// What the search found. Text on it that is not the current match is `foreground`.
+#[derive(Clone, Copy)]
+pub struct MatchColors {
+    pub current: Hsla,
+    pub on_current: Hsla,
+    pub other: Hsla,
+    pub other_edge: Hsla,
 }
 
 pub struct Preedit {
@@ -72,7 +85,9 @@ impl Scene {
             self.paint_images(ImageLayer::BelowBackground, window);
             window.paint_layer(|window| self.paint_backgrounds(window));
             self.paint_images(ImageLayer::BelowText, window);
+            window.paint_layer(|window| self.paint_matches(false, window));
             window.paint_layer(|window| self.paint_selection(window));
+            window.paint_layer(|window| self.paint_matches(true, window));
             window.paint_layer(|window| self.paint_text(window, cx));
             self.paint_images(ImageLayer::AboveText, window);
             if let Some(flash) = self.flash {
@@ -98,6 +113,25 @@ impl Scene {
         }
     }
 
+    /// The current match is over the selection: the one it comes from would hide it.
+    fn paint_matches(&self, current: bool, window: &mut Window) {
+        let metrics = &self.grid.metrics;
+        let radius = metrics.px((MATCH_RADIUS * metrics.scale).round());
+        for (row, line) in self.frame.lines.iter().enumerate() {
+            for found in line.matches.iter().filter(|found| found.current == current) {
+                let cells = self.grid.cells(&found.columns, row as i32);
+                let mut mark = fill(cells, self.matches.other).corner_radii(radius);
+                if current {
+                    mark.background = self.matches.current.into();
+                } else {
+                    mark.border_color = self.matches.other_edge;
+                    mark.border_widths = gpui::Edges::all(metrics.px(metrics.line));
+                }
+                window.paint_quad(mark);
+            }
+        }
+    }
+
     fn paint_selection(&self, window: &mut Window) {
         self.paint_selected(self.selection, window);
     }
@@ -112,10 +146,20 @@ impl Scene {
 
     fn paint_text(&self, window: &mut Window, cx: &mut App) {
         for (row, drawing) in self.lines() {
-            let selected = self.frame.lines[row as usize].selected.clone();
-            let color = |column: u16, color: Hsla| match &selected {
-                Some(selected) if selected.contains(&column) => self.selection_text,
-                _ => color,
+            let line = &self.frame.lines[row as usize];
+            let color = |column: u16, color: Hsla| {
+                let mut matches = line.matches.iter();
+                let found = matches.find(|found| found.columns.contains(&column));
+                let selected = line.selected.as_ref();
+                if found.is_some_and(|found| found.current) {
+                    self.matches.on_current
+                } else if selected.is_some_and(|selected| selected.contains(&column)) {
+                    self.selection_text
+                } else if found.is_some() {
+                    self.foreground
+                } else {
+                    color
+                }
             };
             for sprite in &drawing.sprites {
                 if self.blink_on || !sprite.blink {

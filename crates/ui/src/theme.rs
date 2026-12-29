@@ -55,6 +55,10 @@ pub struct Surfaces {
     pub pane_inactive_border: Hsla,
     pub popup: Hsla,
     pub popup_field: Hsla,
+    /// What an empty field says.
+    pub placeholder: Hsla,
+    /// Behind the name of a page, in the field of a picker.
+    pub popup_chip: Hsla,
     pub popup_divider: Hsla,
     /// The card that asks a question, and its thin edge.
     pub card: Hsla,
@@ -64,6 +68,17 @@ pub struct Surfaces {
     /// The selected row of a popup.
     pub selection: Hsla,
     pub on_selection: Hsla,
+    pub find_bar: Hsla,
+    pub find_bar_edge: Hsla,
+    /// The match that the find bar is on, and its text.
+    pub match_current: Hsla,
+    pub on_match_current: Hsla,
+    /// The other matches.
+    pub match_other: Hsla,
+    pub match_other_edge: Hsla,
+    /// The chip of a mode that takes the keys, such as copy mode.
+    pub key_mode: Hsla,
+    pub on_key_mode: Hsla,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -194,6 +209,8 @@ impl Surfaces {
             pane_inactive_border: light_line(0.07),
             popup: palette.surface_raised,
             popup_field: palette.content.opacity(0.05),
+            placeholder: palette.content.opacity(0.5),
+            popup_chip: palette.accent.opacity(0.35),
             popup_divider: palette.stroke_subtle,
             card: palette.surface_raised,
             card_edge: palette.stroke,
@@ -201,6 +218,14 @@ impl Surfaces {
             notice_edge: palette.stroke,
             selection,
             on_selection: most_readable(selection, [palette.accent_on_solid, white()]),
+            find_bar: palette.surface,
+            find_bar_edge: light_line(0.2),
+            match_current: hex(0xe4dc1c),
+            on_match_current: hex(0x0d1117),
+            match_other: palette.content.opacity(0.14),
+            match_other_edge: palette.content.opacity(0.4),
+            key_mode: hex(0x1a335d),
+            on_key_mode: palette.content,
         }
     }
 
@@ -224,6 +249,8 @@ impl Surfaces {
             pane_inactive_border: hex(0x3a3a3a),
             popup: hex(0x2b2b29),
             popup_field: hex(0x323230),
+            placeholder: hex(0xa6a5a2),
+            popup_chip: hex(0x456486),
             popup_divider: light_line(0.08),
             card: hex(0x464644),
             card_edge: hex(0x6a6a68),
@@ -257,6 +284,8 @@ impl Surfaces {
             pane_inactive_border: palette.stroke.opacity(0.5),
             popup: palette.surface_raised,
             popup_field: palette.content.opacity(0.05),
+            placeholder: palette.content.opacity(0.5),
+            popup_chip: palette.accent.opacity(0.18),
             popup_divider: palette.stroke_subtle,
             card: hex(0xf5f7f6),
             card_edge: dark_line(0.14),
@@ -264,6 +293,14 @@ impl Surfaces {
             notice_edge: dark_line(0.14),
             selection: palette.accent_solid,
             on_selection: palette.accent_on_solid,
+            find_bar: palette.surface,
+            find_bar_edge: dark_line(0.18),
+            match_current: hex(0xffe63d),
+            on_match_current: palette.content,
+            match_other: palette.content.opacity(0.08),
+            match_other_edge: palette.content.opacity(0.3),
+            key_mode: hex(0xd6e6fb),
+            on_key_mode: palette.accent,
         }
     }
 }

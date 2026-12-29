@@ -97,7 +97,10 @@ impl TerminalView {
             return;
         }
         match event.button {
-            MouseButton::Middle => self.paste_primary(cx),
+            MouseButton::Middle => {
+                self.leave_copy_mode(window, cx);
+                self.paste_primary(cx);
+            }
             MouseButton::Right => self.open_menu(event.position, cx),
             _ => {}
         }

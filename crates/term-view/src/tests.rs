@@ -1,5 +1,8 @@
 //! Two terminals side by side in a window that nobody sees, with what they send to programs.
 
+mod copy_mode;
+mod find;
+
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 

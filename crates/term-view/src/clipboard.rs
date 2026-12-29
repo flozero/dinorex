@@ -14,7 +14,10 @@ use crate::prompt::Prompt;
 use crate::view::{TerminalEvent, TerminalView};
 
 impl TerminalView {
-    pub(crate) fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn copy(&mut self, _: &Copy, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_copying() && self.has_selection() {
+            return self.yank(window, cx);
+        }
         let text = self.terminal.selected_text();
         cx.spawn(async move |view, cx| {
             let Some(text) = text.await else {
@@ -41,6 +44,7 @@ impl TerminalView {
     }
 
     pub(crate) fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_copy_mode(window, cx);
         let read = cx.read_from_clipboard_async();
         let read = cx.background_spawn(async move { read.await.ok().flatten() });
         self.paste_from(read, shortcut_key(window), cx);

@@ -6,9 +6,11 @@ use rex_client::{BlockId, Input, KeyAction, Mods, MouseButton, Rex, SessionId};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::clipboard::{ClipboardQueries, ClipboardQuery};
+use crate::copy::{CopyAction, Motion, Selecting};
 use crate::engine::{Command, Engine, Shared, Source};
 use crate::frame::{Frame, Status};
 use crate::link::Spot;
+use crate::place::Toward;
 use crate::router::{Action, Router};
 use crate::screen::{CursorDefaults, ScrollTo};
 use crate::selection::Position;
@@ -186,6 +188,58 @@ impl Terminal {
         let (sender, receiver) = oneshot::channel();
         self.command(Command::Spot(at, sender));
         async { receiver.await.ok().flatten() }
+    }
+
+    /// Scrolls to the next prompt, if the shell marks them. In copy mode the cursor goes there.
+    pub fn jump_to_prompt(&self, toward: Toward) {
+        self.command(Command::JumpToPrompt(toward));
+    }
+
+    /// Marks this text in all of the terminal, and goes to the newest match. In copy mode it only
+    /// marks. An empty text ends the search. See [`Frame::found`] and [`Line::matches`].
+    ///
+    /// [`Line::matches`]: crate::Line::matches
+    pub fn search(&self, text: impl Into<Arc<str>>) {
+        self.command(Command::Search(text.into()));
+    }
+
+    /// Goes to the next match, and around the end. In copy mode it starts from the cursor.
+    pub fn go_to_match(&self, toward: Toward) {
+        self.command(Command::GoToMatch(toward));
+    }
+
+    /// The frames then have [`Frame::copying`], and stand still while the program goes on.
+    pub fn enter_copy_mode(&self) {
+        self.command(Command::EnterCopyMode);
+    }
+
+    /// Ask for [`Terminal::selected_text`] before.
+    pub fn leave_copy_mode(&self) {
+        self.command(Command::LeaveCopyMode);
+    }
+
+    /// Moves the cursor of copy mode. With `select` it selects from where the cursor was.
+    pub fn copy_go(&self, motion: Motion, count: Option<u32>, select: bool) {
+        self.command(Command::Copy(CopyAction::Go {
+            motion,
+            count,
+            select,
+        }));
+    }
+
+    /// Starts to select in copy mode, or stops if it already selects that way.
+    pub fn copy_select(&self, selecting: Selecting) {
+        self.command(Command::Copy(CopyAction::Select(selecting)));
+    }
+
+    /// Goes to the other end of the selection of copy mode.
+    pub fn copy_swap_ends(&self) {
+        self.command(Command::Copy(CopyAction::SwapEnds));
+    }
+
+    /// Selects from the cursor of copy mode to the end of its line.
+    pub fn copy_select_line_end(&self) {
+        self.command(Command::Copy(CopyAction::SelectLineEnd));
     }
 
     fn act(&self, actions: Vec<Action>) {

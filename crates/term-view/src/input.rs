@@ -27,6 +27,9 @@ impl TerminalView {
             return;
         }
         self.last_key = Some(Instant::now());
+        if self.is_copying() {
+            return self.copy_mode_key(&event.keystroke, window, cx);
+        }
         if self.has_failed() && event.keystroke.key == "enter" {
             return self.retry(cx);
         }
@@ -78,6 +81,7 @@ impl TerminalView {
 
     pub(crate) fn before_typing(&mut self, cx: &mut Context<Self>) {
         self.claim_if_lost(cx);
+        self.show_live();
         self.glide.stop();
         self.blink.restart(cx);
     }
@@ -117,6 +121,8 @@ impl TerminalView {
         let raw = gpui::raw_key().filter(|raw| keys::is_modifier(*raw));
         if let Some(raw) = raw
             && self.question.is_none()
+            // The program may have seen it go down before copy mode.
+            && !(raw.pressed && self.is_copying())
         {
             let action = if raw.pressed {
                 KeyAction::Press
@@ -167,10 +173,16 @@ impl EntityInputHandler for TerminalView {
         &mut self,
         _: Option<Range<usize>>,
         text: &str,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.preedit.clear();
+        if self.is_copying() {
+            for character in text.chars() {
+                self.copy_mode_character(character, window, cx);
+            }
+            return cx.notify();
+        }
         if !text.is_empty() && self.question.is_none() && !self.ignores_text {
             // It is not a part of a shortcut.
             self.release_keys(true);

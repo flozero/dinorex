@@ -11,6 +11,7 @@ mod server;
 
 mod images;
 mod input;
+mod reading;
 mod screen;
 
 use std::time::{Duration, Instant};

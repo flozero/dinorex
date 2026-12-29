@@ -4,6 +4,9 @@
 //!
 //! Without a block, it creates a session with the program, or with a shell. `--stats` prints how
 //! long drawings take, once a second.
+//!
+//! Ctrl+Shift+F finds, Alt+G and Ctrl+Shift+G go to the next match, Ctrl+Shift+Up and Down to the
+//! next prompt, and Ctrl+Shift+M is copy mode.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -14,10 +17,22 @@ use std::time::{Duration, Instant};
 use dinorex_term_view::{TerminalEvent, TerminalView};
 use dinorex_ui::{Assets, ColorScheme, Settings, Theme};
 use gpui::{
-    App, AsyncApp, Bounds, Context, Entity, IntoElement, Render, Window, WindowOptions, canvas,
-    div, prelude::*, px, size,
+    App, AsyncApp, Bounds, Context, Entity, IntoElement, KeyBinding, Render, Window, WindowOptions,
+    actions, canvas, div, prelude::*, px, size,
 };
 use rex_client::{BlockId, BlockSpec, Options, Rex, SessionId, Update, Updates};
+
+actions!(
+    example,
+    [
+        Find,
+        FindNext,
+        FindPrevious,
+        PreviousPrompt,
+        NextPrompt,
+        CopyMode
+    ]
+);
 
 #[derive(Default)]
 struct Args {
@@ -71,6 +86,14 @@ fn main() {
         dinorex_ui::init(settings, cx);
         dinorex_term_view::init(cx);
         dinorex_term_view::bind(cx);
+        cx.bind_keys([
+            KeyBinding::new("ctrl-shift-f", Find, None),
+            KeyBinding::new("alt-g", FindNext, None),
+            KeyBinding::new("ctrl-shift-g", FindPrevious, None),
+            KeyBinding::new("ctrl-shift-up", PreviousPrompt, None),
+            KeyBinding::new("ctrl-shift-down", NextPrompt, None),
+            KeyBinding::new("ctrl-shift-m", CopyMode, None),
+        ]);
         cx.spawn(async move |cx| {
             if let Err(error) = start(args, cx).await {
                 eprintln!("terminal: {error}");
@@ -184,12 +207,30 @@ impl Example {
     }
 }
 
+impl Example {
+    fn listener<A>(
+        &self,
+        act: impl Fn(&mut TerminalView, &A, &mut Window, &mut Context<TerminalView>) + 'static,
+    ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
+        let view = self.view.clone();
+        move |action, window, cx| view.update(cx, |view, cx| act(view, action, window, cx))
+    }
+}
+
 impl Render for Example {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = div()
             .size_full()
             .bg(Theme::get(cx).surfaces.pane)
-            .pt(px(10.0));
+            .pt(px(10.0))
+            .on_action(self.listener(|view, _: &Find, window, cx| view.find(window, cx)))
+            .on_action(self.listener(|view, _: &FindNext, window, cx| view.find_next(window, cx)))
+            .on_action(self.listener(|view, _: &FindPrevious, window, cx| {
+                view.find_previous(window, cx);
+            }))
+            .on_action(self.listener(|view, _: &PreviousPrompt, _, cx| view.previous_prompt(cx)))
+            .on_action(self.listener(|view, _: &NextPrompt, _, cx| view.next_prompt(cx)))
+            .on_action(self.listener(|view, _: &CopyMode, _, cx| view.enter_copy_mode(cx)));
         match &self.stats {
             Some(stats) => screen
                 .child(stats.start())

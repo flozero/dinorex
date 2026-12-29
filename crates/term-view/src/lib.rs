@@ -31,6 +31,25 @@
 //! - [`TerminalView::set_padding`] when the header of the pane is hidden: the view then needs some
 //!   space above the text.
 //!
+//! # To find, to jump and to copy
+//!
+//! No key is bound to these methods: the app has them as actions.
+//!
+//! - [`TerminalView::find`] opens the find bar, with the selection or the last search. Then
+//!   [`TerminalView::find_next`] goes up and [`TerminalView::find_previous`] goes down. Also
+//!   [`TerminalView::use_selection_for_find`], [`TerminalView::close_find`] and
+//!   [`TerminalView::is_finding`].
+//! - The field of the bar has a focus of its own. Ask [`TerminalView::has_focus`] to know if the
+//!   user types in this pane, and call [`TerminalView::focus`] when another pane gets the keyboard.
+//! - [`TerminalView::previous_prompt`] and [`TerminalView::next_prompt`], for shells that mark
+//!   their prompts (OSC 133).
+//! - [`TerminalView::enter_copy_mode`], [`TerminalView::leave_copy_mode`] and
+//!   [`TerminalView::is_copying`]. [`TerminalView::copy_mode_action`] does what a key does there.
+//!   [`COPY_MODE_KEYS`] has the default keys, one line for each. The app has them as shortcuts of
+//!   the mode `copy`, so that the user can change them: it calls [`TerminalView::leave_copy_keys`],
+//!   and answers [`TerminalEvent::CopyModeCharacter`] for what an input method writes. Without that
+//!   call the view uses the table itself.
+//!
 //! # Animations of panes
 //!
 //! The size of the view is the size of the terminal: programs redraw when it changes. Give it its
@@ -49,7 +68,10 @@ mod blink;
 mod cell;
 mod clipboard;
 mod clipboard_read;
+mod copy_keys;
+mod copy_mode;
 mod drawing;
+mod find_bar;
 mod font_size;
 mod grid;
 mod images;
@@ -72,7 +94,8 @@ mod tests;
 mod view;
 
 pub use actions::*;
-pub use dinorex_term::Target;
+pub use copy_keys::{COPY_MODE_KEYS, CopyModeAction};
+pub use dinorex_term::{Motion, Selecting, Target, Toward};
 pub use grid::Padding;
 pub use input::server_key;
 pub use keys::place_name;

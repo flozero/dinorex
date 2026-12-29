@@ -11,8 +11,11 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::Result;
 use crate::clipboard::{ClipboardQuery, Finder};
+use crate::copy::CopyAction;
 use crate::frame::{Frame, Status};
 use crate::link::Spot;
+use crate::place::Toward;
+use crate::reader::Reader;
 use crate::router::Situation;
 use crate::screen::{CursorDefaults, Screen, ScrollTo};
 use crate::selection::{Position, Press};
@@ -27,6 +30,10 @@ const MAX_UNSEEN: u32 = 8;
 const MAX_HOLD: Duration = Duration::from_secs(1);
 /// One row each time while a selection is dragged outside the grid.
 const SELECTION_SCROLL: Duration = Duration::from_millis(15);
+/// How long a search can keep the output waiting.
+const SEARCH_STEP: Duration = Duration::from_millis(1);
+/// Copy mode waits this long for the end of a synchronized frame, not to show half of it.
+const COPY_WAIT: Duration = Duration::from_millis(100);
 
 /// Where the output comes from.
 pub trait Source: Send + 'static {
@@ -62,12 +69,22 @@ pub(crate) enum Command {
     Typed,
     Scroll(ScrollTo),
     Press(Position, Press),
-    Drag { at: Position, block: bool },
+    Drag {
+        at: Position,
+        block: bool,
+    },
     Release(Position),
     ClearSelection,
     SelectAll,
     SelectedText(oneshot::Sender<Option<String>>),
     Spot(Position, oneshot::Sender<Option<Spot>>),
+    JumpToPrompt(Toward),
+    /// Nothing ends the search.
+    Search(Arc<str>),
+    GoToMatch(Toward),
+    EnterCopyMode,
+    LeaveCopyMode,
+    Copy(CopyAction),
     Visible(bool),
     CursorDefaults(CursorDefaults),
 }
@@ -113,7 +130,9 @@ pub(crate) struct Engine<S> {
     finder: Finder,
     shared: Arc<Shared>,
     /// `None` until the first snapshot.
-    screen: Option<Screen>,
+    reader: Option<Reader>,
+    /// Copy mode was asked for, and starts then at the latest.
+    copy_due: Option<Instant>,
     cursor_defaults: CursorDefaults,
     /// The clock of clicks and animations.
     start: Instant,
@@ -150,7 +169,8 @@ impl<S: Source> Engine<S> {
             queries,
             finder: Finder::default(),
             shared,
-            screen: None,
+            reader: None,
+            copy_due: None,
             cursor_defaults,
             start: now,
             reconnecting: false,
@@ -170,9 +190,11 @@ impl<S: Source> Engine<S> {
     pub async fn run(mut self) {
         loop {
             let deadline = self.next_deadline();
+            let search = self.search_due();
             tokio::select! {
                 biased;
-                command = self.commands.recv() => match command {
+                // What follows is for copy mode.
+                command = self.commands.recv(), if self.copy_due.is_none() => match command {
                     Some(command) => self.obey(command),
                     None => return,
                 },
@@ -182,6 +204,7 @@ impl<S: Source> Engine<S> {
                     self.apply(output.unwrap_or(TerminalOutput::Ended(None)));
                     self.apply_waiting();
                 }
+                _ = sleep_until(search.unwrap_or(self.start)), if search.is_some() => {}
             }
             if let Err(error) = self.work() {
                 log::warn!("the terminal was not drawn: {error}");
@@ -207,8 +230,8 @@ impl<S: Source> Engine<S> {
                 self.write(&bytes);
                 Ok(())
             }
-            TerminalOutput::Resize(size) => self.with_screen(|screen| screen.resize(&size)),
-            TerminalOutput::Theme(theme) => self.with_screen(|screen| screen.set_theme(&theme)),
+            TerminalOutput::Resize(size) => self.read(|reader| reader.resize(&size)),
+            TerminalOutput::Theme(theme) => self.read(|reader| reader.set_theme(&theme)),
             TerminalOutput::Exited { code } => {
                 self.exited = Some(code);
                 Ok(())
@@ -236,10 +259,12 @@ impl<S: Source> Engine<S> {
         if let Some(query) = self.finder.find(bytes) {
             self.queries.send_replace(Some(query));
         }
-        let look = self.is_looked_at() && self.last_picture.elapsed() >= FRAME;
-        if let Some(screen) = &mut self.screen
-            && screen.write_and_look(bytes, look)
-        {
+        let is_due = self.is_looked_at() && self.last_picture.elapsed() >= FRAME;
+        let Some(reader) = &mut self.reader else {
+            return;
+        };
+        let look = is_due && !reader.is_copying();
+        if reader.live.write_and_look(bytes, look) {
             self.held_since = Instant::now();
             if look {
                 self.last_picture = self.held_since;
@@ -256,8 +281,13 @@ impl<S: Source> Engine<S> {
         match Screen::from_snapshot(snapshot) {
             Ok(mut screen) => {
                 screen.set_cursor_defaults(self.cursor_defaults)?;
-                self.screen = Some(screen);
-                Ok(())
+                match &mut self.reader {
+                    Some(reader) => reader.replace(screen),
+                    None => {
+                        self.reader = Some(Reader::new(screen));
+                        Ok(())
+                    }
+                }
             }
             Err(error) => {
                 // Nothing that follows makes sense without it.
@@ -267,9 +297,9 @@ impl<S: Source> Engine<S> {
         }
     }
 
-    fn with_screen(&mut self, act: impl FnOnce(&mut Screen) -> Result<()>) -> Result<()> {
-        match &mut self.screen {
-            Some(screen) => act(screen),
+    fn read(&mut self, act: impl FnOnce(&mut Reader) -> Result<()>) -> Result<()> {
+        match &mut self.reader {
+            Some(reader) => act(reader),
             None => Ok(()),
         }
     }
@@ -279,35 +309,57 @@ impl<S: Source> Engine<S> {
         let is_question = matches!(command, Command::SelectedText(_) | Command::Spot(..));
         self.changed |= !is_question;
         let done = match command {
-            Command::Typed => self.with_screen(Screen::typed),
-            Command::Scroll(to) => self.with_screen(|screen| screen.scroll(to)),
-            Command::Press(at, press) => self.with_screen(|screen| screen.press(at, press, now)),
-            Command::Drag { at, block } => self.with_screen(|screen| screen.drag(at, block)),
-            Command::Release(at) => self.with_screen(|screen| screen.release(at)),
-            Command::ClearSelection => self.with_screen(Screen::clear_selection),
-            Command::SelectAll => self.with_screen(Screen::select_all),
+            Command::Typed => self.read(|reader| reader.live.typed()),
+            Command::Scroll(to) => self.read(|reader| reader.scroll(to)),
+            Command::Press(at, press) => self.read(|reader| reader.press(at, press, now)),
+            Command::Drag { at, block } => {
+                self.read(|reader| reader.change_selection(|screen| screen.drag(at, block)))
+            }
+            Command::Release(at) => {
+                self.read(|reader| reader.change_selection(|screen| screen.release(at)))
+            }
+            Command::ClearSelection => {
+                self.read(|reader| reader.change_selection(Screen::clear_selection))
+            }
+            Command::SelectAll => self.read(|reader| reader.change_selection(Screen::select_all)),
             Command::SelectedText(answer) => {
-                let text = self.screen.as_ref().map(Screen::selected_text);
+                let text = self
+                    .reader
+                    .as_ref()
+                    .map(|reader| reader.shown().selected_text());
                 let _ = answer.send(text.and_then(|text| text.ok().flatten()));
                 Ok(())
             }
             Command::Spot(at, answer) => {
-                let spot = self.screen.as_ref().map(|screen| screen.spot(at));
+                let spot = self.reader.as_ref().map(|reader| reader.shown().spot(at));
                 let _ = answer.send(spot.and_then(|spot| spot.ok().flatten()));
                 Ok(())
             }
+            Command::JumpToPrompt(toward) => self.read(|reader| reader.jump_to_prompt(toward)),
+            Command::Search(text) => self.read(|reader| reader.search(text)),
+            Command::GoToMatch(toward) => self.read(|reader| {
+                reader.go_to_match(toward);
+                Ok(())
+            }),
+            Command::EnterCopyMode => {
+                self.copy_due = Some(Instant::now() + COPY_WAIT);
+                Ok(())
+            }
+            Command::LeaveCopyMode => self.read(Reader::leave_copy_mode),
+            Command::Copy(action) => self.read(|reader| reader.copy(action)),
             Command::Visible(visible) => {
                 self.visible = visible;
                 Ok(())
             }
             Command::CursorDefaults(defaults) => {
                 self.cursor_defaults = defaults;
-                self.with_screen(|screen| screen.set_cursor_defaults(defaults))
+                self.read(|reader| reader.live.set_cursor_defaults(defaults))
             }
         };
         if let Err(error) = done {
             log::warn!("a command failed: {error}");
         }
+        self.tell_situation();
     }
 
     /// Does what is due now.
@@ -319,20 +371,57 @@ impl<S: Source> Engine<S> {
             self.changed = true;
         }
         if self.end_of_hold().is_some_and(|due| due <= now) {
-            self.with_screen(Screen::stop_hold)?;
+            self.read(|reader| reader.live.stop_hold())?;
             self.changed = true;
         }
+        self.enter_copy_mode(now)?;
+        self.search(now)?;
         if self.frame_due().is_some_and(|due| due <= now) {
             self.draw(now)?;
         }
         Ok(())
     }
 
-    fn scroll_selection(&mut self, now: Instant) -> Result<()> {
-        let Some(screen) = &mut self.screen else {
+    fn enter_copy_mode(&mut self, now: Instant) -> Result<()> {
+        let is_held = self.is_held();
+        if self.copy_due.is_none_or(|due| is_held && due > now) {
+            return Ok(());
+        }
+        self.copy_due = None;
+        self.changed = true;
+        self.read(Reader::enter_copy_mode)?;
+        self.tell_situation();
+        Ok(())
+    }
+
+    fn search(&mut self, now: Instant) -> Result<()> {
+        if self.search_due().is_none_or(|due| due > now) {
+            return Ok(());
+        }
+        let Some(reader) = &mut self.reader else {
             return Ok(());
         };
-        if !screen.wants_selection_scroll() {
+        match reader.search_more(SEARCH_STEP) {
+            Ok(is_new) => self.changed |= is_new,
+            Err(error) => {
+                // It would fail again and again.
+                reader.search(Arc::default())?;
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    fn search_due(&self) -> Option<Instant> {
+        let reader = self.reader.as_ref().filter(|_| self.is_looked_at());
+        reader?.search_due().map(Instant::from_std)
+    }
+
+    fn scroll_selection(&mut self, now: Instant) -> Result<()> {
+        let Some(reader) = &mut self.reader else {
+            return Ok(());
+        };
+        if !reader.shown().wants_selection_scroll() {
             self.next_selection_scroll = None;
             return Ok(());
         }
@@ -340,7 +429,7 @@ impl<S: Source> Engine<S> {
             .next_selection_scroll
             .get_or_insert(now + SELECTION_SCROLL);
         if due <= now {
-            screen.scroll_selection()?;
+            reader.change_selection(Screen::scroll_selection)?;
             self.changed = true;
             self.next_selection_scroll = Some(now + SELECTION_SCROLL);
         }
@@ -359,8 +448,12 @@ impl<S: Source> Engine<S> {
     }
 
     fn end_of_hold(&self) -> Option<Instant> {
-        let held = self.screen.as_ref().is_some_and(Screen::is_held);
-        held.then(|| self.held_since + MAX_HOLD)
+        self.is_held().then(|| self.held_since + MAX_HOLD)
+    }
+
+    fn is_held(&self) -> bool {
+        let reader = self.reader.as_ref();
+        reader.is_some_and(|reader| reader.live.is_held())
     }
 
     fn next_deadline(&self) -> Option<Instant> {
@@ -370,6 +463,7 @@ impl<S: Source> Engine<S> {
             animation,
             self.end_of_hold(),
             self.next_selection_scroll,
+            self.copy_due,
         ]
         .into_iter()
         .flatten()
@@ -380,13 +474,14 @@ impl<S: Source> Engine<S> {
         self.changed = false;
         self.last_frame = now;
         let mut frame = Frame::default();
-        if let Some(screen) = &mut self.screen {
-            let next = screen.animate(now - self.start)?;
+        if let Some(reader) = &mut self.reader {
+            let next = reader.animate(now - self.start)?;
             self.next_animation = next.map(|time| self.start + time);
-            frame = screen.frame()?;
+            frame = reader.frame()?;
         }
         frame.status = self.status();
-        if matches!(frame.status, Status::Exited(_) | Status::Ended(_)) {
+        let is_over = matches!(frame.status, Status::Exited(_) | Status::Ended(_));
+        if is_over && frame.copying.is_none() {
             frame.cursor = None;
         }
         if frame != **self.frames.borrow() {
@@ -403,7 +498,7 @@ impl<S: Source> Engine<S> {
             Status::Reconnecting
         } else if let Some(code) = self.exited {
             Status::Exited(code)
-        } else if self.screen.is_some() {
+        } else if self.reader.is_some() {
             Status::Live
         } else {
             Status::Opening
@@ -411,7 +506,7 @@ impl<S: Source> Engine<S> {
     }
 
     fn tell_situation(&self) {
-        if let Some(Ok(now)) = self.screen.as_ref().map(Screen::situation) {
+        if let Some(Ok(now)) = self.reader.as_ref().map(Reader::situation) {
             *self.shared.lock_situation() = now;
         }
     }
