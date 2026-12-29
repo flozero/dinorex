@@ -20,6 +20,7 @@ mod controls;
 mod desktop_shortcuts;
 mod diagnostics_page;
 mod files;
+mod ghostty;
 mod mistakes;
 mod nav;
 mod page;

@@ -126,6 +126,7 @@ impl Screen {
                 .about("A file of Ghostty or iTerm2. You can also drop it here.")
                 .control(import),
         );
+        card = card.children(self.ghostty_row(cx));
         if let Some(folder) = themes_folder() {
             let open = folder.clone();
             let open = button("folder", "Open", PillKind::Quiet)

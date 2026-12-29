@@ -13,6 +13,7 @@ use crate::settings::{self, Route, theme_setting};
 use crate::workspace::{Named, Workspace, side};
 use dinorex_term_view::TerminalView;
 use dinorex_ui::settings::{ShownWhen, list};
+use dinorex_ui::themes::has_ghostty_config;
 use dinorex_ui::{ColorScheme, Notice, NoticeKind, Settings, Theme, Themes, update_settings};
 use gpui::{App, ClipboardItem, Context, Focusable, Window};
 use rex_client::{BlockId, SessionId, Toward, WindowId};
@@ -136,6 +137,17 @@ pub fn change_theme(w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx)
         settings::change(setting, name, cx);
     } else if let Some(page) = SettingPage::of(setting, cx) {
         w.toggle_page(page, None, window, cx);
+    }
+}
+
+pub fn no_ghostty() -> WhyNot {
+    (!has_ghostty_config()).then_some("Ghostty has no settings on this computer.")
+}
+
+pub fn bring_ghostty(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    w.open_settings(Route::named("themes"), window, cx);
+    if let Some(screen) = w.settings().cloned() {
+        screen.update(cx, |screen, cx| screen.read_ghostty(window, cx));
     }
 }
 

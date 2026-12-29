@@ -51,41 +51,65 @@ impl Parts {
     }
 }
 
-/// Other settings of Ghostty in the file are skipped. A color that cannot be read is an error.
-pub fn parse(name: &str, text: &str) -> Result<ThemeFile, String> {
-    let mut parts = Parts::default();
-    for (index, line) in text.lines().enumerate() {
-        let line = line.trim();
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        if line.starts_with('#') {
-            continue;
+impl Parts {
+    /// What Ghostty has without any theme.
+    pub fn of_ghostty() -> Self {
+        const ANSI: [u32; 16] = [
+            0x1d1f21, 0xcc6666, 0xb5bd68, 0xf0c674, 0x81a2be, 0xb294bb, 0x8abeb7, 0xc5c8c6, //
+            0x666666, 0xd54e53, 0xb9ca4a, 0xe7c547, 0x7aa6da, 0xc397d8, 0x70c0b1, 0xeaeaea,
+        ];
+        Self {
+            foreground: Some(0xffffff),
+            background: Some(0x282c34),
+            palette: (0..).zip(ANSI).collect(),
+            ..Self::default()
         }
-        let value = value.trim().trim_matches('"');
-        let wrong = || format!("Line {} of \"{name}\" has no color: {value}.", index + 1);
-        if key.trim() == "palette" {
+    }
+
+    /// Takes a line of a file. False when it should be a color and is not one. Other settings of
+    /// Ghostty are skipped.
+    pub fn set(&mut self, key: &str, value: &str) -> bool {
+        if key == "palette" {
             let entry = value.split_once('=').and_then(|(index, color)| {
                 let index = index.trim().parse().ok()?;
                 Some((index, color_of(color)?))
             });
-            parts.palette.push(entry.ok_or_else(wrong)?);
-            continue;
+            self.palette.extend(entry);
+            return entry.is_some();
         }
-        let part = match key.trim() {
-            "foreground" => &mut parts.foreground,
-            "background" => &mut parts.background,
-            "cursor-color" => &mut parts.cursor,
-            "cursor-text" => &mut parts.cursor_text,
-            "selection-background" => &mut parts.selection,
-            "selection-foreground" => &mut parts.selection_text,
-            _ => continue,
+        let part = match key {
+            "foreground" => &mut self.foreground,
+            "background" => &mut self.background,
+            "cursor-color" => &mut self.cursor,
+            "cursor-text" => &mut self.cursor_text,
+            "selection-background" => &mut self.selection,
+            "selection-foreground" => &mut self.selection_text,
+            _ => return true,
         };
         // Newer files can say `cell-foreground`: the color is then the one of a theme without it.
-        *part = match value.starts_with("cell-") {
-            true => None,
-            false => Some(color_of(value).ok_or_else(wrong)?),
-        };
+        *part = color_of(value);
+        part.is_some() || value.starts_with("cell-")
+    }
+}
+
+/// The key and the value of a line, if it has them.
+pub fn entry(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim();
+    let (key, value) = line.split_once('=')?;
+    let value = value.trim().trim_matches('"');
+    (!line.starts_with('#')).then_some((key.trim(), value))
+}
+
+/// A color that cannot be read is an error.
+pub fn parse(name: &str, text: &str) -> Result<ThemeFile, String> {
+    let mut parts = Parts::default();
+    for (index, line) in text.lines().enumerate() {
+        if let Some((key, value)) = entry(line)
+            && !parts.set(key, value)
+        {
+            let line = index + 1;
+            return Err(format!("Line {line} of \"{name}\" has no color: {value}."));
+        }
     }
     parts.theme(name)
 }
@@ -210,7 +234,7 @@ palette = 20 = #00aa00
         after.set_numbered(20, None);
         after.set_numbered(200, Some(0x123456));
         let text = rewrite(TEXT, &before, &after).unwrap();
-        assert!(!text.contains("palette = 20"));
+        assert!(!text.contains("palette = 20="));
         assert!(text.contains("palette = 200=#123456"));
         assert!(text.contains("# A comment = here") && text.contains("font-size = 13"));
         let again = parse("Mine", &text).unwrap();

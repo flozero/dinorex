@@ -132,6 +132,7 @@ pub const ACTIONS: &[Action] = &[
     action("client.agents.setup", "Set Up Rex for Agents…", Category::Settings, "claude codex opencode pi antigravity skill hook install remove integrations", |w, _, window, cx| w.open_settings(Route::named("integrations"), window, cx)),
     action("client.debug.copy", "Copy Debug Info", Category::Settings, "report bug versions clipboard", |w, _, window, cx| copy_debug_info(&w.core().clone(), window, cx)),
     action("client.theme.change", "Change Theme…", Category::Settings, "colors palette choose", change_theme).takes(&[may_have("name", Kind::Text)]).only_if(no_such_theme).opens_page(),
+    action("dinorex.ghostty.import", "Bring Over Ghostty Settings…", Category::Settings, "import migrate theme font terminal", bring_ghostty).only_if(|_, _, _| no_ghostty()).asks(),
     action("client.theme.import", "Import Theme", Category::Settings, "ghostty iterm file colors", import_theme).takes(&[needs("path", Kind::Text)]),
     action("client.appearance.switch_mode", "Switch between Light and Dark", Category::Settings, "appearance night day scheme", switch_mode).takes(&[may_have("mode", Kind::OneOf(&["light", "dark", "toggle"]))]),
 

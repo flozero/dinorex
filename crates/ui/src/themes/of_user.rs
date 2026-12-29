@@ -11,14 +11,19 @@ use std::path::Path;
 /// sentence for the user.
 pub fn import_theme(file: &Path, folder: &Path) -> Result<ThemeFile, String> {
     let theme = read_theme(file)?;
-    let copy = folder.join(theme.name.as_str());
-    if copy.exists() {
+    if folder.join(theme.name.as_str()).exists() {
         return Err(format!("There is already a theme \"{}\".", theme.name));
     }
-    write(&copy, &ghostty::write(&theme))?;
+    write_theme(&theme, folder)
+}
+
+/// Writes a new theme in the folder, and gives it back with its file.
+pub(super) fn write_theme(theme: &ThemeFile, folder: &Path) -> Result<ThemeFile, String> {
+    let file = folder.join(theme.name.as_str());
+    write(&file, &ghostty::write(theme))?;
     Ok(ThemeFile {
-        file: Some(copy),
-        ..theme
+        file: Some(file),
+        ..theme.clone()
     })
 }
 

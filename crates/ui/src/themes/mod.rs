@@ -19,10 +19,12 @@
 mod built_in;
 mod extended;
 mod ghostty;
+mod ghostty_config;
 mod iterm;
 mod of_user;
 
 pub(crate) use ghostty::color_of;
+pub use ghostty_config::{FromGhostty, has_ghostty_config};
 pub use of_user::{add_theme, free_name, import_theme, remove_theme, save_theme};
 
 use crate::color::{hue, is_dark};
