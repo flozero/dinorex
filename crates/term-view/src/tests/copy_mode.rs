@@ -59,6 +59,27 @@ fn a_yank_copies_and_leaves(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_next_key_does_not_stop_a_copy(cx: &mut TestAppContext) {
+    let (side, cx) = copying("one two three", cx);
+    cx.simulate_keystrokes("g v e");
+    side.wait(cx, |view| place(view) == Some((1, 3)));
+    // The key comes before the text, as with a large copy.
+    cx.update(|window, cx| {
+        side.view.update(cx, |view, cx| {
+            view.yank(window, cx);
+            view.type_input(text("x"), cx);
+        });
+    });
+    side.wait(cx, |view| view.frame.copying.is_none());
+    rest(cx);
+    assert_eq!(copied(cx).as_deref(), Some("one"));
+    assert!(
+        side.view
+            .read_with(cx, |view, _| view.leaving_copy_mode.is_none())
+    );
+}
+
+#[gpui::test]
 fn copies_to_the_end_of_the_line(cx: &mut TestAppContext) {
     let (side, cx) = copying("one two three", cx);
     cx.simulate_keystrokes("g w shift-d");

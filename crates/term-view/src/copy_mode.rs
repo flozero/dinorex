@@ -5,7 +5,7 @@ use std::time::Instant;
 use dinorex_term::{CharacterSearch, Motion, Selecting, Toward};
 use dinorex_ui::{TextRole, Theme, Typography};
 use gpui::{
-    AnyElement, ClipboardItem, Context, IntoElement, Keystroke, Window, div, prelude::*, px,
+    AnyElement, ClipboardItem, Context, IntoElement, Keystroke, Task, Window, div, prelude::*, px,
 };
 
 use crate::copy_keys::{self, CopyModeAction, Pending};
@@ -186,17 +186,31 @@ impl TerminalView {
     pub(crate) fn yank(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.terminal.selected_text();
         self.end_copy_mode(window, cx);
-        self.leaving_copy_mode = Some(cx.spawn(async move |view, cx| {
-            if let Some(text) = text.await {
-                let shown = view.update(cx, |view, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    view.copied = Some(Instant::now());
-                    cx.notify();
-                });
-                if shown.is_ok() {
-                    cx.background_executor().timer(FLASH).await;
-                }
+        self.leaving_copy_mode = Some(Task::ready(()));
+        // On its own: the next key ends the flash, not the copy.
+        cx.spawn(async move |view, cx| {
+            let text = text.await;
+            let is_copied = text.is_some();
+            if let Some(text) = text {
+                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
             }
+            let _ = view.update(cx, |view, cx| match is_copied {
+                true => view.start_flash(cx),
+                false => view.show_live(),
+            });
+        })
+        .detach();
+    }
+
+    /// Shows what was copied for a moment, unless the user has gone on.
+    fn start_flash(&mut self, cx: &mut Context<Self>) {
+        if self.leaving_copy_mode.is_none() {
+            return;
+        }
+        self.copied = Some(Instant::now());
+        cx.notify();
+        self.leaving_copy_mode = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(FLASH).await;
             let _ = view.update(cx, |view, _| view.show_live());
         }));
     }
