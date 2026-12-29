@@ -15,6 +15,7 @@ mod drops;
 mod files;
 mod find_and_copy;
 mod floating;
+mod gestures;
 mod held_keys;
 mod hints;
 mod keys;

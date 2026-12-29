@@ -6,6 +6,7 @@ mod held_keys;
 mod permissions;
 mod system_fonts;
 mod typed_path;
+mod wheel;
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};

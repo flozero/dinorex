@@ -310,7 +310,7 @@
  "action:action-client-setting-interface-keyboard-trackpad-use-gestures": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-interface-launch-show-window": {
   "lot": 4,
@@ -3093,7 +3093,7 @@
  "log:mac:6760d42938": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:67e9d24693": {
   "lot": 1,
@@ -4460,7 +4460,7 @@
   "lot": 4,
   "same_as": "setting:setting-keyboard-and-trackpad-use-trackpad-gestures",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:b59394184e": {
   "lot": "skip",
@@ -9294,7 +9294,7 @@
  "log:windows:e80f248c5d": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:e878f3d772": {
   "lot": "skip",
@@ -9768,7 +9768,7 @@
  "setting:setting-keyboard-and-trackpad-use-trackpad-gestures": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-keyboard-and-trackpad-vim-motions-in-list-search-fields": {
   "lot": 4,

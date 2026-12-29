@@ -162,12 +162,21 @@ pub const SECTIONS: &[Section] = &[
     Section {
         page: Page::Terminal,
         title: "Scrolling",
-        settings: &[switch("terminal.scrolling.smooth", "Smooth scrolling")
-            .about("The wheel glides instead of jumping by whole lines.")
-            .words("scroll pixels wheel")
-            .feature("scrolling-smooth-scrolling")
-            .checked("the changelog of the Mac app, preview 22")
-            .ready(field!(smooth_scrolling))],
+        settings: &[
+            switch("terminal.scrolling.smooth", "Smooth scrolling")
+                .about("The wheel glides instead of jumping by whole lines.")
+                .words("scroll pixels wheel")
+                .feature("scrolling-smooth-scrolling")
+                .checked("the changelog of the Mac app, preview 22")
+                .ready(field!(smooth_scrolling)),
+            switch(
+                "terminal.scrolling.wheel_font_size",
+                "Ctrl and the wheel change the text size",
+            )
+            .words("zoom font size control scroll")
+            .checked("the changelog of the Windows app")
+            .ready(field!(wheel_font_size)),
+        ],
         more: None,
     },
     Section {

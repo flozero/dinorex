@@ -221,10 +221,22 @@ impl Workspace {
     pub fn toggle_zoom(&mut self, session: &SessionId, block: &BlockId, cx: &mut Context<Self>) {
         let found = self.find(session, cx);
         let tab = found.as_ref().and_then(|session| session.window_of(block));
+        let is_zoomed = tab.is_some_and(|tab| tab.is_zoomed(block));
+        self.set_zoomed(session, block, !is_zoomed, cx);
+    }
+
+    pub fn set_zoomed(
+        &mut self,
+        session: &SessionId,
+        block: &BlockId,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let found = self.find(session, cx);
+        let tab = found.as_ref().and_then(|session| session.window_of(block));
         let Some(tab) = tab else { return };
-        let on = !tab.is_zoomed(block);
         // Alone, a pane already fills its tab.
-        if on && tab.blocks().count() < 2 {
+        if on == tab.is_zoomed(block) || on && tab.blocks().count() < 2 {
             return;
         }
         self.core.update(cx, |core, cx| {

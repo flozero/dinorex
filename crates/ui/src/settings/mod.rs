@@ -169,6 +169,7 @@ pub struct Settings {
     pub one_switcher: bool,
     /// Ctrl+J and Ctrl+K move in the lists that have a search field.
     pub vim_motions_in_lists: bool,
+    pub touchpad_gestures: bool,
     /// After the first key of a sequence, shows what can come next.
     pub sequence_hints: bool,
     pub sequence_hint_delay: Duration,
@@ -219,6 +220,8 @@ pub struct Settings {
     pub cursor_smooth: bool,
 
     pub smooth_scrolling: bool,
+    /// Ctrl and the wheel change the size of the text.
+    pub wheel_font_size: bool,
     pub copy_on_selection: bool,
     pub copy_animation: bool,
     pub selection_foreground: SelectionColor,
@@ -313,6 +316,7 @@ impl Default for Settings {
 
             one_switcher: false,
             vim_motions_in_lists: true,
+            touchpad_gestures: true,
             sequence_hints: true,
             sequence_hint_delay: Duration::from_millis(500),
             mode_hint: true,
@@ -347,6 +351,7 @@ impl Default for Settings {
             cursor_smooth: false,
 
             smooth_scrolling: false,
+            wheel_font_size: true,
             copy_on_selection: false,
             copy_animation: true,
             selection_foreground: SelectionColor::default(),

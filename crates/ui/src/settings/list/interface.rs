@@ -185,8 +185,11 @@ pub const SECTIONS: &[Section] = &[
                 "interface.keyboard_trackpad.use_gestures",
                 "Touchpad gestures",
             )
-            .words("swipe trackpad")
-            .feature("keyboard-and-trackpad-use-trackpad-gestures"),
+            .about("Spread two fingers over a pane to zoom it, and bring them together to put it back.")
+            .words("swipe trackpad pinch")
+            .feature("keyboard-and-trackpad-use-trackpad-gestures")
+            .checked("the changelog of the Mac app")
+            .ready(field!(touchpad_gestures)),
         ],
         more: None,
     },

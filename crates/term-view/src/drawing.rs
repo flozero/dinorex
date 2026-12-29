@@ -31,7 +31,6 @@ const FLASH_FADE: Duration = Duration::from_millis(800);
 const TEXT_BLINK: Duration = Duration::from_millis(600);
 /// The corners of a round cursor, in points.
 const CURSOR_RADIUS: Pixels = px(2.0);
-const FLASH_COLOR: u32 = 0x2f7cf6;
 
 pub struct Prepared {
     scene: Scene,
@@ -139,7 +138,7 @@ impl TerminalView {
             selection: selection.map(color),
             cursor_line,
             cursor_radius,
-            flash: self.flash(now),
+            flash: self.flash(now, cx),
             matches: match_colors(cx, color),
             cursor: self
                 .cursor(&frame, &colors, window, cx)
@@ -258,7 +257,7 @@ impl TerminalView {
         self.focus.is_focused(window) && window.is_window_active()
     }
 
-    fn flash(&mut self, now: Instant) -> Option<Hsla> {
+    fn flash(&mut self, now: Instant, cx: &App) -> Option<Hsla> {
         let since = now - self.copied?;
         let fading = since.saturating_sub(FLASH).as_secs_f32() / FLASH_FADE.as_secs_f32();
         if fading >= 1.0 {
@@ -267,7 +266,7 @@ impl TerminalView {
         }
         // Fast first, then slower.
         let left = (1.0 - fading).powi(3);
-        Some(hue(FLASH_COLOR).opacity(0.4 * left))
+        Some(Theme::get(cx).palette.accent_solid.opacity(0.4 * left))
     }
 
     fn scrollbar(
