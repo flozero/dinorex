@@ -50,7 +50,12 @@ pub(crate) async fn run(shared: Arc<Shared>, options: Options, mut closing: watc
         };
         tokio::select! {
             _ = sleep(wait) => {}
-            _ = shared.retry.notified() => {}
+            _ = shared.retry.notified() => {
+                let state = shared.model().state();
+                if let ConnectionState::Failed(_) = state.connection {
+                    set_connection(&shared, ConnectionState::Connecting);
+                }
+            }
             _ = closing.changed() => break,
         }
     }

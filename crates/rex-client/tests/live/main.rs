@@ -13,5 +13,7 @@ mod reconnect;
 mod server;
 mod sessions;
 mod sound;
+mod ssh;
 mod terminal;
 mod tunnel;
+mod web;

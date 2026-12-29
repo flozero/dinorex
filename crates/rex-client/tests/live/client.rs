@@ -36,6 +36,13 @@ impl Client {
     }
 
     fn with(options: Options) -> Self {
+        let client = Self::start(options);
+        client.wait("the connection", State::is_connected);
+        client
+    }
+
+    /// Does not wait for the connection.
+    pub fn start(options: Options) -> Self {
         let options = Options {
             name: "live test".into(),
             ..options
@@ -49,12 +56,10 @@ impl Client {
                 }
             }
         });
-        let client = Client {
+        Client {
             rex,
             updates: receiver,
-        };
-        client.wait("the connection", State::is_connected);
-        client
+        }
     }
 
     #[track_caller]

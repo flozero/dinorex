@@ -42,10 +42,10 @@ impl Rex {
     /// Answers the question of [`WayState`]. `None` declines: the client then stops and waits for
     /// [`Rex::retry_now`]. An answer to an older question changes nothing.
     pub fn answer_way(&self, id: u64, answer: Option<Secret>) {
-        let mut waiting = lock(&self.shared.waiting);
-        if waiting.as_ref().is_some_and(|(asked, _)| *asked == id)
-            && let Some((_, sender)) = waiting.take()
-        {
+        let asked = lock(&self.shared.waiting).take_if(|(asked, _)| *asked == id);
+        if let Some((_, sender)) = asked {
+            // Hidden at once: the next one can come before `ssh` has read this answer.
+            self.shared.edit_way(|way| way.question = None);
             let _ = sender.send(answer);
         }
     }

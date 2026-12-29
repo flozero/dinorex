@@ -53,3 +53,75 @@ fn a_bad_certificate_stops_the_search() {
     assert!(can_be_http(&Error::NotSecure));
     assert!(can_be_http(&Error::ServerNotRunning));
 }
+
+mod https {
+    use std::sync::Arc;
+
+    use tokio::net::TcpListener;
+    use tokio_rustls::TlsAcceptor;
+    use tokio_rustls::rustls::ServerConfig;
+    use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
+
+    use super::super::tls;
+    use super::*;
+
+    /// Answers with the certificate of `name`. Returns its port and the certificate.
+    async fn serve(name: &str) -> (u16, CertificateDer<'static>) {
+        let made = rcgen::generate_simple_self_signed([name.to_owned()]).unwrap();
+        let certificate = made.cert.der().clone();
+        let key = PrivateKeyDer::try_from(made.signing_key.serialize_der()).unwrap();
+        let provider = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider();
+        let config = ServerConfig::builder_with_provider(Arc::new(provider))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate.clone()], key)
+            .unwrap();
+        let acceptor = TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let _ = acceptor.accept(stream).await;
+            }
+        });
+        (port, certificate)
+    }
+
+    async fn reach(port: u16, name: &str, trusted: Vec<CertificateDer<'static>>) -> Result<()> {
+        let stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let config = tls::config(trusted).unwrap();
+        tls::connect_with(config, name, stream).await.map(|_| ())
+    }
+
+    #[tokio::test]
+    async fn only_a_good_certificate_opens() {
+        let (port, certificate) = serve("studio.example").await;
+        let trusted = vec![certificate];
+        assert_eq!(reach(port, "studio.example", trusted.clone()).await, Ok(()));
+        let other = reach(port, "other.example", trusted).await;
+        assert_eq!(
+            other,
+            Err(Error::Certificate("it is for another name".into()))
+        );
+        let unknown = reach(port, "studio.example", Vec::new()).await;
+        assert!(matches!(unknown, Err(Error::Certificate(_))), "{unknown:?}");
+    }
+
+    #[tokio::test]
+    async fn a_server_without_https_is_told_apart() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let answer = b"HTTP/1.1 400 Bad Request\r\n\r\n";
+            tokio::io::AsyncWriteExt::write_all(&mut stream, answer)
+                .await
+                .unwrap();
+        });
+        assert_eq!(
+            reach(port, "studio.example", Vec::new()).await,
+            Err(Error::NotSecure)
+        );
+    }
+}
