@@ -60,7 +60,7 @@ fn perform(asked: &Perform, cx: &mut App) -> Result<(), Refusal> {
     let done = window.and_then(|window| {
         let perform = |shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
             shell.workspace.clone().update(cx, |workspace, cx| {
-                workspace.perform_about(about, &call, window, cx)
+                workspace.perform_about(about, Origin::Api, &call, window, cx)
             })
         };
         window.update(cx, perform).ok()

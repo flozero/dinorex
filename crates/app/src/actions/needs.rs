@@ -4,6 +4,8 @@ use crate::workspace::Workspace;
 use dinorex_ui::Settings;
 use gpui::App;
 
+pub const HIDDEN: &str = "The pane is not on screen.";
+
 #[derive(Clone, Copy, Debug)]
 pub enum Need {
     Server,
@@ -17,6 +19,7 @@ pub enum Need {
     Panes,
     /// Panes side by side on screen: a zoomed one hides the others.
     NoZoom,
+    /// A terminal on screen.
     Terminal,
     CopyMode,
     Sidebar,
@@ -56,6 +59,7 @@ impl Need {
                 panes().is_some_and(|tab| tab.zoomed_block.is_none()),
                 "A zoomed pane fills this tab.",
             ),
+            Self::Terminal | Self::CopyMode if workspace.target_is_hidden(cx) => (false, HIDDEN),
             Self::Terminal => (workspace.terminal(cx).is_some(), "There is no terminal."),
             Self::CopyMode => (
                 workspace.is_copying(cx),

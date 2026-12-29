@@ -117,16 +117,21 @@ impl Workspace {
         self.open_popup(Popup::Menu(menu), cx);
     }
 
-    /// Runs an action about something else than what has the focus.
+    /// Runs an action for a script. `about`: what it acts on, when it is not what has the focus.
     pub fn perform_about(
         &mut self,
         about: Option<Named>,
+        origin: Origin,
         call: &Call,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), NotDone> {
+        let about = about.map(|named| named.known(self.core.read(cx).rex()));
+        if let Some(why) = about.as_ref().and_then(|named| self.missing(named, cx)) {
+            return Err(NotDone::Unavailable(why));
+        }
         let before = std::mem::replace(&mut self.target, about);
-        let done = actions::perform_from(Origin::Api, self, call, window, cx);
+        let done = actions::perform_from(origin, self, call, window, cx);
         self.target = before;
         done
     }

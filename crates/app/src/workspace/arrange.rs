@@ -6,16 +6,18 @@ use gpui::{App, Context};
 use rex_client::{SessionId, WindowId};
 
 impl Workspace {
-    /// The tab an action is about: the one of the open menu, else the one on screen.
+    /// The tab an action is about: the one of the target, else the one on screen.
     pub fn current_tab(&self, cx: &App) -> Option<(SessionId, WindowId)> {
-        match &self.target {
-            Some(Named::Tab(session, tab)) => Some((session.clone(), tab.clone())),
-            Some(Named::Session(_)) => None,
-            Some(Named::Pane(..)) | None => {
-                let session = self.session(cx)?;
-                Some((session.id.clone(), self.tab(&session)?.id.clone()))
-            }
+        if let Some(Named::Tab(session, tab)) = &self.target {
+            return Some((session.clone(), tab.clone()));
         }
+        let session = self.find(&self.current_session()?, cx)?;
+        let tab = match &self.target {
+            Some(Named::Pane(_, pane)) => session.window_of(pane),
+            _ if Some(&session.id) == self.session.as_ref() => self.tab(&session),
+            _ => session.active(),
+        };
+        Some((session.id.clone(), tab?.id.clone()))
     }
 
     pub fn current_session(&self) -> Option<SessionId> {
@@ -23,9 +25,12 @@ impl Workspace {
         target.or(self.session.as_ref()).cloned()
     }
 
-    /// The current tab with the ones picked with it.
+    /// The current tab with the ones picked with it. The tab of a named pane is alone.
     pub(super) fn current_tabs(&self, cx: &App) -> Option<(SessionId, Vec<WindowId>)> {
         let (session, tab) = self.current_tab(cx)?;
+        if !matches!(self.target, None | Some(Named::Tab(..))) {
+            return Some((session, vec![tab]));
+        }
         let tabs = self.tabs_of(&session, cx);
         let around = self.selection.around(&tab, &tabs);
         Some((session, around))
@@ -41,9 +46,9 @@ impl Workspace {
     fn tabs_on_screen(&self, cx: &App) -> Vec<(SessionId, WindowId)> {
         let sidebar = Settings::get(cx).toolbar_placement.is_sidebar();
         let state = self.core.read(cx).state();
-        let shown = |id: &SessionId| {
-            Some(id) == self.session.as_ref() || (sidebar && !self.is_collapsed(id))
-        };
+        let current = self.current_session();
+        let shown =
+            |id: &SessionId| Some(id) == current.as_ref() || (sidebar && !self.is_collapsed(id));
         let sessions = state.sessions.iter().filter(|session| shown(&session.id));
         let tabs = sessions.flat_map(|session| {
             let tab = |window: &rex_client::Window| (session.id.clone(), window.id.clone());
@@ -55,10 +60,7 @@ impl Workspace {
     /// Goes to the next tab, or to the one before. After the last one comes the first.
     pub fn step_tab(&mut self, forward: bool, cx: &mut Context<Self>) {
         let tabs = self.tabs_on_screen(cx);
-        let current = self.session(cx).and_then(|session| {
-            let tab = self.tab(&session)?.id.clone();
-            Some((session.id.clone(), tab))
-        });
+        let current = self.current_tab(cx);
         let place = tabs.iter().position(|tab| Some(tab) == current.as_ref());
         if let Some(place) = place {
             let (session, tab) = &tabs[step(place, tabs.len(), forward)];
@@ -77,8 +79,10 @@ impl Workspace {
 
     pub fn step_session(&mut self, forward: bool, cx: &mut Context<Self>) {
         let sessions = self.core.read(cx).state().sessions.clone();
-        let current = self.session.as_ref();
-        let place = sessions.iter().position(|other| Some(&other.id) == current);
+        let current = self.current_session();
+        let place = sessions
+            .iter()
+            .position(|other| Some(&other.id) == current.as_ref());
         if let Some(place) = place {
             let next = step(place, sessions.len(), forward);
             self.show_session(&sessions[next].id, cx);

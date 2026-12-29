@@ -1,5 +1,6 @@
 //! What the actions of the list do, when it takes more than a line, and why some cannot act.
 
+use super::needs::HIDDEN;
 use super::{Args, copy_mode};
 use crate::core::Core;
 use crate::failure;
@@ -112,15 +113,18 @@ pub fn select_session(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
     }
 }
 
-/// With a bar, only the session button shows the name, and only for the session on screen.
 pub fn rename_session(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
-    let Some(session) = w.current_session() else {
-        return;
-    };
-    if !Settings::get(cx).toolbar_placement.is_sidebar() {
-        w.show_session(&session, cx);
+    if let Some(session) = w.current_session() {
+        show_names(w, &session, cx);
+        w.start_rename(Named::Session(session), window, cx);
     }
-    w.start_rename(Named::Session(session), window, cx);
+}
+
+/// With a bar, only the names of the session on screen are there.
+fn show_names(w: &mut Workspace, session: &SessionId, cx: Cx) {
+    if !Settings::get(cx).toolbar_placement.is_sidebar() {
+        w.show_session(session, cx);
+    }
 }
 
 pub fn collapse(w: &mut Workspace, args: &Args, collapsed: bool, cx: Cx) {
@@ -155,6 +159,7 @@ pub fn new_tab(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
 
 pub fn rename_tab(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
     if let Some((session, tab)) = w.current_tab(cx) {
+        show_names(w, &session, cx);
         w.start_rename(Named::Tab(session, tab), window, cx);
     }
 }
@@ -259,6 +264,11 @@ pub fn resize(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
         let amount = args.number("amount").unwrap_or(USUAL);
         w.resize_pane(toward, amount as f32 / 100., cx);
     }
+}
+
+/// The field to write the name is on the pane.
+pub fn hidden_pane(_: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    w.target_is_hidden(cx).then_some(HIDDEN)
 }
 
 pub fn rename_pane(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {

@@ -62,7 +62,8 @@ pub struct Workspace {
     /// The sessions shown before, the last one at the end.
     recent: Vec<SessionId>,
     selection: Selection,
-    /// The tab or session the open menu is about. Actions prefer it to the active tab.
+    /// What the open menu is about, or what a script has named. Actions prefer it to what is on
+    /// screen.
     target: Option<Named>,
     rename: Option<Rename>,
     popup: Option<OpenPopup>,

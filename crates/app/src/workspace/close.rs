@@ -311,7 +311,8 @@ impl Workspace {
         let session = self.session(cx);
         if let Some((session, block)) = self.current_pane(cx) {
             self.close_pane(&session, &block, window, cx);
-        } else if session.is_none_or(|session| session.windows.is_empty()) {
+        } else if self.target.is_none() && session.is_none_or(|session| session.windows.is_empty())
+        {
             // A tab that has just opened may not be on screen yet.
             window.remove_window();
         }

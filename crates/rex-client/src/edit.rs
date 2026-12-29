@@ -162,13 +162,17 @@ impl Session {
         }
         None
     }
+}
 
-    /// The next block of the active window in layout order, or the one before.
-    pub(crate) fn step(&self, forward: bool, wrap: bool) -> Option<&BlockId> {
-        let window = self.active()?;
-        let blocks: Vec<&BlockId> = window.blocks().map(|block| &block.id).collect();
-        let focused = window.focused_block.as_ref()?;
-        let at = blocks.iter().position(|id| *id == focused)?;
+impl Window {
+    pub(crate) fn contains(&self, block: &BlockId) -> bool {
+        self.block(block).is_some()
+    }
+
+    /// The block after this one in layout order, or the one before.
+    pub(crate) fn step(&self, from: &BlockId, forward: bool, wrap: bool) -> Option<&BlockId> {
+        let blocks: Vec<&BlockId> = self.blocks().map(|block| &block.id).collect();
+        let at = blocks.iter().position(|id| *id == from)?;
         let last = blocks.len() - 1;
         let to = match (forward, wrap) {
             (true, true) if at == last => 0,
@@ -177,12 +181,6 @@ impl Session {
             (false, _) => at.checked_sub(1)?,
         };
         blocks.get(to).copied()
-    }
-}
-
-impl Window {
-    pub(crate) fn contains(&self, block: &BlockId) -> bool {
-        self.block(block).is_some()
     }
 
     fn layer_of_mut(&mut self, block: &BlockId) -> Option<&mut Layer> {
