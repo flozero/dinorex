@@ -15,13 +15,14 @@ gpui.workspace = true
 gpui_platform.workspace = true
 gpui-base.workspace = true
 gpui-pre-linux.workspace = true
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "net"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The version of gpui.
 usvg = { version = "0.46", default-features = false }
 
 [dev-dependencies]
+base64 = "0.22"
 gpui = { workspace = true, features = ["test-support"] }
 rustix = { version = "1", features = ["process"] }
 # The version of gpui-pre-linux.

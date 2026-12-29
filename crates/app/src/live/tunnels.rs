@@ -8,7 +8,11 @@ use std::net::{TcpListener, TcpStream};
 
 /// A program of the server that says hello to each connection.
 fn greeter() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    greeter_at("127.0.0.1:0")
+}
+
+fn greeter_at(address: &str) -> u16 {
+    let listener = TcpListener::bind(address).unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         while let Ok((mut stream, _)) = listener.accept() {
@@ -59,6 +63,21 @@ fn a_link_of_the_server_opens_through_a_tunnel(cx: &mut TestAppContext) {
     assert!(TcpStream::connect(address).is_err());
     test.press("o k");
     assert_eq!(test.text(), "ok");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_link_never_shows_a_program_of_this_computer(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    // Its port is free on `127.0.0.1`.
+    let port = greeter_at("[::1]:0");
+    test.app.workspace(0, |workspace, _, cx| {
+        let place = crate::files::Place::current(workspace, cx).unwrap();
+        workspace.open_address(&place, &format!("http://localhost:{port}/"), cx);
+    });
+    test.app.rest();
+    let link = test.app.cx.opened_url().expect("no link opened");
+    assert!(!link.contains(&port.to_string()), "{link}");
 }
 
 #[gpui::test]

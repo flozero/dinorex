@@ -18,9 +18,9 @@ To upgrade a crate later, import the new pristine tarball and replay only the `f
 
 | Crate | Path | Base Version | Patches | Notes |
 | --- | --- | --- | ---: | --- |
-| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 19 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
+| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 22 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
 | `gpui-pre-wgpu` | `vendor/gpui-pre-wgpu` | `0.3.14` | 7 | Updated `0.3.8 -> 0.3.14` |
-| `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 18 | Updated `0.3.8 -> 0.3.14` |
+| `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 19 | Updated `0.3.8 -> 0.3.14` |
 | `gpui-pre-apple` | `vendor/gpui-pre-apple` | `0.3.14` | 5 | Updated `0.3.8 -> 0.3.14` (A1 narrowed; A3 moved from `gpui-pre-macos`; A4 backports zed `#67486` `CADisplayLink`; A5 adds the activity check for M11) |
 | `gpui-pre-macos` | `vendor/gpui-pre-macos` | `0.3.14` | 9 | Updated `0.3.8 -> 0.3.14` (M1 dropped; M2 narrowed to macOS <= 13; M6 moved to A3; M8 added for Rust 1.95.0; M9 keeps `Selection` blur below macOS 26; M10 backports zed `#67486` `CADisplayLink`; M11 draws `CADisplayLink` ticks from the main queue) |
 | `gpui-pre-windows` | `vendor/gpui-pre-windows` | `0.3.14` | 6 | Updated `0.3.8 -> 0.3.14` (Win6 dropped; Win7 reshaped for depth buffer + translucent-only path) |
@@ -59,6 +59,8 @@ Pristine import commit: `chore(vendor): import gpui-pre 0.3.14`
 | G18 | `fix(vendor): carry a drag of the app from window to window` *(dinorex)* | Adds `Window::start_window_drag`, `Window::start_file_drag`, `Window::drag_picture` and, for tests, `Window::dragged_files`, with their contract in `window_drag.rs`, and `ExternalItem` for text and images that another program drags over the window. | Tabs go from one window to another, and text dropped on a terminal is pasted. | **Missing** (only files come in, and a drag stays in its window). | Hidden compositor: a tab dragged out makes a window, then goes back. | Upstream drags values between windows. |
 | G19 | `fix(vendor): tell interceptors about held keys` *(dinorex)* | Adds `KeystrokeEvent::is_held`, set for interceptors. | A list that takes keys before the rest of the window must not choose or close with an Enter held from before it opened. | **Missing**. | `dinorex-ui` `picker::control` tests. | Upstream tells it in `KeystrokeEvent`. |
 | G20 | `feat(vendor): say whether a font family is there` *(dinorex)* | Adds `TextSystem::has_family`. |
+| G21 | `feat(vendor): show what a parsed SVG holds` *(dinorex)* | Adds `ParsedSvg::tree`. | A small SVG can ask for a huge pattern or for many layers, and an allocation that fails stops the app: `dinorex` counts them before it draws. | **Missing** (the field is private). | `dinorex` `look::svg` tests. | Upstream limits the memory of a drawing. |
+| G22 | `test(vendor): let tests open files` *(dinorex)* | `TestPlatform::open_with_system` does nothing instead of `unimplemented!()`. | A test of what the app says after it opened a file. | **Missing**. | `dinorex` `live::files` tests. | Upstream implements it. |
 
 ---
 
@@ -103,6 +105,7 @@ Pristine import commit: `chore(vendor): import gpui-pre-linux 0.3.14`
 | L16 | `fix(vendor): keep the held button through other clicks` *(dinorex)* | `pressed_button` of a move is the button pressed first, until that one is released. | A right click during a drag with the left button gave moves without a button, as if the drag had ended. | **Missing** (the last press replaces it, any release clears it). | Hidden compositor: `scripts/shot.sh` with `--mouse "… down move … right move … shot"`, the chip still follows the pointer. | Upstream follows each button. |
 | L17 | `fix(vendor): keep the size of a window when its shadow comes or goes` *(dinorex)* | Sends the window geometry when the inset of the client changes, and keeps the size of the window, without its shadow, when the compositor changes the decoration mode. | The compositor kept the size with the shadow as the size of the window, and the window grew by the two margins at the next focus change. | **Missing** (the geometry only follows a configure or a resize). | Hidden compositor: the size in `swaymsg -t get_tree` stays the same through focus, tiling and full screen. | Upstream sends the geometry with the inset. |
 | L18 | `fix(vendor): tell tests what a key reports` *(dinorex)* | Makes `key_from_xkb` public: the `Keystroke` and the `RawKey` (G16) of a key, for a state of `xkbcommon`. | Shortcuts depend on what xkb says of each layout, such as whether Shift is a part of the character. | **Missing**. | `dinorex` `keymap::press::xkb_tests`. | Upstream has a test keyboard with layouts. |
+| L19 | `fix(vendor): paste the files of a file manager, and none of a web page` *(dinorex)* | `read_from_clipboard_async` and `read_from_primary_async` (L12) give the files of a `text/uri-list` as `ExternalPaths`, before their text. A list that comes with the types of a browser is text, also in a drop. | A paste had only the text of copied files, so an app had to trust a text to find them, and any program can write a text. | **Missing**. | `cargo test -p gpui-pre-linux --lib wayland::cli`. | Upstream reads `text/uri-list` from the clipboard. |
 
 ---
 

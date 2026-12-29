@@ -2,6 +2,7 @@
 //! the app.
 
 mod address;
+mod hold;
 mod page;
 
 use crate::actions::Args;
@@ -11,8 +12,9 @@ use crate::workspace::Workspace;
 use address::Address;
 use dinorex_ui::{Notice, NoticeKind};
 use gpui::{App, AppContext, ClipboardItem, Context, Entity, Global, Window};
+use hold::{Held, hold};
 use page::ForwardPage;
-use rex_client::{Listen, Reply, Rex, Route, SessionId, Target, Tunnel, TunnelPhase};
+use rex_client::{Error, Listen, Rex, Route, SessionId, Target, Tunnel, TunnelPhase};
 
 /// A port of the server that is open here.
 pub struct Forward {
@@ -21,13 +23,18 @@ pub struct Forward {
     pub port: u16,
     /// Dropping it closes the port.
     tunnel: Tunnel,
+    _held: Held,
+}
+
+/// The port on this computer.
+fn local_port(tunnel: &Tunnel) -> Option<u16> {
+    let address = tunnel.state().address;
+    address.rsplit(':').next()?.parse().ok()
 }
 
 impl Forward {
-    /// The port on this computer.
     pub fn local_port(&self) -> Option<u16> {
-        let address = self.tunnel.state().address;
-        address.rsplit(':').next()?.parse().ok()
+        local_port(&self.tunnel)
     }
 
     /// The server is not there for now.
@@ -75,7 +82,7 @@ impl Tunnels {
     }
 
     /// Keeps the port open, until someone closes it.
-    fn add(&mut self, address: &Address, tunnel: Tunnel, cx: &mut Context<Self>) {
+    fn add(&mut self, address: &Address, (tunnel, held): (Tunnel, Held), cx: &mut Context<Self>) {
         self.count += 1;
         let id = self.count;
         let mut follower = tunnel.follow();
@@ -84,6 +91,7 @@ impl Tunnels {
             host: address.host.clone(),
             port: address.port,
             tunnel,
+            _held: held,
         });
         cx.notify();
         cx.spawn(async move |tunnels, cx| {
@@ -122,13 +130,29 @@ pub fn close(w: &mut Workspace, _: &Args, window: &mut Window, cx: &mut Context<
 }
 
 /// The same number here is the simplest. Another program can have it: then any free one does.
-fn open_tunnel(rex: &Rex, session: &SessionId, address: &Address, port: u16) -> Reply<Tunnel> {
-    let target = Target::Port {
-        host: address.host.clone(),
-        port: address.port,
-    };
-    let listen = Listen::port(port);
-    rex.open_tunnel(session, Route::ToServer { listen, target })
+async fn open_tunnel(
+    rex: &Rex,
+    session: &SessionId,
+    address: &Address,
+) -> Result<(Tunnel, Held), Error> {
+    let mut why = Error::Unable("no port is free on this computer".into());
+    for port in [address.port, 0, 0, 0] {
+        let target = Target::Port {
+            host: address.host.clone(),
+            port: address.port,
+        };
+        let listen = Listen::port(port);
+        let route = Route::ToServer { listen, target };
+        match rex.open_tunnel(session, route).await {
+            Ok(tunnel) => {
+                if let Some(held) = local_port(&tunnel).and_then(hold) {
+                    return Ok((tunnel, held));
+                }
+            }
+            Err(error) => why = error,
+        }
+    }
+    Err(why)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -163,10 +187,7 @@ impl Workspace {
         let rex = self.core().read(cx).rex().clone();
         let session = session.clone();
         cx.spawn(async move |_, cx| {
-            let tunnel = match open_tunnel(&rex, &session, &address, address.port).await {
-                Ok(tunnel) => Ok(tunnel),
-                Err(_) => open_tunnel(&rex, &session, &address, 0).await,
-            };
+            let tunnel = open_tunnel(&rex, &session, &address).await;
             cx.update(|cx| {
                 let tunnel = match tunnel {
                     Ok(tunnel) => tunnel,
