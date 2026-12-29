@@ -3,7 +3,7 @@ use collections::{HashMap, HashSet};
 use cosmic_text::{
     Attrs, AttrsList, Ellipsize, Family, Font as CosmicTextFont,
     FontFeatures as CosmicFontFeatures, FontSystem, ShapeBuffer, ShapeLine, Stretch, Style, Weight,
-    fontdb::FaceInfo,
+    fontdb::{FaceInfo, ID as FaceId},
 };
 use gpui::{
     Bounds, DevicePixels, FallbackFontClass, Font, FontFallbacks, FontFeatures, FontId,
@@ -15,7 +15,7 @@ use gpui::{
 use itertools::Itertools;
 use parking_lot::RwLock;
 use smallvec::SmallVec;
-use std::{borrow::Cow, ops::Range, path::PathBuf, sync::Arc};
+use std::{borrow::Cow, ops::Range, path::{Path, PathBuf}, sync::Arc, time::{Duration, SystemTime}};
 use swash::{
     scale::{Render, ScaleContext, Source, StrikeWith},
     zeno::{Format, Vector},
@@ -74,6 +74,10 @@ struct CosmicTextSystemState {
     /// Caches the `FontId`s associated with a specific family to avoid iterating the font database
     /// for every font face in a family.
     font_ids_by_family_cache: HashMap<FontKey, SmallVec<[FontId; 4]>>,
+    // DINOREX: see `only_face`, `fallback_look` and `take_system_fonts`.
+    only_faces: HashMap<FaceId, FaceId>,
+    fallback_looks: HashMap<(SharedString, Weight, Style), (Weight, Style)>,
+    fonts_read_at: SystemTime,
     system_font_fallback: String,
     missing_glyph_sink: Option<Arc<dyn MissingGlyphSink>>,
 }
@@ -109,8 +113,7 @@ struct FontMatchProperties {
     style: Style,
     weight: Weight,
     // DINOREX: what the text asks for, even if the primary face does not have it.
-    fallback_style: Style,
-    fallback_weight: Weight,
+    fallback_looks: SmallVec<[(Weight, Style); 4]>,
     features: CosmicFontFeatures,
     fallback_chain: Arc<[(FontId, SharedString)]>,
 }
@@ -126,10 +129,12 @@ impl FontMatchProperties {
             .font_features(self.features.clone())
     }
 
-    fn fallback_attributes<'a>(&'a self, font_id: FontId, family_name: &'a str) -> Attrs<'a> {
-        self.attributes(font_id, family_name)
-            .style(self.fallback_style)
-            .weight(self.fallback_weight)
+    fn fallback_attributes(&self) -> impl Iterator<Item = Attrs<'_>> {
+        let fallbacks = self.fallback_chain.iter().zip(&self.fallback_looks);
+        fallbacks.map(|((font_id, family), (weight, style))| {
+            let attributes = self.attributes(*font_id, family);
+            attributes.weight(*weight).style(*style)
+        })
     }
 }
 
@@ -177,6 +182,7 @@ impl CosmicTextSystem {
     }
 
     pub fn new(system_font_fallback: &str) -> Self {
+        let fonts_read_at = SystemTime::now();
         let font_system = FontSystem::new();
 
         Self(RwLock::new(CosmicTextSystemState {
@@ -190,12 +196,16 @@ impl CosmicTextSystem {
             loaded_fonts: Vec::new(),
             loaded_font_ids_by_key: HashMap::default(),
             font_ids_by_family_cache: HashMap::default(),
+            only_faces: HashMap::default(),
+            fallback_looks: HashMap::default(),
+            fonts_read_at,
             system_font_fallback: system_font_fallback.to_string(),
             missing_glyph_sink: None,
         }))
     }
 
     pub fn new_without_system_fonts(system_font_fallback: &str) -> Self {
+        let fonts_read_at = SystemTime::now();
         let font_system = FontSystem::new_with_locale_and_db(
             "en-US".to_string(),
             cosmic_text::fontdb::Database::new(),
@@ -212,6 +222,9 @@ impl CosmicTextSystem {
             loaded_fonts: Vec::new(),
             loaded_font_ids_by_key: HashMap::default(),
             font_ids_by_family_cache: HashMap::default(),
+            only_faces: HashMap::default(),
+            fallback_looks: HashMap::default(),
+            fonts_read_at,
             system_font_fallback: system_font_fallback.to_string(),
             missing_glyph_sink: None,
         }))
@@ -262,9 +275,10 @@ impl PlatformTextSystem for CosmicTextSystem {
     // DINOREX: the fonts that came or went since the start.
     fn rescan_fonts(&self) -> bool {
         // It reads the disk: the lock is only for what follows.
+        let now = SystemTime::now();
         let mut found = cosmic_text::fontdb::Database::new();
         found.load_system_fonts();
-        self.0.write().take_system_fonts(&found)
+        self.0.write().take_system_fonts(&found, now)
     }
 
     fn set_missing_glyph_sink(&self, sink: Option<Arc<dyn MissingGlyphSink>>) {
@@ -402,7 +416,7 @@ impl CosmicTextSystemState {
         &self.loaded_fonts[font_id.0]
     }
 
-    fn font_match_properties(&self, font_id: FontId) -> Option<FontMatchProperties> {
+    fn font_match_properties(&mut self, font_id: FontId) -> Option<FontMatchProperties> {
         let loaded_font = self.loaded_font(font_id);
         let Some(face) = self.font_system.db().face(loaded_font.font.id()) else {
             log::warn!("font face not found in database for font_id {:?}", font_id);
@@ -412,20 +426,65 @@ impl CosmicTextSystemState {
             log::warn!("font face has no family names for font_id {:?}", font_id);
             return None;
         };
+        let asked_style = match loaded_font.made_up.italic {
+            true => Style::Italic,
+            false => face.style,
+        };
+        let asked_weight = loaded_font.asked_weight().unwrap_or(face.weight);
 
-        Some(FontMatchProperties {
+        let mut properties = FontMatchProperties {
             primary_family_name: first_family.0.clone().into(),
             stretch: face.stretch,
             style: face.style,
             weight: face.weight,
-            fallback_style: match loaded_font.made_up.italic {
-                true => Style::Italic,
-                false => face.style,
-            },
-            fallback_weight: loaded_font.asked_weight().unwrap_or(face.weight),
+            fallback_looks: SmallVec::new(),
             features: loaded_font.features.clone(),
             fallback_chain: Arc::clone(&loaded_font.user_fallback_chain),
-        })
+        };
+        let chain = properties.fallback_chain.iter();
+        properties.fallback_looks = chain
+            .map(|(_, family)| self.fallback_look(family, asked_weight, asked_style))
+            .collect();
+        Some(properties)
+    }
+
+    // DINOREX: shaping leaves a family out when it has no face of exactly this weight. This is the
+    // nearest one that the family has.
+    fn fallback_look(
+        &mut self,
+        family: &SharedString,
+        weight: Weight,
+        style: Style,
+    ) -> (Weight, Style) {
+        let key = (family.clone(), weight, style);
+        if let Some(look) = self.fallback_looks.get(&key) {
+            return *look;
+        }
+        let db = self.font_system.db();
+        let is_variable = |face: &&FaceInfo| {
+            let reaches = |(least, most): (f32, f32)| (least..=most).contains(&f32::from(weight.0));
+            let axis = db.with_face_data(face.id, |data, index| weight_axis(data, index));
+            axis.flatten().is_some_and(reaches)
+        };
+        // The leaning one first, if it is what the text asks for.
+        let is_family = |face: &&FaceInfo| face.families.iter().any(|(name, _)| *name == **family);
+        let variable = db.faces().filter(is_family).filter(is_variable);
+        let variable = variable.min_by_key(|face| face.style != style);
+        let look = match variable {
+            Some(face) => (weight, face.style),
+            None => {
+                let nearest = db.query(&cosmic_text::fontdb::Query {
+                    families: &[Family::Name(family)],
+                    weight,
+                    stretch: Stretch::Normal,
+                    style,
+                });
+                let nearest = nearest.and_then(|id| db.face(id));
+                nearest.map_or((weight, style), |face| (face.weight, face.style))
+            }
+        };
+        self.fallback_looks.insert(key, look);
+        look
     }
 
     fn prewarm_fonts(&mut self, font_ids: &[FontId]) {
@@ -437,9 +496,7 @@ impl CosmicTextSystemState {
                 properties.attributes(font_id, &properties.primary_family_name);
             self.font_system.get_font_matches(&primary_attributes);
 
-            for (fallback_id, fallback_name) in &*properties.fallback_chain {
-                let fallback_attributes =
-                    properties.fallback_attributes(*fallback_id, fallback_name);
+            for fallback_attributes in properties.fallback_attributes() {
                 self.font_system.get_font_matches(&fallback_attributes);
             }
         }
@@ -449,6 +506,7 @@ impl CosmicTextSystemState {
     fn add_fonts(&mut self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         self.font_ids_by_family_cache.clear();
         self.color_fallbacks.clear();
+        self.fallback_looks.clear();
         let db = self.font_system.db_mut();
         for bytes in fonts {
             db.load_font_source(cosmic_text::fontdb::Source::Binary(Arc::new(bytes)));
@@ -457,35 +515,49 @@ impl CosmicTextSystemState {
     }
 
     // DINOREX: fonts given as bytes stay. The ids of the faces that stay are the same.
-    fn take_system_fonts(&mut self, found: &cosmic_text::fontdb::Database) -> bool {
+    fn take_system_fonts(&mut self, found: &cosmic_text::fontdb::Database, now: SystemTime) -> bool {
         let files = |db: &cosmic_text::fontdb::Database| -> HashSet<PathBuf> {
             db.faces().filter_map(font_file).cloned().collect()
         };
         let before = files(self.font_system.db());
-        let now = files(found);
-        if before == now {
+        let found_files = files(found);
+        // The clock of files is a little late.
+        let read_at = self.fonts_read_at - Duration::from_millis(20);
+        self.fonts_read_at = now;
+        let stays: HashSet<_> = before
+            .intersection(&found_files)
+            .filter(|file| !has_changed(file, read_at))
+            .collect();
+        if stays.len() == before.len() && stays.len() == found_files.len() {
             return false;
         }
-        let is_gone = |face: &&FaceInfo| font_file(face).is_some_and(|file| !now.contains(file));
-        let gone: Vec<_> = self.font_system.db().faces().filter(is_gone).map(|face| face.id).collect();
+        let is_gone = |face: &&FaceInfo| font_file(face).is_some_and(|file| !stays.contains(file));
+        let db = self.font_system.db();
+        let gone: HashSet<_> = db.faces().filter(is_gone).map(|face| face.id).collect();
         let db = self.font_system.db_mut();
-        for id in gone {
-            db.remove_face(id);
+        for id in &gone {
+            db.remove_face(*id);
         }
         for face in found.faces() {
-            if font_file(face).is_some_and(|file| !before.contains(file)) {
+            if font_file(face).is_some_and(|file| !stays.contains(file)) {
                 db.push_face_info(face.clone());
             }
         }
+        self.only_faces.retain(|id, _| !gone.contains(id));
+        self.loaded_font_ids_by_key
+            .retain(|key, _| !gone.contains(&key.database_id));
         self.font_ids_by_family_cache.clear();
-        self.loaded_font_ids_by_key.clear();
         self.color_fallbacks.clear();
+        self.fallback_looks.clear();
         true
     }
 
     // DINOREX: shaping asks for a family and a style. When two faces answer to the same ones, such as
     // the static and the variable files of a font, this one gets a family of its own.
-    fn only_face(&mut self, id: cosmic_text::fontdb::ID) -> cosmic_text::fontdb::ID {
+    fn only_face(&mut self, id: FaceId) -> FaceId {
+        if let Some(only) = self.only_faces.get(&id) {
+            return *only;
+        }
         let db = self.font_system.db();
         let Some(face) = db.face(id) else {
             return id;
@@ -501,7 +573,9 @@ impl CosmicTextSystemState {
         let mut face = face.clone();
         let language = cosmic_text::fontdb::Language::English_UnitedStates;
         face.families = vec![(format!("{ONLY_FACE}{id}"), language)];
-        self.font_system.db_mut().push_face_info(face)
+        let only = self.font_system.db_mut().push_face_info(face);
+        self.only_faces.insert(id, only);
+        only
     }
 
     #[profiling::function]
@@ -572,17 +646,20 @@ impl CosmicTextSystemState {
                 database_id,
                 font: loaded_font_key.clone(),
             };
-            if let Some(&font_id) = self.loaded_font_ids_by_key.get(&key) {
-                self.loaded_fonts[font_id.0].user_fallback_chain = Arc::clone(&user_fallback_chain);
-                loaded_font_ids.push(font_id);
-                continue;
-            }
-
             // A fallback is a whole family: its other faces give the bold and the italic.
             let face_id = match is_fallback {
                 true => database_id,
                 false => self.only_face(database_id),
             };
+            let loaded = self.loaded_font_ids_by_key.get(&key).copied();
+            // A font that came since can have the same family and style.
+            let loaded = loaded.filter(|id| self.loaded_font(*id).font.id() == face_id);
+            if let Some(font_id) = loaded {
+                self.loaded_fonts[font_id.0].user_fallback_chain = Arc::clone(&user_fallback_chain);
+                loaded_font_ids.push(font_id);
+                continue;
+            }
+
             let font = self
                 .font_system
                 .get_font(face_id, cosmic_text::Weight::NORMAL)
@@ -804,6 +881,15 @@ impl CosmicTextSystemState {
         renderer
             .render(&mut scaler, glyph_id)
             .with_context(|| format!("unable to render glyph via swash for {params:?}"))
+    }
+
+    // DINOREX: a face is loaded once for each weight of a variable font. A glyph from another face of
+    // the family has the axes of the font that was asked for.
+    fn font_id_with_axes(&self, id: FaceId, asked: FontId) -> Option<FontId> {
+        let axes = &self.loaded_font(asked).variations;
+        let mut fonts = self.loaded_fonts.iter();
+        let ix = fonts.position(|font| font.font.id() == id && font.variations == *axes)?;
+        Some(FontId(ix))
     }
 
     /// This is used when cosmic_text has chosen a fallback font instead of using the requested
@@ -1133,11 +1219,8 @@ impl CosmicTextSystemState {
             };
 
             let primary_attrs = properties.attributes(run.font_id, &properties.primary_family_name);
-            let fallback_attrs: SmallVec<[Attrs<'_>; 4]> = properties
-                .fallback_chain
-                .iter()
-                .map(|(font_id, family_name)| properties.fallback_attributes(*font_id, family_name))
-                .collect();
+            let fallback_attrs: SmallVec<[Attrs<'_>; 4]> =
+                properties.fallback_attributes().collect();
 
             let spans = if properties.fallback_chain.is_empty() {
                 let mut spans = SmallVec::<[RunSpan; 4]>::new();
@@ -1306,7 +1389,8 @@ impl CosmicTextSystemState {
             let mut font_id = FontId(glyph.metadata);
             let mut loaded_font = self.loaded_font(font_id);
             if loaded_font.font.id() != glyph.font_id {
-                match self.font_id_for_cosmic_id(glyph.font_id) {
+                let same_axes = self.font_id_with_axes(glyph.font_id, font_id);
+                match same_axes.map_or_else(|| self.font_id_for_cosmic_id(glyph.font_id), Ok) {
                     std::result::Result::Ok(resolved_id) => {
                         font_id = resolved_id;
                         loaded_font = self.loaded_font(font_id);
@@ -1518,7 +1602,8 @@ fn find_best_match(
             let mut properties = face_info_into_properties(face_info);
             // DINOREX: a variable font has all the weights of its axis.
             let asked = font.weight.0;
-            if let Some((least, most)) = weight_axis(state.loaded_font(*font_id), face_info.index) {
+            let font_data = state.loaded_font(*font_id).font.data();
+            if let Some((least, most)) = weight_axis(font_data, face_info.index) {
                 properties.weight = font_kit::properties::Weight(asked.clamp(least, most));
             }
             Ok(properties)
@@ -1579,14 +1664,26 @@ fn find_best_match(
     Ok(best_index)
 }
 
-#[cfg(feature = "font-kit")]
-fn weight_axis(font: &LoadedFont, index: u32) -> Option<(f32, f32)> {
-    let face = ttf_parser::RawFace::parse(font.font.data(), index).ok()?;
+fn weight_axis(font: &[u8], index: u32) -> Option<(f32, f32)> {
+    let face = ttf_parser::RawFace::parse(font, index).ok()?;
     let axes = face.table(ttf_parser::Tag::from_bytes(b"fvar"))?;
     let axes = ttf_parser::fvar::Table::parse(axes)?.axes;
-    let is_weight = |axis: &ttf_parser::VariationAxis| axis.tag == ttf_parser::Tag::from_bytes(b"wght");
+    let is_weight =
+        |axis: &ttf_parser::VariationAxis| axis.tag == ttf_parser::Tag::from_bytes(b"wght");
     let axis = axes.into_iter().find(is_weight)?;
     Some((axis.min_value, axis.max_value))
+}
+
+/// Not the date of the content: a package gives an old one to a new file.
+fn has_changed(file: &Path, since: SystemTime) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(since) = since.duration_since(SystemTime::UNIX_EPOCH).ok() else {
+        return false;
+    };
+    std::fs::metadata(file).is_ok_and(|file| {
+        let seconds = i128::from(file.ctime()) * 1_000_000_000;
+        seconds + i128::from(file.ctime_nsec()) >= since.as_nanos() as i128
+    })
 }
 
 /// The file of a font of the system. `None` for one given as bytes.
