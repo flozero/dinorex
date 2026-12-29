@@ -9,6 +9,7 @@ publish.workspace = true
 base64 = "0.22"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+jiff = "1"
 log = "0.4"
 memchr = "2"
 rustix = { version = "1", features = ["fs", "net", "pipe", "process", "rand"] }
