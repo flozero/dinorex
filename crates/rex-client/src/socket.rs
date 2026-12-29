@@ -8,6 +8,7 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::SEC_WEBSOCKET_PROTOCOL;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::{Error, Result};
 
@@ -21,7 +22,13 @@ pub(crate) const PING_EVERY: Duration = Duration::from_secs(25);
 pub(crate) const MAX_SILENCE: u32 = 3;
 
 /// Opens a WebSocket on the server and checks that the server runs as the same user.
-pub(crate) async fn open(path: &Path, endpoint: &str, subprotocol: &'static str) -> Result<Socket> {
+/// Fails when a message is larger than `limits` allow.
+pub(crate) async fn open(
+    path: &Path,
+    endpoint: &str,
+    subprotocol: &'static str,
+    limits: WebSocketConfig,
+) -> Result<Socket> {
     let opening = async {
         let stream = UnixStream::connect(path).await?;
         if stream.peer_cred()?.uid() != rustix::process::getuid().as_raw() {
@@ -34,9 +41,10 @@ pub(crate) async fn open(path: &Path, endpoint: &str, subprotocol: &'static str)
             SEC_WEBSOCKET_PROTOCOL,
             HeaderValue::from_static(subprotocol),
         );
-        let (socket, _) = tokio_tungstenite::client_async(request, stream)
-            .await
-            .map_err(handshake_error)?;
+        let (socket, _) =
+            tokio_tungstenite::client_async_with_config(request, stream, Some(limits))
+                .await
+                .map_err(handshake_error)?;
         Ok(socket)
     };
     match tokio::time::timeout(OPEN_TIMEOUT, opening).await {

@@ -26,7 +26,7 @@ const QUEUE: usize = 64;
 /// A part of a terminal's stream, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TerminalOutput {
-    /// A picture of the whole terminal, in Ghostty's snapshot format. Always comes first, and
+    /// A picture of the whole terminal, in Ghostty's snapshot format. Comes before any output, and
     /// again when the stream had to start over: then it replaces everything before it.
     Snapshot(Bytes),
     /// What the program wrote.
@@ -102,12 +102,8 @@ impl Rex {
         // The app may have opened it before the server gave its id.
         let same = |other: &BlockId| self.known(other) == block;
         let mut streams = lock(&self.shared.streams);
-        let sender = match streams.find(session, same) {
-            Some(door) => door.enter(sender).err(),
-            None => Some(sender),
-        };
         // Nobody reads this terminal yet, or its stream has just ended.
-        if let Some(sender) = sender {
+        if let Err(sender) = streams.enter(session, same, sender) {
             let door = Arc::new(Door::default());
             streams.add(session.clone(), block.clone(), &door);
             let _ = door.enter(sender);

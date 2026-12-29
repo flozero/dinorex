@@ -75,6 +75,17 @@ impl Rex {
         session.ok_or(Error::Unknown("session"))
     }
 
+    /// The session, once these ids are the ones it has. In one step: the answer with the server's
+    /// ids can come at any time.
+    fn session_with(&self, id: &SessionId, ids: &mut [&mut Arc<str>]) -> Result<Arc<Session>> {
+        let model = self.shared.model();
+        for id in ids {
+            model.names.fix(id);
+        }
+        let session = model.state().session(id).cloned();
+        session.ok_or(Error::Unknown("session"))
+    }
+
     /// The server's id of a block, if it has one already.
     pub(crate) fn known(&self, block: &BlockId) -> BlockId {
         let mut block = block.clone();

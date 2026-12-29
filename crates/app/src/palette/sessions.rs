@@ -1,6 +1,6 @@
 //! Change Session: choose a session, or type the name of a new one.
 
-use super::{Choice, Content, Then};
+use super::{Choice, Content, GoTo, Scope, Then};
 use crate::actions;
 use crate::windows;
 use crate::workspace::Workspace;
@@ -30,6 +30,9 @@ impl Sessions {
 
 impl Workspace {
     pub fn toggle_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if Settings::get(cx).one_switcher {
+            return self.toggle_page(GoTo::new(Scope::Sessions), None, window, cx);
+        }
         let button = self.openers.sessions.clone();
         self.toggle_page(Sessions::new(cx), Some(button), window, cx);
     }
@@ -54,12 +57,14 @@ impl Workspace {
 
 impl Content for Sessions {
     fn page(&self, workspace: &Workspace, cx: &App) -> Page {
-        let state = workspace.core().read(cx).state();
+        let core = workspace.core().read(cx);
+        let state = core.state();
         let sessions = state.sessions.iter().map(|session| {
             let is_shown = workspace.session_id() == Some(&session.id);
             Item::new(session.id.to_string(), session.label.clone())
                 .keywords(session.id.to_string())
                 .checked(is_shown)
+                .marked(!is_shown && core.session_wants_attention(session))
         });
         let mut sections = vec![Section::new(sessions.collect())];
         // A typed name has a row of its own that creates it.

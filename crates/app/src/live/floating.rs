@@ -140,7 +140,7 @@ fn a_pane_docks_when_the_layout_is_empty(cx: &mut TestAppContext) {
         .close_block(&lab.session, &last, Duration::ZERO)
         .unwrap();
     app.rest();
-    assert_eq!(floating(&lab.view()), [float.clone()]);
+    assert_eq!(floating(&lab.view()), std::slice::from_ref(&float));
 
     app.run(0, "pane.float");
     app.rest();

@@ -71,7 +71,8 @@
 //! # Files, tunnels, sound
 //!
 //! Some blocks of Rex have no window: this client is their other end, and makes them when it
-//! needs them. Everything here stops when its handle is dropped.
+//! needs them. A tunnel or a sound stops when its handle is dropped. A copy or a drop goes on: only
+//! [`TransferControl::cancel`] and [`Rex::close`] stop it.
 //!
 //! - **Files**: [`Rex::upload`] and [`Rex::download`] give a [`Transfer`], a future with its
 //!   progress and a [`TransferControl`] that cancels it. They never replace a file: the copy gets

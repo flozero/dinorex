@@ -4,7 +4,7 @@ use super::page::{CHANGED, is_shown, place_title};
 use super::screen::Screen;
 use dinorex_ui::controls::{card, card_section, setting_row};
 use dinorex_ui::settings::list::{self, Page, Setting};
-use dinorex_ui::{Settings, TextRole, Theme, Typography};
+use dinorex_ui::{TextRole, Theme, Themes, Typography, can_reset};
 use gpui::{AnyElement, App, Context, IntoElement, Styled, Window, div, prelude::*, px};
 
 /// The pages that are more than their settings, and the words that find them.
@@ -29,20 +29,28 @@ const PAGES: [(Page, &str); 4] = [
 
 fn is_found(setting: &Setting, search: &str, cx: &App) -> bool {
     let is_found = match search == CHANGED {
-        true => setting.is_ready() && setting.is_changed(Settings::get(cx)),
+        true => setting.is_ready() && can_reset(setting, cx),
         false => setting.matches(search),
     };
     is_found && is_shown(setting, cx)
 }
 
-fn pages(search: &str) -> impl Iterator<Item = Page> {
+/// The page of the themes is found by the name of each theme too.
+fn pages(search: &str, themes: &Themes) -> Vec<Page> {
     let search = search.to_lowercase();
-    let found = PAGES.into_iter().filter(move |(_, words)| {
-        search
+    let has_theme = themes
+        .iter()
+        .any(|theme| theme.name.to_lowercase().contains(search.trim()));
+    let mut found = Vec::new();
+    for (page, words) in PAGES {
+        let has_words = search
             .split_whitespace()
-            .all(|searched| words.split(' ').any(|word| word.starts_with(searched)))
-    });
-    found.map(|(page, _)| page)
+            .all(|searched| words.split(' ').any(|word| word.starts_with(searched)));
+        if has_words || (page == Page::Themes && has_theme) {
+            found.push(page);
+        }
+    }
+    found
 }
 
 impl Screen {
@@ -67,7 +75,7 @@ impl Screen {
                 cards.push(card_section(title, card().children(rows)).into_any_element());
             }
         }
-        let pages = pages(search).map(|page| {
+        let pages = pages(search, Themes::get(cx)).into_iter().map(|page| {
             setting_row(page.title())
                 .search(search.to_owned())
                 .on_open(cx.listener(move |this, _, window, cx| this.go(page.into(), window, cx)))
@@ -101,8 +109,8 @@ impl Screen {
         let found = list::settings().filter(|setting| is_found(setting, &search, cx));
         let found: Vec<_> = found.collect();
         if found.is_empty() {
-            if let Some(page) = pages(&search).next() {
-                self.go(page.into(), window, cx);
+            if let Some(page) = pages(&search, Themes::get(cx)).first() {
+                self.go((*page).into(), window, cx);
             }
             return;
         }
@@ -124,9 +132,10 @@ mod tests {
 
     #[test]
     fn a_page_is_found_by_what_is_on_it() {
-        let found = |search: &str| pages(search).collect::<Vec<_>>();
+        let found = |search: &str| pages(search, &Themes::default());
         assert_eq!(found("restart"), [Page::Server]);
         assert_eq!(found("import gho"), [Page::Themes]);
+        assert_eq!(found("catppuccin mo"), [Page::Themes]);
         assert_eq!(found("version"), [Page::Server, Page::General]);
         assert_eq!(found("import restart"), []);
     }

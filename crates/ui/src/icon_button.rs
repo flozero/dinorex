@@ -3,10 +3,19 @@
 use crate::controls::focus_ring;
 use crate::{AnimationStyle, Icon, Metrics, Motion, Theme, Tooltip};
 use gpui::{
-    App, ClickEvent, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    RenderOnce, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+    App, ClickEvent, Div, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Pixels, RenderOnce, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
+    px,
 };
 use gpui_base::motion::transition;
+
+const DOT: Pixels = px(6.);
+
+/// The small dot that says that something waits for the user.
+pub fn attention_dot(cx: &App) -> Div {
+    let accent = Theme::get(cx).palette.accent;
+    div().flex_none().size(DOT).rounded_full().bg(accent)
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Place {
@@ -27,6 +36,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: Icon) -> IconButton {
         active: false,
         accent: false,
         disabled: false,
+        dot: false,
         tooltip: None,
         on_click: None,
     }
@@ -40,6 +50,7 @@ pub struct IconButton {
     active: bool,
     accent: bool,
     disabled: bool,
+    dot: bool,
     tooltip: Option<Tooltip>,
     on_click: Option<OnClick>,
 }
@@ -77,6 +88,12 @@ impl IconButton {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// A dot on the icon: something behind the button waits for the user.
+    pub fn dot(mut self, dot: bool) -> Self {
+        self.dot = dot;
         self
     }
 
@@ -130,8 +147,12 @@ impl RenderOnce for IconButton {
             false => theme.surfaces.button_hover.opacity(hover),
         };
 
+        // At the top right of the icon.
+        let corner = (size - icon_size) / 2. - DOT / 2.;
+        let dot = attention_dot(cx).absolute().top(corner).right(corner);
         div()
             .id(self.id)
+            .relative()
             .flex()
             .flex_none()
             .items_center()
@@ -149,6 +170,7 @@ impl RenderOnce for IconButton {
                     .view(icon_size)
                     .text_color(color.opacity(icon_opacity)),
             )
+            .children(self.dot.then_some(dot))
             .on_hover(move |is_hovered, _, cx| {
                 hovered.update(cx, |hovered, cx| {
                     *hovered = *is_hovered;

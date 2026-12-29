@@ -89,8 +89,10 @@ struct Handle {
 }
 
 impl Handle {
+    /// The list can be shorter than when the menu opened: a theme was deleted.
     fn opened(&self, cx: &App) -> Option<usize> {
-        self.menu.read(cx).open
+        let last = self.labels.len().checked_sub(1)?;
+        Some(self.menu.read(cx).open?.min(last))
     }
 
     fn set(&self, open: Option<usize>, cx: &mut App) {
@@ -226,13 +228,9 @@ impl RenderOnce for MenuButton {
             on_change: self.on_change,
             on_try: self.on_try,
         };
-        let Menu {
-            focus,
-            button,
-            open,
-            ..
-        } = menu.read(cx);
-        let (focus, target, open) = (focus.clone(), button.clone(), *open);
+        let open = handle.opened(cx);
+        let Menu { focus, button, .. } = menu.read(cx);
+        let (focus, target) = (focus.clone(), button.clone());
         // Tab or another window took the focus away.
         if open.is_some() && !focus.is_focused(window) {
             let handle = handle.clone();

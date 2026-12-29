@@ -2274,3 +2274,21 @@ mod display_mode_tests {
         );
     }
 }
+
+// HERDR: the desktop gives a token with a click on a notification.
+#[cfg(feature = "wayland")]
+static ACTIVATION_TOKEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The next window that is activated uses this token of the desktop, which proves that the user
+/// asked for it.
+#[cfg(feature = "wayland")]
+pub fn set_activation_token(token: String) {
+    if let Ok(mut place) = ACTIVATION_TOKEN.lock() {
+        *place = Some(token);
+    }
+}
+
+#[cfg(feature = "wayland")]
+pub(crate) fn take_activation_token() -> Option<String> {
+    ACTIVATION_TOKEN.lock().ok()?.take()
+}

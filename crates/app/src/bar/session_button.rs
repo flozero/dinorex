@@ -2,14 +2,15 @@
 
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::{
-    AnimationStyle, Icon, Metrics, Motion, TextRole, Theme, Tooltip, Typography, fading_text,
-    text_width,
+    AnimationStyle, Icon, Metrics, Motion, TextRole, Theme, Tooltip, Typography, attention_dot,
+    fading_text, text_width,
 };
 use gpui::{
     AnyElement, App, Entity, IntoElement, MouseButton, MouseDownEvent, Pixels, SharedString,
     Window, div, prelude::*, px,
 };
 use gpui_base::motion::transition;
+use rex_client::Session;
 
 const LEADING: Pixels = px(9.);
 const ICON: Pixels = px(18.);
@@ -38,6 +39,10 @@ pub fn session_button(
     let open = state.is_picking("sessions");
     let named = state.session_id().cloned().map(Named::Session);
     let opener = state.openers.sessions.clone();
+    let core = state.core().read(cx);
+    let mut others = core.state().sessions.iter();
+    let is_other = |session: &Session| Some(&session.id) != state.session_id();
+    let waits = others.any(|other| is_other(other) && core.session_wants_attention(other));
     let asked = named.as_ref().and_then(|named| state.asked_about(named));
 
     let hovered = window.use_keyed_state("session-button-hover", cx, |_, _| false);
@@ -75,6 +80,13 @@ pub fn session_button(
                 .w(ICON)
                 .child(Icon::Session.view(px(15.)).text_color(icon)),
         )
+        .relative()
+        .children(waits.then(|| {
+            // At the top right of the icon.
+            let dot = attention_dot(cx).absolute();
+            dot.left(LEADING + ICON - px(4.))
+                .top((metrics.tab_track_height - ICON) / 2.)
+        }))
         .children(name.map(|name| div().flex_1().min_w_0().child(fading_text(name))))
         .child(opener.mark())
         .children(asked.map(|target| target.mark()))

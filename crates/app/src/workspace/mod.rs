@@ -27,14 +27,17 @@ pub use placement::clamp_sidebar;
 pub use popup::{OpenPopup, Popup};
 pub use rename::Named;
 
+use crate::activity::ActivityPopup;
 use crate::core::{self, Core};
 use crate::failure;
 use crate::hints::Hints;
+use crate::hover_card::HoverCard;
 use crate::keymap::{self, Keys};
 use crate::palette::{Openers, Palette};
 use crate::prompts;
 use crate::reveal::Reveal;
 use crate::settings::Panel;
+use crate::welcome;
 use crate::windows::{self, WindowMemory};
 use carry::Sent;
 use dinorex_term_view::TerminalView;
@@ -74,6 +77,12 @@ pub struct Workspace {
     /// screen.
     target: Option<Named>,
     popup: Option<OpenPopup>,
+    pub(crate) activity_popup: Option<Entity<ActivityPopup>>,
+    /// The popup fades out.
+    pub(crate) activity_closes: bool,
+    /// The sidebar shows the activity in place of the tabs.
+    pub(crate) sidebar_activity: bool,
+    pub(crate) hover_card: HoverCard,
     pub(crate) palette: Option<Palette>,
     pub openers: Openers,
     pub(crate) panel: Panel,
@@ -108,6 +117,8 @@ pub struct Workspace {
     ignores_text: bool,
     pub(crate) hints: Hints,
     places: places::Places,
+    /// The tab that the user looks at, until the window is behind another one.
+    visited: Option<WindowId>,
     /// The window it is in.
     pub(crate) id: gpui::WindowId,
     fullscreen: bool,
@@ -149,7 +160,11 @@ impl Workspace {
             this.follow_questions(window, cx)
         })
         .detach();
-        cx.on_release(|this, cx| this.leave_questions(cx)).detach();
+        cx.on_release(|this, cx| {
+            this.stop_trying(cx);
+            this.leave_questions(cx);
+        })
+        .detach();
         let shortcut = crate::actions::shortcut("client.notice.dismiss", cx);
         let id = window.window_handle().window_id();
         windows::set(id, remembered.clone(), cx);
@@ -167,6 +182,10 @@ impl Workspace {
             clicked_shown: false,
             target: None,
             popup: None,
+            activity_popup: None,
+            activity_closes: false,
+            sidebar_activity: false,
+            hover_card: HoverCard::default(),
             palette: None,
             openers: Openers::default(),
             panel: Panel::default(),
@@ -197,6 +216,7 @@ impl Workspace {
             ignores_text: false,
             hints: Hints::default(),
             places: places::Places::default(),
+            visited: None,
             id,
             fullscreen: remembered.fullscreen,
             remembered,
@@ -208,9 +228,29 @@ impl Workspace {
             }
         })
         .detach();
+        // Such as a button that goes away once it is pressed: the keyboard goes to what is around
+        // it, a sheet or a panel.
+        cx.on_focus_lost(window, |this, window, cx| {
+            let around = window.focus_lost_restore_target(cx);
+            match around.filter(|around| *around != this.focus) {
+                Some(around) => around.focus(window, cx),
+                None => this.take_focus(window, cx),
+            }
+        })
+        .detach();
         this.take_focus(window, cx);
         this.follow(window, cx);
         this
+    }
+
+    /// Every window shows the theme or the setting that this one was trying.
+    fn stop_trying(&self, cx: &mut App) {
+        if let Some(settings) = self.settings() {
+            settings.update(cx, |settings, cx| settings.closed(cx));
+        }
+        if self.palette.is_some() {
+            dinorex_ui::cancel_preview(cx);
+        }
     }
 
     pub fn core(&self) -> &Entity<Core> {
@@ -296,6 +336,11 @@ impl Workspace {
         self.notices.update(cx, |area, cx| area.show(notice, cx));
     }
 
+    /// What the open menu is about, or what a script has named.
+    pub fn target(&self) -> Option<&Named> {
+        self.target.as_ref()
+    }
+
     pub fn is_picked(&self, id: &WindowId) -> bool {
         self.selection.contains(id)
     }
@@ -334,9 +379,10 @@ impl Workspace {
         if gone && state.is_connected() {
             let next = self.recent.pop();
             self.session = next.or_else(|| Some(state.sessions.first()?.id.clone()));
-            let folder = self.core.read(cx).folder_to_open.is_some();
+            let core = self.core.read(cx);
+            let opens_something = core.folder_to_open.is_some() || core.is_first_run;
             let welcome = self.core.update(cx, |core, _| core.welcome());
-            if self.session.is_none() && welcome && !folder {
+            if self.session.is_none() && welcome && !opens_something {
                 self.new_session(None, cx);
             }
         }
@@ -345,6 +391,7 @@ impl Workspace {
             if let Some(folder) = folder {
                 self.open_folder(folder, cx);
             }
+            self.welcome_new_user(cx);
         }
 
         // For the other windows: what this one shows decides who follows the server.
@@ -365,8 +412,12 @@ impl Workspace {
         }
         let title = match session.and_then(|session| Some((session, self.tab(session)?))) {
             Some((session, tab)) => {
-                if window.is_window_active() && !self.is_elsewhere(&tab.id, cx) {
-                    self.core.update(cx, |core, cx| core.show(tab, cx));
+                let is_seen = window.is_window_active() && !self.is_elsewhere(&tab.id, cx);
+                let visited = std::mem::replace(&mut self.visited, is_seen.then(|| tab.id.clone()));
+                if is_seen {
+                    let is_visit = visited != self.visited;
+                    self.core
+                        .update(cx, |core, cx| core.show(tab, is_visit, cx));
                 }
                 let title = self.core.read(cx).tab(tab).title.plain();
                 format!("{title} – {}", session.label)
@@ -375,10 +426,24 @@ impl Workspace {
         };
         window.set_window_title(&title);
         self.remember(cx);
-        self.note_place(cx);
+        self.note_place(window.is_window_active(), cx);
         self.follow_questions(window, cx);
         self.follow_palette(window, cx);
         cx.notify();
+    }
+
+    /// Opens the onboarding the very first time, once the types of blocks are known.
+    fn welcome_new_user(&mut self, cx: &mut Context<Self>) {
+        let core = self.core.read(cx);
+        if !core.is_first_run || core.state().catalog.types.is_empty() {
+            return;
+        }
+        self.core.update(cx, |core, _| core.is_first_run = false);
+        match welcome::is_known(self, cx) {
+            true => welcome::show(self, cx),
+            false if self.session.is_none() => self.new_session(None, cx),
+            false => {}
+        }
     }
 
     /// Uses the ids of the server for what was created here, once it has answered.
@@ -457,7 +522,20 @@ impl Workspace {
         });
     }
 
+    /// Shows a session, on a tab that waits for the user if there is one.
     pub fn show_session(&mut self, id: &SessionId, cx: &mut Context<Self>) {
+        if self.session.as_ref() == Some(id) || self.only_tab {
+            return;
+        }
+        self.enter_session(id, cx);
+        let found = self.session(cx);
+        let blocked = found.and_then(|found| self.core.read(cx).blocked_tab(&found));
+        if let Some(tab) = blocked {
+            self.go_to(id, &tab, cx);
+        }
+    }
+
+    fn enter_session(&mut self, id: &SessionId, cx: &mut Context<Self>) {
         if self.session.as_ref() == Some(id) || self.only_tab {
             return;
         }
@@ -478,8 +556,9 @@ impl Workspace {
         if self.only_tab {
             return;
         }
+        self.hover_card = HoverCard::default();
         self.selection.clear();
-        self.show_session(session, cx);
+        self.enter_session(session, cx);
         self.show_tab(Some(tab.clone()), cx);
         let is_active = |found: Arc<Session>| found.active_window.as_ref() == Some(tab);
         if self.find(session, cx).is_some_and(is_active) {
@@ -530,7 +609,7 @@ impl Workspace {
 
     pub fn new_tab(&mut self, session: &SessionId, cx: &mut Context<Self>) {
         self.selection.clear();
-        self.show_session(session, cx);
+        self.enter_session(session, cx);
         let found = self.session(cx);
         let tab = found.as_ref().and_then(|session| self.tab(session));
         let beside = tab.and_then(|tab| tab.focused_block.clone());

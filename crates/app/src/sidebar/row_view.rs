@@ -55,7 +55,7 @@ impl Sidebar {
         let hover = hover_share(&tab.key, state.hovered && !state.selected, window, cx);
         let named = Named::Tab(session.clone(), tab.id.clone());
 
-        let surfaces = &Theme::get(cx).surfaces;
+        let surfaces = Theme::get(cx).surfaces.clone();
         let ink = Ink::of_tab(state.selected || state.picked, cx);
         let fill = div()
             .absolute()
@@ -76,6 +76,7 @@ impl Sidebar {
         };
 
         let icon = metrics.sidebar_icon;
+        let icons = deck(tab, icon, window, cx);
         let text_x = metrics.sidebar_title_x + deck_extra(tab, icon, cx);
         let asked = self.workspace.read(cx).asked_about(&named);
         let shortcut = shown_shortcut(part(&tab.key, "shortcut"), state.shortcut, window, cx);
@@ -111,13 +112,16 @@ impl Sidebar {
             .id(part(&tab.key, "row"))
             .relative()
             .size_full()
+            .when(state.hovered, |row| {
+                row.child(self.workspace.read(cx).openers.card.mark())
+            })
             .child(fill)
             .child(
                 div()
                     .absolute()
                     .left(px(9.5))
                     .top((metrics.sidebar_row_height - icon - px(2.)) / 2.)
-                    .child(deck(tab, icon, cx)),
+                    .child(icons),
             )
             .child(
                 div()
@@ -131,7 +135,7 @@ impl Sidebar {
                     .child(text),
             )
             .child(end.children(shortcut))
-            .on_hover(self.follow_hover(&tab.key, cx));
+            .on_hover(self.follow_tab(&tab.key, named.clone(), cx));
         let (press, menu) = (named.clone(), named.clone());
         row.on_mouse_down(
             MouseButton::Left,
@@ -155,7 +159,7 @@ impl Sidebar {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let named = named.clone();
-        close_button(part(key, "close-row"), CLOSE, color, cx)
+        close_button(&self.workspace, part(key, "close-row"), CLOSE, color, cx)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| this.close(&named, window, cx)))
     }
@@ -249,7 +253,25 @@ impl Sidebar {
             .into_any_element()
     }
 
-    fn follow_hover(
+    /// The same for a tab, that has a card.
+    fn follow_tab(
+        &self,
+        key: &SharedString,
+        about: Named,
+        cx: &Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static + use<> {
+        let hover = self.follow_hover(key, cx);
+        let workspace = self.workspace.clone();
+        move |hovered, window, cx| {
+            hover(hovered, window, cx);
+            workspace.update(cx, |workspace, cx| match hovered {
+                true => workspace.hover_about(about.clone(), cx),
+                false => workspace.leave_card(cx),
+            });
+        }
+    }
+
+    pub(super) fn follow_hover(
         &self,
         key: &SharedString,
         cx: &Context<Self>,
@@ -267,7 +289,7 @@ impl Sidebar {
         }
     }
 
-    fn open_menu(
+    pub(super) fn open_menu(
         &self,
         about: Named,
     ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static + use<> {

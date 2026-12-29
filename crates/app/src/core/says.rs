@@ -1,51 +1,62 @@
 //! What a pane says of its program in a list, in a word or two: `Done 19h`.
 
 use super::Core;
-use super::tab::{Activity, Badge, activity, badge};
+use super::status::{Kind, Report, all_reports, report};
 use gpui::SharedString;
 use rex_client::BlockId;
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Rank {
-    Done,
-    Failed,
-    Working,
-    Waiting,
-}
-
 /// Of several panes, the greatest one matters most.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Says {
-    rank: Rank,
+    kind: Kind,
     pub text: SharedString,
 }
 
 impl Core {
+    pub fn report(&self, block: &BlockId) -> Option<Report> {
+        report(self.state.blocks.get(block)?, self.shown)
+    }
+
+    /// Everything that programs say in a pane, the main one first.
+    pub fn all_reports(&self, block: &BlockId) -> Vec<(Option<SharedString>, Report)> {
+        let status = self.state.blocks.get(block);
+        status.map_or_else(Vec::new, |status| all_reports(status, self.shown))
+    }
+
     pub fn says(&self, block: &BlockId) -> Option<Says> {
-        let status = self.state.blocks.get(block)?;
-        let age = self.results.get(block).map(|result| result.age);
-        let ended = |word: &str| match age.and_then(short_age) {
+        let report = self.report(block)?;
+        let text = self.sentence(block, &report)?;
+        Some(Says {
+            kind: report.kind,
+            text: text.into(),
+        })
+    }
+
+    /// `None` for a program that does nothing.
+    pub fn sentence(&self, block: &BlockId, report: &Report) -> Option<String> {
+        let ended = |word: &str| match self.age(block) {
             Some(age) => format!("{word} {age}"),
             None => word.to_owned(),
         };
-        let (rank, text) = match (badge(status, false), activity(status)) {
-            (Some(Badge::Blocked), _) => (Rank::Waiting, "Waiting for You".to_owned()),
-            (_, Activity::Working) => (Rank::Working, "Working".to_owned()),
-            (_, Activity::Progress(done)) => (Rank::Working, format!("Working {done}%")),
-            (Some(Badge::Error), _) => (Rank::Failed, ended("Failed")),
-            (Some(Badge::Done), _) => (Rank::Done, ended("Done")),
-            (None, Activity::None) => return None,
-        };
-        Some(Says {
-            rank,
-            text: text.into(),
+        Some(match (report.kind, report.progress) {
+            (Kind::Blocked, _) => "Waiting for You".to_owned(),
+            (Kind::Working, Some(done)) => format!("Working {done}%"),
+            (Kind::Working, None) => "Working".to_owned(),
+            (Kind::Failed, _) => ended("Failed"),
+            (Kind::Done, _) => ended("Done"),
+            (Kind::Idle, _) => return None,
         })
+    }
+
+    /// Since when the result of a pane is there: `19h`.
+    pub fn age(&self, block: &BlockId) -> Option<String> {
+        short_age(self.marks.result(block)?.age)
     }
 }
 
 /// `None` for less than a minute.
-fn short_age(age: Duration) -> Option<String> {
+pub fn short_age(age: Duration) -> Option<String> {
     let minutes = age.as_secs() / 60;
     match minutes {
         0 => None,

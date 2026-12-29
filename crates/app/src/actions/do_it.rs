@@ -14,9 +14,8 @@ use dinorex_term_view::TerminalView;
 use dinorex_ui::settings::{ShownWhen, list};
 use dinorex_ui::{ColorScheme, Notice, NoticeKind, Settings, Theme, Themes, update_settings};
 use gpui::{App, ClipboardItem, Context, Focusable, Window};
-use rex_client::{SessionId, Toward};
+use rex_client::{BlockId, SessionId, Toward, WindowId};
 use serde_json::json;
-use std::path::Path;
 
 type Cx<'a, 'b> = &'a mut Context<'b, Workspace>;
 type WhyNot = Option<&'static str>;
@@ -118,10 +117,14 @@ pub fn change_theme(w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx)
 
 pub fn import_theme(_: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
     let path = args.text("path").unwrap_or_default();
-    if let Err(problem) = settings::import_theme(Path::new(path), cx) {
-        let notice = Notice::new(NoticeKind::Error, "Theme Not Imported").detail(problem);
-        crate::shell::notify(notice, cx);
-    }
+    let imported = settings::import_theme(path.into(), cx);
+    cx.spawn(async move |_, cx| {
+        if let Err(problem) = imported.await {
+            let notice = Notice::new(NoticeKind::Error, "Theme Not Imported").detail(problem);
+            cx.update(|cx| crate::shell::notify(notice, cx));
+        }
+    })
+    .detach();
 }
 
 pub fn switch_mode(_: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
@@ -161,6 +164,51 @@ pub fn reload_config(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
         }
     })
     .detach();
+}
+
+// Activity
+
+/// The tab of the arguments, else the current one.
+fn named_tab(w: &Workspace, args: &Args, cx: &App) -> Option<WindowId> {
+    let current = || w.current_tab(cx).map(|(_, tab)| tab);
+    args.text("window_id").map(WindowId::new).or_else(current)
+}
+
+/// Without argument, it goes from one to the other.
+pub fn mute_tab(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    let Some(tab) = named_tab(w, args, cx) else {
+        return;
+    };
+    w.core().clone().update(cx, |core, cx| {
+        let muted = args.yes("muted").unwrap_or(!core.marks().is_muted(&tab));
+        core.mark(cx, |marks| marks.set_muted(&tab, muted));
+    });
+}
+
+pub fn mark_unread(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    let panes = match (args.text("block_id"), args.text("window_id")) {
+        (Some(pane), _) => vec![BlockId::new(pane)],
+        (None, Some(tab)) => panes_of(w, &WindowId::new(tab), cx),
+        (None, None) => w.panes_to_mark(cx),
+    };
+    w.mark_unread(&panes, args.yes("unread").unwrap_or(true), cx);
+}
+
+fn panes_of(w: &Workspace, tab: &WindowId, cx: &App) -> Vec<BlockId> {
+    let mut sessions = w.core().read(cx).state().sessions.iter();
+    let tab = sessions.find_map(|session| session.window(tab));
+    let panes = tab.into_iter().flat_map(|tab| tab.blocks());
+    panes.map(|pane| pane.id.clone()).collect()
+}
+
+pub fn nothing_unread(w: &Workspace, cx: &App) -> WhyNot {
+    let has_unread = w.has_unread(&w.panes_to_mark(cx), cx);
+    (!has_unread).then_some("There is nothing to mark as read.")
+}
+
+pub fn nothing_waits(w: &Workspace, cx: &App) -> WhyNot {
+    let waits = w.core().read(cx).wants_attention();
+    (!waits).then_some("Nothing waits for you.")
 }
 
 // Sessions

@@ -1,5 +1,7 @@
 //! What a block says about itself: title, folder, running program, reported status.
 
+use std::time::SystemTime;
+
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -66,6 +68,15 @@ pub struct Program {
     pub effective_app: Option<String>,
     pub title: Option<String>,
     pub msg: Option<String>,
+    /// When the program said it.
+    #[serde(default, deserialize_with = "time")]
+    pub updated_at: Option<SystemTime>,
+}
+
+fn time<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<SystemTime>, D::Error> {
+    let text = Option::<String>::deserialize(deserializer)?;
+    let time = text.and_then(|text| text.parse::<jiff::Timestamp>().ok());
+    Ok(time.and_then(|time| time.try_into().ok()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -260,6 +271,19 @@ mod tests {
 
         tracked.event("program_status_removed", 2, &json!({"ids": [""]}));
         assert_eq!(tracked.status.programs.len(), 1);
+    }
+
+    #[test]
+    fn a_report_has_its_time() {
+        let read = |time: Value| {
+            let record = json!({"state": "done", "updated_at": time});
+            Program::deserialize(&record).unwrap().updated_at
+        };
+        let second = std::time::Duration::from_secs(1);
+        let time = read(json!("1970-01-01T00:00:01Z"));
+        assert_eq!(time, Some(SystemTime::UNIX_EPOCH + second));
+        assert_eq!(read(json!("yesterday")), None);
+        assert_eq!(read(Value::Null), None);
     }
 
     #[test]

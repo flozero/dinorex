@@ -42,6 +42,7 @@ macro_rules! svg_set {
 
 svg_set! { Icon in "icons" {
     Activity => "eye",
+    ActivityFilled => "eye-filled",
     Branch => "git-branch",
     Check => "check",
     ChevronDown => "chevron-down",
@@ -71,6 +72,7 @@ svg_set! { Icon in "icons" {
     Microphone => "mic",
     Minimize => "minus",
     Move => "move",
+    Muted => "volume-x",
     Package => "package",
     Person => "user",
     Plug => "plug",

@@ -24,6 +24,8 @@ pub struct Item {
     pub shortcut: Option<SharedString>,
     /// The current choice, or one that is ticked when the page opens.
     pub checked: bool,
+    /// A dot after the title: something in there waits for the user.
+    pub marked: bool,
     /// Shows a `>`.
     pub opens_page: bool,
     /// Why it cannot be chosen now.
@@ -51,6 +53,7 @@ impl Item {
             icon: None,
             shortcut: None,
             checked: false,
+            marked: false,
             opens_page: false,
             disabled: None,
             completion: None,
@@ -89,6 +92,11 @@ impl Item {
 
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
+        self
+    }
+
+    pub fn marked(mut self, marked: bool) -> Self {
+        self.marked = marked;
         self
     }
 
@@ -177,6 +185,10 @@ pub struct Page {
     pub title: Option<SharedString>,
     pub placeholder: SharedString,
     pub mode: Mode,
+    /// Parts of what the page can show, with a pill for each under the field. Ctrl+1 to 9 choose one.
+    pub scopes: Vec<SharedString>,
+    /// The one that is shown.
+    pub scope: usize,
     pub sections: Vec<Section>,
     /// What the field has when the page opens. It is selected, so that typing replaces it.
     pub text: SharedString,

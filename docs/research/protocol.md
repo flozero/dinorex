@@ -64,7 +64,7 @@ RESUME needs no ticket and no control connection. It replays only the missed byt
 
 | Close | Do |
 | --- | --- |
-| 4000 `block closed` | Stop |
+| 4000 `block closed` | Stop. The server closes a block when its program ends, except one that fails in its first moments (0.1 s stays, 0.4 s does not, P). The last output can be missing then |
 | 1013 | New ticket (D) |
 | 1001, or dropped | RESUME, else new ticket |
 | 1008 `data provider unavailable` | Wrong `data_ref_id` for this block (P) |
@@ -171,7 +171,9 @@ Binary messages of raw bytes both ways. **An empty message means "end of my inpu
 | Cut or cancelled upload | Nothing stays: it writes in a hidden folder first |
 | Path in the tar that is absolute, has `..`, or goes through a link | Refused, 4006. Also for hard links. A fifo is skipped |
 | Disk almost full | `too_large`: 2 GB must stay free |
-| `path` of a download | A **pattern**: escape `* ? [ {` with `\`. A folder needs `recursive`. A link at the top is followed |
+| `path` of a download | A **pattern** when it has `*`, `?` or `[`: then put `\` before these three and before `\`. Any other path is read as it is, `{`, `]` and `\` too: an escape there gives `not_found`. A folder needs `recursive`. A link at the top is followed |
+| Names in a download | The last part of each path. Two paths with the same one give `bad_request`. `~` gives the real name of the home folder |
+| `size` and `entries` of a download | Exact: a file that grows meanwhile is cut at the size that was said, and new files are left out |
 | Many copies | 16 can wait per block, then `conflict` |
 | Many small files | About 5 ms each on the server's side, with the `rex` command too |
 

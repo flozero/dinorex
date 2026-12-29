@@ -59,6 +59,9 @@ impl Workspace {
 
     /// Goes to the next tab, or to the one before. After the last one comes the first.
     pub fn step_tab(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if self.activity_popup().is_some() {
+            return self.step_list(forward, cx);
+        }
         let tabs = self.tabs_on_screen(cx);
         let current = self.current_tab(cx);
         let place = tabs.iter().position(|tab| Some(tab) == current.as_ref());

@@ -32,7 +32,8 @@ impl Rex {
         toward: Toward,
         wrap: bool,
     ) -> Result<bool> {
-        let view = self.session(session)?;
+        let from = &mut from.clone();
+        let view = self.session_with(session, &mut [&mut from.0])?;
         let recent = self.shared.model().recent(session);
         let next = view.window_of(from).and_then(|window| {
             let panes = visible_panes(window);
@@ -52,7 +53,8 @@ impl Rex {
         forward: bool,
         wrap: bool,
     ) -> Result<bool> {
-        let view = self.session(session)?;
+        let from = &mut from.clone();
+        let view = self.session_with(session, &mut [&mut from.0])?;
         let window = view.window_of(from);
         let next = window.and_then(|window| window.step(from, forward, wrap));
         self.focus_found(session, next.cloned())

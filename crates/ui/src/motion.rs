@@ -27,6 +27,8 @@ pub enum Motion {
     TabsIn,
     PopupIn,
     PopupOut,
+    /// The tabs of the sidebar give their place to the activity, or take it back.
+    ActivityFade,
     NoticeIn,
     NoticeReplace,
     NoticeOut,
@@ -74,6 +76,7 @@ impl Motion {
             Self::TabsIn => 200,
             Self::PopupIn => 120,
             Self::PopupOut => 100,
+            Self::ActivityFade => 340,
             Self::NoticeIn => 300,
             Self::NoticeReplace => 380,
             Self::NoticeOut => 210,
@@ -85,7 +88,12 @@ impl Motion {
     fn is_fade(self) -> bool {
         matches!(
             self,
-            Self::Hover | Self::PaneHeaderButton | Self::Shortcut | Self::PopupIn | Self::PopupOut
+            Self::Hover
+                | Self::PaneHeaderButton
+                | Self::Shortcut
+                | Self::PopupIn
+                | Self::PopupOut
+                | Self::ActivityFade
         )
     }
 

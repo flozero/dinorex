@@ -27,6 +27,8 @@ const LISTEN_FLAVOR: &str = "com.superlogical.tunnel.listen";
 /// Each connection takes two files of the 1024 that a program can have open. The next ones wait
 /// in the queue of the system or of the server.
 const MAX_CONNECTIONS: usize = 200;
+/// How long to wait before asking again for a block that was not given back.
+const AGAIN: Duration = Duration::from_secs(1);
 
 /// This end of a tunnel.
 enum End {
@@ -153,36 +155,46 @@ impl Running {
         let request = json!({
             "session_id": self.helper.session, "block_ids": [self.helper.block], "mode": "request",
         });
-        let back = async {
-            link.control.call("session.own_block", &request).await?;
-            // The server takes another free port when it starts again.
-            match self.end {
-                End::Listens(_) => Ok(None),
-                End::Connects(_) => address(&self.helper).await.map(Some),
-            }
-        };
-        match back.await {
-            Ok(address) => self.set(|state| {
-                state.phase = TunnelPhase::Open;
-                if let Some(address) = address {
-                    state.address = address;
+        loop {
+            let back = async {
+                link.control.call("session.own_block", &request).await?;
+                // The server takes another free port when it starts again.
+                match self.end {
+                    End::Listens(_) => Ok(None),
+                    End::Connects(_) => address(&self.helper).await.map(Some),
                 }
-            }),
-            // The next link comes when it is back.
-            Err(error) if error.is_connection() => {}
-            Err(error) => {
-                self.count(Err(error));
-                return false;
+            };
+            match back.await {
+                Ok(address) => {
+                    self.set(|state| {
+                        state.phase = TunnelPhase::Open;
+                        if let Some(address) = address {
+                            state.address = address;
+                        }
+                    });
+                    return true;
+                }
+                // The next link comes when it is back.
+                Err(error) if error.is_connection() => return true,
+                Err(error) => {
+                    let is_gone = is_gone(&error);
+                    self.count(Err(error));
+                    if is_gone {
+                        return false;
+                    }
+                    sleep(AGAIN).await;
+                }
             }
         }
-        true
     }
 
     /// A program of this computer connected: the server connects to the target.
     fn dial(&mut self, stream: Stream) {
         let helper = self.helper.clone();
-        self.connections
-            .spawn(async move { relay(open(&helper, &new_connection()?).await?, stream).await });
+        self.connections.spawn(async move {
+            let data = open(&helper, &new_connection()?).await?;
+            relay(data, stream).await
+        });
         self.count(Ok(()));
     }
 
@@ -227,6 +239,15 @@ impl Running {
     }
 }
 
+/// The server answered that the block is not there. Any other error can pass, such as a server that
+/// is slow just after its start.
+fn is_gone(error: &Error) -> bool {
+    matches!(
+        error.code(),
+        Some("bad_request" | "not_found" | "session_not_found" | "method_not_found")
+    )
+}
+
 async fn accept(end: &End) -> io::Result<Stream> {
     match end {
         End::Listens(listener) => listener.accept().await,
@@ -246,4 +267,56 @@ fn new_connection() -> Result<String> {
     filled.map_err(|error| Error::Unable(format!("no random number: {error}")))?;
     let name = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random);
     Ok(format!("conn:{name}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_util::SinkExt;
+    use tokio::time::timeout;
+    use tokio_tungstenite::tungstenite::Message;
+
+    use super::*;
+    use crate::socket::Socket;
+    use crate::testing::{Parts, Place, connect, parts, read};
+
+    async fn answer(server: &mut Socket, mut answer: Value) -> Value {
+        let request = read(server).await;
+        answer["type"] = "response".into();
+        answer["id"] = request["id"].clone();
+        let answer = Message::text(answer.to_string());
+        server.send(answer).await.unwrap();
+        request
+    }
+
+    #[tokio::test]
+    async fn a_slow_answer_does_not_close_the_tunnel() {
+        let (place, listener) = Place::new("tunnel");
+        let Parts { shared, .. } = parts(&place);
+        let mut server = connect(&shared, &listener).await;
+        let route = Route::ToServer {
+            listen: super::super::Listen::port(0),
+            target: Target::port(1),
+        };
+        let (_open, closed) = watch::channel(());
+        let session = SessionId::new("session:1");
+        let starting = start(&shared, &session, route, closed);
+        let made = json!({"payload": {"block_id": "block:1"}});
+        let (state, _) = tokio::join!(starting, answer(&mut server, made));
+        let mut state = state.unwrap();
+        let error = |code: &str, status: u16| json!({"error": {"code": code, "status": status, "message": "no"}});
+        for failed in [error("timeout", 504), error("conflict", 409)] {
+            let request = answer(&mut server, failed).await;
+            assert_eq!(request["method"], "session.own_block");
+            assert_eq!(state.borrow().phase, TunnelPhase::Open);
+        }
+        answer(&mut server, json!({"payload": {}})).await;
+
+        // The same link comes again. Now the block is not there.
+        let link = shared.link().unwrap();
+        shared.link.send_replace(Some(link));
+        answer(&mut server, error("not_found", 404)).await;
+        let closed = state.wait_for(|state| state.phase == TunnelPhase::Closed);
+        let closed = timeout(Duration::from_secs(5), closed).await;
+        assert!(closed.unwrap().is_ok());
+    }
 }

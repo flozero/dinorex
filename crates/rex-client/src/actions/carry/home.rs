@@ -2,12 +2,13 @@
 
 use crate::ids::*;
 use crate::layout::{Anchor, Place};
-use crate::view::{Content, Node, Rect, Session, Side, Window};
+use crate::view::{Block, Content, Node, Rect, Session, Side, Window};
 use crate::{Error, Result};
 
 /// Where a block was.
 pub struct Origin {
-    pub window: WindowId,
+    pub window: Window,
+    pub pane: Block,
     pub next: Option<WindowId>,
     pub home: Home,
     floats: bool,
@@ -27,8 +28,10 @@ pub enum Home {
 impl Origin {
     pub fn of(session: &Session, block: &BlockId) -> Result<Self> {
         let window = session.window_of(block).ok_or(Error::Unknown("block"))?;
+        let pane = window.block(block).ok_or(Error::Unknown("block"))?;
         Ok(Self {
-            window: window.id.clone(),
+            window: window.clone(),
+            pane: pane.clone(),
             next: next_window(session, &window.id),
             home: home(window, block)?,
             floats: window.floats(block),

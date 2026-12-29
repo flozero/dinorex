@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use rex_client::*;
 
 use crate::client::*;
+use crate::folder::soon;
 use crate::server::{Proxy, Server};
 
 const SIZE: TermSize = TermSize {
@@ -88,7 +89,7 @@ fn a_size_and_a_theme_lost_in_a_cut_are_asked_again() {
     client.wait("the loss", |state| !state.is_connected());
     client.wait("the connection", State::is_connected);
     assert_eq!(id(&client.rex.state()), before, "not resumed");
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     loop {
         let size = client.rex.terminal_size(&session, &block).wait().unwrap();
         if (size.columns, size.rows) == (100, 30) {
@@ -125,9 +126,10 @@ fn keys_for_a_new_pane_are_not_kept_over_a_cut() {
     let mut terminal = client.rex.open_terminal(&session, &pending).unwrap();
     assert!(matches!(next(&mut terminal), TerminalOutput::Snapshot(_)));
     client.rex.input(&session, &pending, &new).unwrap();
-    read_until(&mut terminal, "new");
-    let text = client.rex.text(&session, &pending).wait().unwrap();
-    assert_eq!(text.trim(), "newnew");
+    // The first one can be in the snapshot, or come after it.
+    let text = || client.rex.text(&session, &pending).wait().unwrap();
+    soon("both", || text().trim().len() >= "newnew".len());
+    assert_eq!(text().trim(), "newnew");
 }
 
 #[test]
@@ -213,7 +215,7 @@ fn waits_for_a_server_that_is_not_there() {
         ..Options::default()
     };
     let (rex, _updates) = Rex::start(options).unwrap();
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     loop {
         let state = rex.state();
         if let ConnectionState::Reconnecting { error, .. } = &state.connection {

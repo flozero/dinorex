@@ -1,7 +1,7 @@
 //! The files of the user: import, save and remove. Their folder is followed, so nothing else has
 //! to know.
 
-use super::{ThemeFile, Themes, ghostty, read_theme};
+use super::{ThemeFile, Themes, ghostty, is_iterm, read_text, read_theme};
 use crate::settings::files;
 use crate::{TerminalColors, update_settings};
 use gpui::{App, SharedString};
@@ -15,19 +15,28 @@ pub fn import_theme(file: &Path, folder: &Path) -> Result<ThemeFile, String> {
     if copy.exists() {
         return Err(format!("There is already a theme \"{}\".", theme.name));
     }
-    write(&copy, &theme)?;
+    write(&copy, &ghostty::write(&theme))?;
     Ok(ThemeFile {
         file: Some(copy),
         ..theme
     })
 }
 
-fn write(file: &Path, theme: &ThemeFile) -> Result<(), String> {
-    files::write_safely(file, &ghostty::write(theme))
+fn write(file: &Path, text: &str) -> Result<(), String> {
+    files::write_safely(file, text)
         .map_err(|error| format!("The theme cannot be written: {error}."))
 }
 
-/// Writes a theme with new colors, and maybe another name: the settings follow it.
+/// The text of a theme, in the format that we write.
+fn text_of(file: &Path) -> Result<String, String> {
+    match is_iterm(file) {
+        true => Ok(ghostty::write(&read_theme(file)?)),
+        false => read_text(file).map_err(|error| format!("The theme cannot be read: {error}.")),
+    }
+}
+
+/// Writes a theme with new colors, and maybe another name: the settings follow it. What else is in
+/// its file stays.
 pub fn save_theme(
     theme: &ThemeFile,
     name: &str,
@@ -35,15 +44,26 @@ pub fn save_theme(
     folder: &Path,
     cx: &mut App,
 ) -> Result<(), String> {
-    let old = theme.file.as_deref();
+    let old = theme.file.as_deref().filter(|old| old.exists());
     check_name(name, theme, Themes::get(cx))?;
     let saved = ThemeFile {
         name: name.to_owned().into(),
         colors,
         ..theme.clone()
     };
-    let file = folder.join(name);
-    write(&file, &saved)?;
+    let file = match old {
+        Some(old) if theme.name == name && !is_iterm(old) => old.to_owned(),
+        _ => folder.join(name),
+    };
+    // It can have a mistake: it is then not one of the themes.
+    if old != Some(&file) && file.exists() {
+        return Err(format!("There is already a file \"{name}\"."));
+    }
+    let text = match old {
+        Some(old) => ghostty::rewrite(&text_of(old)?, theme, &saved)?,
+        None => ghostty::write(&saved),
+    };
+    write(&file, &text)?;
     if let Some(old) = old.filter(|old| **old != *file) {
         std::fs::remove_file(old)
             .map_err(|error| format!("The old file cannot be removed: {error}."))?;
@@ -54,7 +74,7 @@ pub fn save_theme(
     add_theme(
         ThemeFile {
             file: Some(file),
-            ..saved
+            ..ghostty::parse(name, &text)?
         },
         cx,
     );
@@ -173,5 +193,56 @@ mod tests {
     #[test]
     fn a_copy_has_a_free_name() {
         assert_eq!(free_name("Nord", &Themes::default()), "Nord Copy");
+    }
+
+    /// Saves `Mine.conf` with another text color, once `edit` has changed the file by hand.
+    fn save_after(edit: &str, name: &str, cx: &mut TestAppContext) -> (String, ThemeFile) {
+        let folder = test_folder("by-hand");
+        let file = folder.join("Mine.conf");
+        std::fs::write(&file, MINE).unwrap();
+        let theme = read_theme(&file).unwrap();
+        std::fs::write(&file, edit).unwrap();
+        cx.update(|cx| {
+            crate::init(Settings::default(), cx);
+            let mut colors = theme.colors.clone();
+            colors.foreground = 0xabcdef;
+            save_theme(&theme, name, colors, &folder, cx).unwrap();
+        });
+        let theme = read_folder(&folder).0.remove(0);
+        let text = std::fs::read_to_string(theme.file.as_ref().unwrap()).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+        (text, theme)
+    }
+
+    #[gpui::test]
+    fn what_was_edited_by_hand_stays(cx: &mut TestAppContext) {
+        let edit = "# Mine\nbackground = #111111\nforeground=ddeeff\nfont-size = 13\n";
+        let (text, theme) = save_after(edit, "Mine", cx);
+        assert!(text.contains("# Mine\nbackground = #111111\nforeground = #abcdef\nfont-size"));
+        // It has no cursor: its color was the one of the text, and stays as the user saw it.
+        assert_eq!(theme.colors.cursor, 0xddeeff);
+        assert_eq!(theme.file.unwrap().file_name().unwrap(), "Mine.conf");
+        // The same with another name.
+        let (text, theme) = save_after(edit, "Yours", cx);
+        assert!(text.starts_with("# Mine\nbackground = #111111\n"));
+        assert_eq!(theme.name, "Yours");
+    }
+
+    #[gpui::test]
+    fn a_file_with_a_mistake_is_not_written_over(cx: &mut TestAppContext) {
+        let folder = test_folder("broken");
+        let broken = folder.join("Broken");
+        std::fs::write(&broken, "background = red\n").unwrap();
+        cx.update(|cx| {
+            crate::init(Settings::default(), cx);
+            let theme = Themes::get(cx).find("Nord").unwrap().copy("Broken".into());
+            let saved = save_theme(&theme, "Broken", theme.colors.clone(), &folder, cx);
+            assert!(saved.unwrap_err().contains("already"));
+        });
+        assert_eq!(
+            std::fs::read_to_string(&broken).unwrap(),
+            "background = red\n"
+        );
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

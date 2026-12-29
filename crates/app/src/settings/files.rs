@@ -5,25 +5,38 @@ use super::screen::Screen;
 use crate::core::Core;
 use crate::keymap;
 use dinorex_ui::settings::list;
-use dinorex_ui::themes::{self, ThemeFile};
-use dinorex_ui::{Settings, change_setting};
-use gpui::{App, ClipboardItem, Context, Entity, PathPromptOptions, Window};
+use dinorex_ui::themes;
+use dinorex_ui::{Notice, NoticeKind, Settings, change_setting};
+use gpui::{App, AppContext, ClipboardItem, Context, Entity, PathPromptOptions, Task, Window};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-/// Opens a file or a folder with the app of the system. A file that is not there yet is made
-/// first: the user wants to write in it.
+/// Opens a file or a folder with the app of the system.
 pub fn open_file(file: &Path, cx: &mut App) {
-    if !file.exists() {
-        let written = match file.extension().is_some_and(|ending| ending == "json") {
-            true => dinorex_ui::settings::files::write_safely(file, "{}\n"),
-            false => std::fs::create_dir_all(file),
-        };
-        if let Err(error) = written {
-            eprintln!("dinorex: {} cannot be made: {error}", file.display());
-        }
+    if file.exists() {
+        return cx.open_with_system(file);
     }
-    cx.open_with_system(file);
+    let detail = format!("{} does not exist.", short(file));
+    let notice = Notice::new(NoticeKind::Info, "No File Yet").detail(detail);
+    crate::shell::notify(notice, cx);
+}
+
+/// The same for `settings.json`. It is made first: the user wants to write in it.
+pub fn open_settings_file(file: &Path, cx: &mut App) {
+    if !file.exists()
+        && let Err(error) = dinorex_ui::settings::files::write_safely(file, "{}\n")
+    {
+        eprintln!("dinorex: {} cannot be made: {error}", file.display());
+    }
+    open_file(file, cx);
+}
+
+/// The same for the folder of the themes.
+pub fn open_themes_folder(folder: &Path, cx: &mut App) {
+    if let Err(error) = std::fs::create_dir_all(folder) {
+        eprintln!("dinorex: {} cannot be made: {error}", folder.display());
+    }
+    open_file(folder, cx);
 }
 
 /// `~/.config/dinorex/settings.json`.
@@ -36,15 +49,19 @@ pub fn short(file: &Path) -> String {
     }
 }
 
-/// Imports a theme, and uses it for light or for dark, as its background is.
-pub fn import_theme(file: &Path, cx: &mut App) -> Result<ThemeFile, String> {
-    let folder = themes::themes_folder().ok_or("There is no folder for themes.")?;
-    let theme = themes::import_theme(file, &folder)?;
-    let setting = theme_setting(theme.is_dark());
-    let name = theme.name.clone();
-    themes::add_theme(theme.clone(), cx);
-    change_setting(setting, name.as_ref().into(), cx)?;
-    Ok(theme)
+/// Imports a theme, and uses it for light or for dark, as its background is. The user can give any
+/// file: the windows do not wait for it.
+pub fn import_theme(file: PathBuf, cx: &mut App) -> Task<Result<(), String>> {
+    cx.spawn(async move |cx| {
+        let folder = themes::themes_folder().ok_or("There is no folder for themes.")?;
+        let theme = cx.background_spawn(async move { themes::import_theme(&file, &folder) });
+        let theme = theme.await?;
+        cx.update(|cx| {
+            let (setting, name) = (theme_setting(theme.is_dark()), theme.name.clone());
+            themes::add_theme(theme, cx);
+            change_setting(setting, name.as_ref().into(), cx)
+        })
+    })
 }
 
 impl Screen {
@@ -57,12 +74,21 @@ impl Screen {
     ) {
         self.problem = None;
         self.go(list::Page::Themes.into(), window, cx);
-        for file in files {
-            if let Err(problem) = import_theme(file, cx) {
-                self.problem = Some(problem.into());
-            }
-        }
         cx.notify();
+        let files = files.to_vec();
+        cx.spawn(async move |this, cx| {
+            for file in files {
+                let imported = cx.update(|cx| import_theme(file, cx));
+                if let Err(problem) = imported.await {
+                    // It fails when the window has closed.
+                    let _ = this.update(cx, |this, cx| {
+                        this.problem = Some(problem.into());
+                        cx.notify();
+                    });
+                }
+            }
+        })
+        .detach();
     }
 
     pub(super) fn choose_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {

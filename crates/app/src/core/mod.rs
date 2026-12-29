@@ -4,35 +4,47 @@
 //! [`Core::rex`]: the state shows their result at once. News that are not in the state, such as
 //! bells or new panes, come as events: subscribe to the entity.
 
+mod activity;
 mod balance;
 mod closing;
 mod emptied;
 pub mod kinds;
 mod known_programs;
 mod link;
+mod marks;
+mod news;
 mod programs;
 mod recent;
 mod says;
 mod screens;
 mod server;
+mod status;
 mod tab;
 mod titles;
 
+pub use activity::{Entry, Group};
 pub use closing::Concern;
-pub use tab::{Activity, Badge, Tab};
+pub use marks::Marks;
+pub use news::{News, What};
+#[cfg(test)]
+pub use status::tests as status_tests;
+pub use status::{Activity, Badge, Kind, Report};
+pub use tab::Tab;
 pub use titles::{Title, short_path};
 
 use crate::failure;
+use crate::windows;
 use dinorex_ui::Settings;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, SharedString};
 use rex_client::{
     BlockId, BlockSpec, Made, Options, Reopened, Reply, Result, Rex, SessionId, State, Update,
     Window, WindowId,
 };
+use status::Shown;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The server may still be bringing something back when the time for it is over.
 const LATE_UNDO: Duration = Duration::from_secs(10);
@@ -44,7 +56,8 @@ pub struct Core {
     state: Arc<State>,
     home: String,
     shell_titles: titles::ShellTitles,
-    results: tab::Results,
+    marks: Marks,
+    shown: Shown,
     recent: recent::Recent,
     screens: screens::Screens,
     link: link::Link,
@@ -61,6 +74,9 @@ pub struct Core {
     welcomed: bool,
     /// The folder of the command line, until a window opens a tab there.
     pub folder_to_open: Option<PathBuf>,
+    /// The onboarding has not opened by itself yet.
+    pub is_first_run: bool,
+    started: SystemTime,
 }
 
 /// Things that were closed together.
@@ -84,6 +100,9 @@ pub enum ServerStart {
 /// Everything but `Update::Changed`, which is a plain notification of the entity.
 impl EventEmitter<Update> for Core {}
 
+/// What programs tell the user.
+impl EventEmitter<News> for Core {}
+
 /// A shell that knows where this app is: `rex app` runs it from there.
 pub fn shell(cx: &App) -> BlockSpec {
     static APP: LazyLock<Option<String>> = LazyLock::new(|| {
@@ -102,7 +121,8 @@ pub fn shell(cx: &App) -> BlockSpec {
 }
 
 impl Core {
-    pub fn start(options: Options, cx: &mut App) -> Result<Entity<Self>> {
+    pub fn start(options: Options, marks: Marks, cx: &mut App) -> Result<Entity<Self>> {
+        let shown = Shown::new(Settings::get(cx));
         let socket = options.socket.clone();
         let same_computer = options.same_computer;
         let (rex, mut updates) = Rex::start(options)?;
@@ -113,7 +133,8 @@ impl Core {
             same_computer,
             home: std::env::var("HOME").unwrap_or_default(),
             shell_titles: Default::default(),
-            results: Default::default(),
+            marks,
+            shown,
             recent: Default::default(),
             screens: Default::default(),
             link: Default::default(),
@@ -125,14 +146,25 @@ impl Core {
             server_start: Default::default(),
             welcomed: false,
             folder_to_open: None,
+            is_first_run: false,
+            started: SystemTime::now(),
         });
         core.update(cx, |core, cx| {
             core.cut(cx);
+            cx.observe_global::<Settings>(|core, cx| {
+                let shown = Shown::new(Settings::get(cx));
+                if std::mem::replace(&mut core.shown, shown) != shown {
+                    cx.notify();
+                }
+            })
+            .detach();
             // The server forgets what this client closed: no session has to wait any more.
             let leave = |core: &mut Self, cx: &mut Context<Self>| {
                 core.emptied.let_go();
                 core.refresh(cx);
-                async {}
+                let rex = core.rex.clone();
+                // Once the windows are gone: it can wait for the files of a stopped copy.
+                async move { rex.close() }
             };
             cx.on_app_quit(leave).detach();
         });
@@ -266,21 +298,55 @@ impl Core {
         }
     }
 
-    /// Where a pane is.
     /// Whether the server is on this computer.
     pub fn is_same_computer(&self) -> bool {
         self.same_computer
     }
 
+    pub fn short_folder(&self, block: &BlockId) -> Option<SharedString> {
+        let folder = self.folder(block)?;
+        Some(short_path(&folder, &self.home).into())
+    }
+
+    /// Where a pane is.
     pub fn folder(&self, block: &BlockId) -> Option<String> {
         titles::folder(self.state.blocks.get(block)?)
     }
 
-    /// The panes of this window are on screen: their results are no longer news.
-    pub fn show(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.results.show(window) {
-            cx.notify();
+    /// The panes of this window are on screen: their results are no longer news. `is_visit`: they
+    /// were not on screen a moment ago.
+    pub fn show(&mut self, window: &Window, is_visit: bool, cx: &mut Context<Self>) {
+        let was_unread = is_visit && self.marks.visit(window);
+        if self.marks.see(window) || was_unread {
+            self.marks_changed(cx);
         }
+    }
+
+    /// The user is in this pane.
+    pub fn visit(&mut self, pane: &BlockId) {
+        self.recent.visit(pane);
+    }
+
+    /// To sort by: of these panes, how long ago the user was in one. 0 is now.
+    pub fn last_use<'a>(&self, panes: impl Iterator<Item = &'a rex_client::Block>) -> usize {
+        let uses = panes.map(|pane| self.recent.last_use(&pane.id));
+        uses.min().unwrap_or(usize::MAX)
+    }
+
+    pub fn marks(&self) -> &Marks {
+        &self.marks
+    }
+
+    /// Lets the user mark panes and tabs, and take results out of Activity.
+    pub fn mark(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Marks)) {
+        change(&mut self.marks);
+        self.marks_changed(cx);
+    }
+
+    fn marks_changed(&self, cx: &mut Context<Self>) {
+        cx.notify();
+        // It reads this entity.
+        cx.defer(windows::save);
     }
 
     /// True the first time only, whatever window asks.
@@ -344,6 +410,7 @@ impl Core {
             Update::Failed { action, error, .. } if failure::matters(action, error) => {
                 failure::tell(error, cx)
             }
+            Update::Block { block, event, .. } => self.hear(block, event, cx),
             _ => {}
         }
         cx.emit(update);
@@ -356,7 +423,7 @@ impl Core {
         }
         self.name_tabs();
         self.shell_titles.update(&self.state);
-        self.results.update(&self.state);
+        self.follow_programs(&before, cx);
         self.recent.update(&self.state);
         self.screens.update(&self.state);
         self.follow_link(cx);

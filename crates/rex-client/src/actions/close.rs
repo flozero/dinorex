@@ -53,7 +53,8 @@ impl Rex {
 
     /// The window used before the active one, if `window` is active.
     fn window_before(&self, session: &SessionId, window: &WindowId) -> Result<Option<WindowId>> {
-        let view = self.session(session)?;
+        let window = &mut window.clone();
+        let view = self.session_with(session, &mut [&mut window.0])?;
         if view.active_window.as_ref() != Some(window) {
             return Ok(None);
         }

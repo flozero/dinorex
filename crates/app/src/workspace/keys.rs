@@ -312,8 +312,13 @@ impl Workspace {
     /// A menu waits for a choice. The settings are over the panes. In the palette, only the
     /// shortcuts of lists, of text and of other pages work.
     fn popup_lets(&self, action: &str) -> bool {
-        if self.picker().is_some() {
-            return action == "client.palette.toggle"
+        let is_activity = self.activity_popup().is_some();
+        if is_activity && matches!(action, "client.tab.next" | "client.tab.previous") {
+            return true;
+        }
+        if is_activity || self.picker().is_some() {
+            return action.starts_with("client.sidebar.")
+                || action == "client.palette.toggle"
                 || action.starts_with("client.list.")
                 || action == "client.key_hints.show"
                 || actions::opens_page(action)

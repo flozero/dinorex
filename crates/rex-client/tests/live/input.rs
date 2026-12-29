@@ -1,6 +1,7 @@
 use rex_client::*;
 
 use crate::client::*;
+use crate::folder::soon;
 use crate::server::Server;
 
 /// Shows what the program receives, with control characters visible.
@@ -29,16 +30,8 @@ fn the_server_encodes_what_the_user_does() {
     let modes = r"\033[?1002h\033[?1006h\033[?1004h\033[?2004h";
     let (session, block) = client.session("a", &echo(modes));
     let mut terminal = client.rex.open_terminal(&session, &block).unwrap();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !client
-        .rex
-        .text(&session, &block)
-        .wait()
-        .unwrap()
-        .contains("ready")
-    {
-        assert!(std::time::Instant::now() < end);
-    }
+    // The stream must be there before what it has to show.
+    read_until(&mut terminal, "ready");
 
     let ctrl_c = Key {
         mods: Mods {
@@ -94,16 +87,8 @@ fn a_drag_without_mouse_reports_selects_on_the_server() {
     let server = Server::start();
     let client = Client::connect(&server.socket());
     let (session, block) = client.session("a", &printing("one two three"));
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !client
-        .rex
-        .text(&session, &block)
-        .wait()
-        .unwrap()
-        .contains("three")
-    {
-        assert!(std::time::Instant::now() < end);
-    }
+    let text = || client.rex.text(&session, &block).wait().unwrap();
+    soon("the text", || text().contains("three"));
     for (action, x) in [
         (MouseAction::Press, 0),
         (MouseAction::Motion, 3),
@@ -144,29 +129,20 @@ fn a_large_paste_arrives_in_one_piece() {
     let text = lines(1_500_000);
     let paste = client.rex.paste_large(&session, &block, text.clone());
     paste.wait().unwrap();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while std::fs::metadata(&file).unwrap().len() < text.len() as u64 {
-        assert!(std::time::Instant::now() < end, "the paste did not come");
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    let size_there = || std::fs::metadata(&file).unwrap().len();
+    soon("the paste", || size_there() >= text.len() as u64);
     assert!(std::fs::read(&file).unwrap() == text.as_bytes());
 
     // The longest one that goes as an input, of characters that take more room on their way.
     let mut size = 600_000;
     while !client.rex.takes_paste(&"\"".repeat(size)) {
-        size -= 100;
+        size -= 1000;
     }
     assert!(size > 500_000);
     let longest = Input::Paste("\"".repeat(size));
     client.rex.input(&session, &block, &longest).unwrap();
     let whole = (text.len() + size) as u64;
-    while std::fs::metadata(&file).unwrap().len() < whole {
-        assert!(
-            std::time::Instant::now() < end,
-            "the longest one did not come"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    soon("the longest one", || size_there() >= whole);
 
     let paste = client.rex.paste_large(&session, &block, lines(2_200_000));
     assert_eq!(paste.wait().unwrap_err().code(), Some("refused"));

@@ -127,7 +127,7 @@ impl Workspace {
     pub fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(screen) = self.settings().cloned() {
             self.panel.is_open = false;
-            screen.update(cx, |screen, cx| screen.closed(window, cx));
+            screen.update(cx, |screen, cx| screen.closed(cx));
             self.take_focus(window, cx);
             cx.notify();
         }

@@ -30,9 +30,9 @@ pub const SECTIONS: &[Section] = &[
             number(
                 "interface.tabs.count",
                 "Icons on a tab",
-                range(1., 5., 1., ""),
+                range(0., 5., 1., ""),
             )
-            .about("The most icons of panes that a tab shows.")
+            .about("The most icons of panes that a tab shows. With 0, only its dot.")
             .words("program tiles count")
             .feature("tab-icons-show-tab-icons")
             .ready(field!(tab_icon_count)),

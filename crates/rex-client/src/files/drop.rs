@@ -8,6 +8,7 @@ use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::task::spawn_blocking;
 
 use super::pack::Source;
 use super::send::{send, sources};
@@ -134,8 +135,12 @@ async fn item(content: Dropped, near: bool, meter: &Meter) -> Result<Item> {
             return Ok(Item { item, source });
         }
         Dropped::Path(path) if near => {
-            let source = Source::new(&path)?;
-            let whole = std::path::absolute(&path).map_err(|error| Error::file(&path, &error))?;
+            // Only its name and its size: nothing is copied, so nothing is counted.
+            let looking = spawn_blocking(move || {
+                let whole = std::path::absolute(&path).map_err(|e| Error::file(&path, &e))?;
+                Ok::<_, Error>((Source::new(&path)?, whole))
+            });
+            let (source, whole) = looking.await.map_err(|_| Error::Closed)??;
             let mut item = describe(&source);
             item["path"] = whole.to_str().unwrap_or_default().into();
             let source = Some(source);
