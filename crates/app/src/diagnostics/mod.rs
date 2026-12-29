@@ -64,7 +64,7 @@ impl Rates {
             Some(worked.as_secs_f32() / time * 100.)
         };
         let worked = |process: &Option<Process>| process.map(|process| process.worked);
-        let gpu = |gpu: &Option<Gpu>| gpu.as_ref().map(|gpu| gpu.worked);
+        let gpu = |gpu: &Option<Gpu>| gpu.as_ref()?.worked;
         Self {
             frames: count(before.frames, after.frames),
             app: share(worked(&before.app), worked(&after.app)),
