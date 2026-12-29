@@ -40,6 +40,7 @@ pub(crate) enum Event {
     /// A type of block came, went or changed.
     BlockTypesChanged,
     KnownHostsChanged,
+    TailscaleChanged,
     Perform(Perform),
     Prompt(Prompt),
     PromptEnded {
@@ -90,6 +91,7 @@ pub(crate) fn parse(event: Value) -> Option<Event> {
         },
         "block_creators_changed" => Event::BlockTypesChanged,
         "hosts_changed" => Event::KnownHostsChanged,
+        "tailscale_status_changed" => Event::TailscaleChanged,
         "client_perform_requested" => Event::Perform(Perform::deserialize(payload).ok()?),
         "client_prompt_requested" => match Prompt::deserialize(&payload) {
             Ok(prompt) => Event::Prompt(prompt),

@@ -31,6 +31,8 @@ pub enum Topic {
     Said(HostId, BlockId),
     /// Many panes at once.
     Crowd,
+    /// The one of the server of this computer.
+    Tailscale,
 }
 
 #[derive(Clone, Debug, PartialEq)]

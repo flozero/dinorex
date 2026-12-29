@@ -15,7 +15,7 @@ use crate::ids::*;
 use crate::known_hosts;
 use crate::news::handle_events;
 use crate::rex::Options;
-use crate::shared::{Link, Shared, lock};
+use crate::shared::{Link, Shared, Update, lock};
 use crate::state::ConnectionState;
 use crate::sync::start;
 use crate::{Error, Result};
@@ -146,6 +146,7 @@ impl Serving {
         set_connection(shared, ConnectionState::Connected);
         catalog::refresh(shared, link.clone());
         known_hosts::refresh(shared, link);
+        shared.update(Update::TailscaleChanged);
         Ok((control, events))
     }
 }

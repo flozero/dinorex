@@ -238,13 +238,13 @@ pub const SECTIONS: &[Section] = &[
             )
             .words("tailscale")
             .feature("system-notifications-tailscale-device-approval")
-            .later(5),
+            .ready(field!(tells_tailscale_approval)),
             switch("notifications.tailscale.failures", "Tailscale fails")
                 .feature("system-notifications-tailscale-failures")
-                .later(5),
+                .ready(field!(tells_tailscale_failures)),
             switch("notifications.tailscale.sign_in", "Tailscale needs a login")
                 .feature("system-notifications-tailscale-sign-in")
-                .later(5),
+                .ready(field!(tells_tailscale_sign_in)),
         ],
         more: None,
     },

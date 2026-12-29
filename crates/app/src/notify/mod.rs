@@ -9,6 +9,7 @@ mod desktop;
 mod open;
 mod pace;
 mod rules;
+pub mod tailscale;
 mod texts;
 
 pub use desktop::{Click, Event, Notification, Order, Topic};
@@ -16,7 +17,7 @@ pub use desktop::{Click, Event, Notification, Order, Topic};
 pub use open::open_pane;
 
 use crate::core::{Core, Kind, News, Report, What};
-use crate::hosts;
+use crate::hosts::{self, HERE};
 use crate::shell;
 use crate::windows;
 use crate::workspace::Workspace;
@@ -66,6 +67,7 @@ struct Notifier {
     turn: u64,
     last_sound: Option<Instant>,
     chosen: Chosen,
+    tailscale: tailscale::Watch,
     _news: Vec<Subscription>,
 }
 
@@ -92,6 +94,7 @@ enum About {
     },
     /// The [`Core::unique`] of each pane.
     Crowd(HashSet<SharedString>),
+    Tailscale,
 }
 
 /// What the settings say of the sounds.
@@ -151,6 +154,7 @@ pub fn start_with(outputs: Outputs, cx: &mut App) {
         turn: 0,
         last_sound: None,
         chosen: Chosen::new(Settings::get(cx)),
+        tailscale: Default::default(),
     });
     notifier.update(cx, |this, cx| this.follow_hosts(cx));
     cx.set_global(Shared(notifier.clone()));
@@ -190,6 +194,9 @@ impl Notifier {
                 this.hear(&core, news, cx)
             });
             let changes = cx.observe(&core, |this, _, cx| this.tidy(cx));
+            if *core.read(cx).host() == HERE && core.read(cx).is_same_computer() {
+                self.follow_tailscale(&core, cx);
+            }
             self.cores.push((core, [news, changes]));
         }
         self.tidy(cx);
@@ -370,7 +377,8 @@ impl Notifier {
             About::Pane {
                 kind: Some(Kind::Failed),
                 ..
-            } => NoticeKind::Warning,
+            }
+            | About::Tailscale => NoticeKind::Warning,
             _ => NoticeKind::Info,
         };
         let notice = Notice::new(icon, title)
@@ -423,15 +431,13 @@ impl Notifier {
         }
         let front = windows::front(cx);
         let is_old = |shown: &Shown| {
-            let About::Pane {
-                core: of,
-                pane,
-                kind,
-                ..
-            } = &shown.about
-            else {
+            let (of, pane, kind) = match &shown.about {
+                About::Pane {
+                    core, pane, kind, ..
+                } => (core, pane, kind),
                 // The crowd is about the whole app.
-                return shown.on_desktop && front.is_some();
+                About::Crowd(_) => return shown.on_desktop && front.is_some(),
+                About::Tailscale => return false,
             };
             if !self.cores.iter().any(|(known, _)| known == of) {
                 return true;
@@ -474,6 +480,7 @@ impl Notifier {
                 ..
             } => open::open_pane(core, session, pane, click.token, cx),
             About::Crowd(_) => open::open_activity(click.token, cx),
+            About::Tailscale => open::open_server_page(click.token, cx),
         }
     }
 }
@@ -507,5 +514,6 @@ fn notice_topic(topic: &Topic) -> String {
         Topic::Status(host, pane) => format!("status {host} {pane}"),
         Topic::Said(host, pane) => format!("said {host} {pane}"),
         Topic::Crowd => "crowd".to_owned(),
+        Topic::Tailscale => "tailscale".to_owned(),
     }
 }

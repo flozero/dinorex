@@ -5,6 +5,7 @@ use crate::hosts::HostId;
 use crate::quick_terminal;
 use crate::shell::Shell;
 use crate::windows;
+use dinorex_ui::settings::list::Page;
 use gpui::{App, Entity, WindowHandle};
 use rex_client::{BlockId, SessionId};
 
@@ -48,6 +49,25 @@ pub fn open_activity(token: Option<String>, cx: &mut App) {
             shell
                 .workspace
                 .update(cx, |workspace, cx| workspace.show_activity(window, cx));
+        });
+    });
+}
+
+/// The page of the settings about the server of this computer.
+pub fn open_server_page(token: Option<String>, cx: &mut App) {
+    cx.defer(move |cx| {
+        let Some(shell) = windows::with_tabs(cx) else {
+            return;
+        };
+        bring_in_front(shell, token, cx);
+        // Coming in front closes the settings.
+        cx.defer(move |cx| {
+            // It fails only when the window has just closed.
+            let _ = shell.update(cx, |shell, window, cx| {
+                shell.workspace.update(cx, |workspace, cx| {
+                    workspace.open_settings(Some(Page::Server.into()), window, cx)
+                });
+            });
         });
     });
 }

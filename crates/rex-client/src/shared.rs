@@ -52,6 +52,9 @@ pub enum Update {
     },
     /// Ask for the keymap again, unless the one in use has this hash.
     KeymapChanged { hash: Option<String> },
+    /// The Tailscale of the server may be in another state, or the client has just connected.
+    /// `server.status` says it.
+    TailscaleChanged,
     /// Someone asks the app to perform one of its actions. Answer with [`crate::Rex::answer`].
     Perform(Perform),
     /// An action asks the user something. Answer with [`crate::Rex::answer`].

@@ -7,6 +7,7 @@ use crate::core::Badge;
 use crate::hosts::HERE;
 use crate::notify::{self, Click, Event, Notification, Order, Outputs, Topic};
 use base64::prelude::*;
+use dinorex_ui::settings::list::Page;
 use dinorex_ui::{ActivityGrouping, Sound, ToolbarPlacement};
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{VisualTestContext, px};
@@ -579,4 +580,53 @@ fn the_card_of_a_tab_waits_then_goes_to_its_pane(cx: &mut TestAppContext) {
         test.app.cx.run_until_parked();
         assert_eq!(shown(&mut test), expected);
     }
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn tailscale_tells_when_it_needs_the_user(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.comes_to_the_front();
+    let outside = Outside::start(&mut test);
+    let says = |test: &mut Keyboard, state: &str, error: Option<&str>| {
+        test.a_second_later();
+        let cx = &mut test.app.cx;
+        cx.update(|cx| notify::tailscale::says(state, error, cx));
+        test.app.rest();
+    };
+    // The server of the test has said that it is off.
+    let end = std::time::Instant::now() + PATIENCE;
+    while !test.app.cx.update(|cx| notify::tailscale::is_known(cx)) {
+        assert!(std::time::Instant::now() < end);
+        test.app.settle();
+    }
+    says(&mut test, "running", None);
+    assert_eq!(test.app.notice(0), None);
+    says(&mut test, "needs_login", None);
+    let notice = test.app.notice(0);
+    assert_eq!(notice.as_deref(), Some("Tailscale Needs You to Sign In"));
+    says(&mut test, "running", None);
+    assert_eq!(test.app.notice(0), None);
+
+    test.app
+        .change_settings(|settings| settings.tells_tailscale_failures = false);
+    says(&mut test, "starting", Some("no network"));
+    assert_eq!(test.app.notice(0), None);
+
+    // Without a window in front, the desktop shows it, and a click opens the page.
+    test.goes_to_the_background();
+    says(&mut test, "needs_machine_approval", None);
+    let orders = outside.orders();
+    assert!(
+        matches!(&orders[..], [Order::Show(shown)] if shown.topic == Topic::Tailscale),
+        "{orders:?}"
+    );
+    outside.click(&Topic::Tailscale);
+    test.app.rest();
+    let page = test.app.workspace(0, |workspace, _, cx| {
+        workspace
+            .settings()
+            .map(|settings| settings.read(cx).page())
+    });
+    assert_eq!(page, Some(Page::Server));
 }

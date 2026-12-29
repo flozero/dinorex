@@ -169,6 +169,9 @@ pub struct Settings {
     pub system_notifications: bool,
     /// Programs can ask for a notification.
     pub program_notifications: bool,
+    pub tells_tailscale_sign_in: bool,
+    pub tells_tailscale_approval: bool,
+    pub tells_tailscale_failures: bool,
     pub sounds: bool,
     /// From 0 to 1.
     pub sound_volume: f32,
@@ -333,6 +336,9 @@ impl Default for Settings {
             activity_grouping: ActivityGrouping::default(),
             system_notifications: true,
             program_notifications: true,
+            tells_tailscale_sign_in: true,
+            tells_tailscale_approval: true,
+            tells_tailscale_failures: true,
             sounds: true,
             sound_volume: 0.6,
             when_working: StatusAlerts {

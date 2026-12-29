@@ -85,6 +85,7 @@ fn handle_event(shared: &Arc<Shared>, seq: u64, event: Event) {
             // The keymap has the keys of the blocks too. Its new hash is not known.
             shared.update(Update::KeymapChanged { hash: None });
         }
+        Event::TailscaleChanged => shared.update(Update::TailscaleChanged),
         Event::KnownHostsChanged => {
             if let Ok(link) = shared.link() {
                 known_hosts::refresh(shared, link);
