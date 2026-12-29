@@ -18,7 +18,7 @@ To upgrade a crate later, import the new pristine tarball and replay only the `f
 
 | Crate | Path | Base Version | Patches | Notes |
 | --- | --- | --- | ---: | --- |
-| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 19 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
+| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 21 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
 | `gpui-pre-wgpu` | `vendor/gpui-pre-wgpu` | `0.3.14` | 7 | Updated `0.3.8 -> 0.3.14` |
 | `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 19 | Updated `0.3.8 -> 0.3.14` |
 | `gpui-pre-apple` | `vendor/gpui-pre-apple` | `0.3.14` | 5 | Updated `0.3.8 -> 0.3.14` (A1 narrowed; A3 moved from `gpui-pre-macos`; A4 backports zed `#67486` `CADisplayLink`; A5 adds the activity check for M11) |
@@ -59,6 +59,7 @@ Pristine import commit: `chore(vendor): import gpui-pre 0.3.14`
 | G18 | `fix(vendor): carry a drag of the app from window to window` *(dinorex)* | Adds `Window::start_window_drag`, `Window::start_file_drag`, `Window::drag_picture` and, for tests, `Window::dragged_files`, with their contract in `window_drag.rs`, and `ExternalItem` for text and images that another program drags over the window. | Tabs go from one window to another, and text dropped on a terminal is pasted. | **Missing** (only files come in, and a drag stays in its window). | Hidden compositor: a tab dragged out makes a window, then goes back. | Upstream drags values between windows. |
 | G19 | `fix(vendor): tell interceptors about held keys` *(dinorex)* | Adds `KeystrokeEvent::is_held`, set for interceptors. | A list that takes keys before the rest of the window must not choose or close with an Enter held from before it opened. | **Missing**. | `dinorex-ui` `picker::control` tests. | Upstream tells it in `KeystrokeEvent`. |
 | G20 | `feat(vendor): say whether a font family is there` *(dinorex)* | Adds `TextSystem::has_family`. |
+| G21 | `feat(vendor): show what a parsed SVG holds` *(dinorex)* | Adds `ParsedSvg::tree`. | A small SVG can ask for a huge pattern or for many layers, and an allocation that fails stops the app: `dinorex` counts them before it draws. | **Missing** (the field is private). | `dinorex` `look::svg` tests. | Upstream limits the memory of a drawing. |
 
 ---
 

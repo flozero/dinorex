@@ -1382,6 +1382,7 @@ dependencies = [
 name = "dinorex"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "dinorex-term-view",
  "dinorex-ui",
  "futures",

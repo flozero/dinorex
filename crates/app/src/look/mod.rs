@@ -3,6 +3,7 @@
 //! What comes from another machine is copied in memory only.
 
 mod read;
+mod svg;
 mod view;
 
 use crate::actions::Args;
