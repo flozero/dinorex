@@ -297,6 +297,12 @@ impl TextSystem {
         names
     }
 
+    /// Whether a font family can be loaded, without a fallback.
+    // DINOREX: `resolve_font` does not say when it takes another font.
+    pub fn has_family(&self, family: &SharedString) -> bool {
+        self.platform_text_system.font_id(&font(family.clone())).is_ok()
+    }
+
     /// Add a font's data to the text system.
     ///
     /// Cached font resolution and line layouts are invalidated after installation.
