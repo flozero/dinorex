@@ -410,7 +410,7 @@ fn the_first_ids_still_work_after_the_answer() {
 /// Cuts the connection at each request of a carry, before the server gets it or before its
 /// answer. Everything must then be as before, or at its new place.
 #[track_caller]
-fn check_cuts(carry: impl Fn(&Scene)) {
+fn check_cuts(carry: impl Fn(&Scene) -> Result<(), Error>) {
     let panes = |scene: &Scene| {
         [&scene.a, &scene.b].map(|id| {
             let shape = shape(&scene.client.server_view(id));
@@ -428,7 +428,11 @@ fn check_cuts(carry: impl Fn(&Scene)) {
             let before = panes(&scene);
             let connections = scene.proxy.connections();
             scene.proxy.cut_after(message, lost);
-            carry(&scene);
+            match carry(&scene) {
+                // Another message of the client came first, and took the cut.
+                Err(Error::NotConnected) if scene.proxy.was_cut() => {}
+                sent => sent.unwrap(),
+            }
             scene.client.wait("the end or the cut", |state| {
                 scene.proxy.was_cut() || state.sessions.iter().all(|session| session.settled)
             });
@@ -460,7 +464,7 @@ fn check_cuts(carry: impl Fn(&Scene)) {
                 }
                 panes
             };
-            carry(&whole);
+            carry(&whole).unwrap();
             whole.settle();
             let expected = numbers(&whole, panes(&whole));
             assert_eq!(numbers(&scene, now), expected, "{lost:?} {message}");
@@ -481,7 +485,7 @@ fn a_cut_does_not_leave_a_pane_halfway_to_a_window() {
         let sent = scene
             .rex()
             .carry_block_out(&scene.a, pane, &scene.b, None, true);
-        sent.unwrap();
+        sent.map(drop)
     });
 }
 
@@ -496,10 +500,7 @@ fn a_cut_does_not_leave_a_pane_halfway_to_a_split() {
             panic!("not split");
         };
         let edge = place(Anchor::Split(all.id.clone()), Side::Before);
-        scene
-            .rex()
-            .carry_block(&scene.a, pane, &scene.b, &edge)
-            .unwrap();
+        scene.rex().carry_block(&scene.a, pane, &scene.b, &edge)
     });
 }
 
@@ -519,7 +520,7 @@ fn a_cut_does_not_leave_a_merge_halfway() {
         let sent = scene
             .rex()
             .carry_windows_into(&scene.a, &windows, &scene.b, &into);
-        sent.unwrap();
+        sent.map(drop)
     });
 }
 
