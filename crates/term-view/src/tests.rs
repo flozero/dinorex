@@ -425,3 +425,19 @@ fn only_a_yes_gives_the_clipboard(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     assert!(used.view.read_with(cx, |view, _| view.prompt.is_none()));
 }
+
+#[gpui::test]
+fn a_large_paste_does_not_block_what_follows(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    side.inputs.try_iter().for_each(drop);
+    let large = ClipboardItem::new_string("x".repeat(1_500_000));
+    side.view.update(cx, |view, cx| {
+        view.paste_from(gpui::Task::ready(Some(large)), None, cx);
+        view.type_input(text("b"), cx);
+    });
+    rest(cx);
+    // There is no server here.
+    let failed = TerminalEvent::PasteFailed(rex_client::Error::NotConnected);
+    assert!(side.events.try_iter().any(|event| event == failed));
+    assert_eq!(side.inputs.try_iter().collect::<Vec<_>>(), [text("b")]);
+}

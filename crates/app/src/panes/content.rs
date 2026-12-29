@@ -134,6 +134,7 @@ impl PaneContent {
                 self.workspace
                     .update(cx, |workspace, cx| workspace.notify(notice, cx));
             }
+            TerminalEvent::PasteFailed(error) => crate::failure::tell(error, cx),
             // Titles, bells and ends of programs are in the state of the core.
             _ => {}
         }

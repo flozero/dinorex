@@ -50,6 +50,8 @@ pub enum TerminalEvent {
     Closed(Option<String>),
     /// The server does not take a paste this large.
     PasteTooLarge,
+    /// A large paste did not arrive.
+    PasteFailed(rex_client::Error),
 }
 
 pub struct TerminalView {

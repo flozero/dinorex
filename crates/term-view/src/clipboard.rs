@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
+use dinorex_term::ScrollTo;
 use gpui::{AppContext, ClipboardItem, Context, Keystroke, Task, Window};
 use rex_client::{Input, Key, KeyAction};
 
@@ -12,8 +13,8 @@ use crate::paste;
 use crate::prompt::Prompt;
 use crate::view::{TerminalEvent, TerminalView};
 
-/// The server does not take a larger one as an input.
-const LARGEST: usize = 1_000_000;
+/// The server does not take a larger one as an input: it goes another way.
+const LARGEST_INPUT: usize = 1_000_000;
 
 impl TerminalView {
     pub(crate) fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
@@ -105,15 +106,38 @@ impl TerminalView {
             }
             return;
         };
-        if text.len() > LARGEST {
-            cx.emit(TerminalEvent::PasteTooLarge);
-        } else if paste::is_risky(&text, self.frame.modes.bracketed_paste) {
+        if paste::is_risky(&text, self.frame.modes.bracketed_paste) {
             self.prompt = Some(Prompt::Paste(text));
             cx.notify();
         } else {
-            self.before_typing(cx);
-            self.terminal.input(&Input::Paste(text));
+            self.paste_now(text, cx);
         }
+    }
+
+    /// Nothing is asked any more.
+    pub(crate) fn paste_now(&mut self, text: String, cx: &mut Context<Self>) {
+        self.before_typing(cx);
+        if text.len() <= LARGEST_INPUT {
+            return self.terminal.input(&Input::Paste(text));
+        }
+        self.terminal.clear_selection();
+        self.terminal.scroll(ScrollTo::Bottom);
+        let sent = self.rex.paste_large(&self.session, &self.block, text);
+        // What is typed waits until the server has all of it.
+        self.steps.reading = Some(cx.spawn(async move |view, cx| {
+            let sent = sent.await;
+            let _ = view.update(cx, |view, cx| {
+                view.steps.reading = None;
+                match sent {
+                    Err(error) if error.code() == Some("refused") => {
+                        cx.emit(TerminalEvent::PasteTooLarge);
+                    }
+                    Err(error) => cx.emit(TerminalEvent::PasteFailed(error)),
+                    Ok(()) => {}
+                }
+                view.go_on(cx);
+            });
+        }));
     }
 }
 

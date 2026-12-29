@@ -6,7 +6,6 @@ use gpui::{
     AnyElement, App, Context, Div, Hsla, IntoElement, Keystroke, MouseButton, SharedString,
     Stateful, Window, div, prelude::*, px,
 };
-use rex_client::Input;
 
 use crate::clipboard_read::Request;
 use crate::links::target_text;
@@ -86,10 +85,7 @@ impl TerminalView {
     fn accept_prompt(&mut self, cx: &mut Context<Self>) {
         match self.prompt.take() {
             // What was typed since the paste still waits behind it.
-            Some(Prompt::Paste(text)) => {
-                self.before_typing(cx);
-                self.terminal.input(&Input::Paste(text));
-            }
+            Some(Prompt::Paste(text)) => self.paste_now(text, cx),
             Some(Prompt::Link(target)) => cx.emit(TerminalEvent::Open(target)),
             Some(Prompt::ReadClipboard(request)) => self.give_clipboard(request, cx),
             None => {}
