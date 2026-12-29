@@ -6,6 +6,7 @@ use super::row_view::RowState;
 use super::rows::{Group, Held, Placed, place, reveal};
 use crate::core::Tab;
 use crate::drag::{LIFTED_OPACITY, drag};
+use crate::window_frame::content_size;
 use crate::workspace::matches;
 use dinorex_ui::{Metrics, Motion, Settings};
 use gpui::{AnyElement, App, Context, Pixels, SharedString, Window, div, point, prelude::*, px};
@@ -112,13 +113,14 @@ impl Sidebar {
         (views, height)
     }
 
-    /// Scrolls to the selected tab when it is another one than before.
+    /// Scrolls to the selected tab when it is another one than before, or when the window has
+    /// another height.
     fn reveal_selected(
         &mut self,
         listed: &[Listed],
         placed: &[Placed],
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        window: &Window,
+        cx: &Context<Self>,
     ) {
         let selected = self.workspace.read(cx).tab_id();
         let row = listed.iter().zip(placed).find_map(|(listed, placed)| {
@@ -126,16 +128,16 @@ impl Sidebar {
             let index = tabs.position(|tab| Some(&tab.id) == selected)?;
             Some((&listed.tabs[index].key, placed.tabs[index]))
         });
-        let Some((key, y)) = row.filter(|(key, _)| self.revealed.as_ref() != Some(*key)) else {
+        let Some((key, y)) = row else {
             return;
         };
-        let list = self.scroll.bounds().size.height;
-        if list <= px(0.) {
-            // The height is only known once it is drawn.
-            return cx.on_next_frame(window, |_, _, cx| cx.notify());
-        }
-        self.revealed = Some(key.clone());
         let metrics = Metrics::get(cx);
+        let list = content_size(window).height - metrics.sidebar_header - metrics.sidebar_footer;
+        let revealed = Some((key.clone(), list));
+        if self.revealed == revealed {
+            return;
+        }
+        self.revealed = revealed;
         let top = y + metrics.sidebar_list_top - metrics.sidebar_header;
         let row = top..top + metrics.sidebar_row_height;
         let scrolled = reveal(row, list, -self.scroll.offset().y);

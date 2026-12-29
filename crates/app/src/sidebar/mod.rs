@@ -26,8 +26,8 @@ pub struct Sidebar {
     /// The width when the edge was pressed, and where the pointer was.
     resize: Option<(Pixels, Pixels)>,
     scroll: ScrollHandle,
-    /// The tab that was last scrolled into view.
-    revealed: Option<SharedString>,
+    /// The tab that was last scrolled into view, and the height of the list then.
+    revealed: Option<(SharedString, Pixels)>,
 }
 
 /// How much of the list fades out at its top and at its bottom.

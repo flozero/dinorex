@@ -26,8 +26,8 @@ pub struct TabBar {
     scroll: Pixels,
     /// From the start of the bar to the first tab.
     tabs_x: Pixels,
-    /// The tab that was last scrolled into view.
-    revealed: Option<SharedString>,
+    /// The tab that was last scrolled into view, and the space there was.
+    revealed: Option<(SharedString, Pixels)>,
     shown: Shown,
 }
 
@@ -114,12 +114,12 @@ impl TabBar {
         shown.selected = selected;
         shown.layout = Some(layout);
 
-        let key = selected.map(|index| shown.tabs[index].key.clone());
+        let revealed = selected.map(|index| (shown.tabs[index].key.clone(), layout.available));
         if let Some(index) = selected
-            && key != self.revealed
+            && revealed != self.revealed
         {
             self.scroll = layout.reveal(index, self.scroll);
-            self.revealed = key;
+            self.revealed = revealed;
         }
         self.scroll = layout.clamp_scroll(self.scroll);
     }
