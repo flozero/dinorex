@@ -50,5 +50,5 @@ pub fn ended(
         .right(MARGIN)
         .flex()
         .justify_center()
-        .child(capsule(icon, text, Some(close), window, cx))
+        .child(capsule(icon, text, vec![close], window, cx))
 }

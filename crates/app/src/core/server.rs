@@ -1,15 +1,25 @@
-//! Starting the Rex server from the app.
+//! Starting the Rex server from the app, and starting it again.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-/// Runs `rex server start`, which leaves the server running on its own and returns. The error is
-/// a text for the user.
+/// Leaves the server running on its own. The error is a text for the user.
 pub fn start(socket: &Path) -> Result<(), String> {
+    run(socket, "start")
+}
+
+/// Every program of the server ends. Its sessions come back, with new shells.
+pub fn restart(socket: &Path) -> Result<(), String> {
+    run(socket, "stop")?;
+    run(socket, "start")
+}
+
+/// Runs `rex server start` or `rex server stop`.
+fn run(socket: &Path, command: &str) -> Result<(), String> {
     // The command does not read `REX_SOCK` as the app does.
     let address = format!("unix://{}", socket.display());
     let output = Command::new("rex")
-        .args(["--server", &address, "server", "start"])
+        .args(["--server", &address, "server", command])
         .stdin(Stdio::null())
         .output();
     let output = match output {
@@ -24,5 +34,5 @@ pub fn start(socket: &Path) -> Result<(), String> {
     }
     let message = String::from_utf8_lossy(&output.stderr);
     let last = message.lines().rfind(|line| !line.trim().is_empty());
-    Err(last.unwrap_or("The Rex server did not start.").to_owned())
+    Err(last.map_or(format!("The Rex server did not {command}."), str::to_owned))
 }
