@@ -89,7 +89,11 @@ fn change(
     shown: super::status::Shown,
 ) -> Option<What> {
     let now = report(now, shown)?;
-    if now.kind == Kind::Idle || now.since.is_none_or(|since| since < last_look) {
+    let since = now.since.filter(|_| now.kind != Kind::Idle)?;
+    let before = before.filter(|before| before.knows_programs);
+    // Compared with an earlier status, a change is news whatever the time: the connection can have
+    // been lost for long, and the clock of the server can be late.
+    if before.is_none() && since < last_look {
         return None;
     }
     let before = before.and_then(|before| report(before, shown));
@@ -115,6 +119,7 @@ mod tests {
 
     fn now(state: ProgramState, message: &str) -> BlockStatus {
         let mut status = says(state);
+        status.knows_programs = true;
         let program = &mut status.programs[0];
         program.updated_at = Some(SystemTime::now());
         program.msg = Some(message.to_owned()).filter(|text| !text.is_empty());
@@ -147,10 +152,31 @@ mod tests {
         assert_eq!(kind(Some(&now(Working, "one")), &now(Idle, "")), None);
     }
 
-    #[test]
-    fn what_was_there_before_the_app_is_no_news() {
+    fn old() -> BlockStatus {
         let mut old = now(Done, "");
         old.programs[0].updated_at = Some(SystemTime::now() - FRESH * 2);
-        assert_eq!(kind(None, &old), None);
+        old
+    }
+
+    #[test]
+    fn what_was_there_before_the_app_is_no_news() {
+        assert_eq!(kind(None, &old()), None);
+        // The title came first.
+        let unread = BlockStatus {
+            title: "make".into(),
+            ..Default::default()
+        };
+        assert_eq!(kind(Some(&unread), &old()), None);
+    }
+
+    #[test]
+    fn a_change_during_a_long_cut_is_news() {
+        assert_eq!(kind(Some(&now(Working, "")), &old()), Some("status"));
+        assert_eq!(kind(Some(&old()), &old()), None);
+        let quiet = BlockStatus {
+            knows_programs: true,
+            ..Default::default()
+        };
+        assert_eq!(kind(Some(&quiet), &old()), Some("status"));
     }
 }
