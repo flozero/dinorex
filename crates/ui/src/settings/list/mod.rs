@@ -481,6 +481,10 @@ mod tests {
         ("app-icon-", "their icon"),
         ("app-version-", "the package manager updates the app"),
         ("keyboard-option-key", "a key of macOS"),
+        (
+            "advanced-font-settings-font-smoothing",
+            "text over a transparent window has one kind of edges",
+        ),
         ("window-preserve-width", "the compositor sizes the window"),
         (
             "override-window-appearance-background-",

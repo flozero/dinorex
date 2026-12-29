@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dinorex_term::{CursorDefaults, CursorShape, Frame, Rgb, ScrollTo, Status, Terminal, Toward};
-use dinorex_ui::{CursorStyle, PaddingColor, Settings, TerminalColors, Theme};
+use dinorex_ui::{
+    CursorStyle, Fonts as InstalledFonts, PaddingColor, Settings, TerminalColors, Theme,
+};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, IntoElement, KeyContext,
     ParentElement, Pixels, Point, Render, Styled, Subscription, Task, Window, canvas, div,
@@ -203,6 +205,11 @@ impl TerminalView {
                 view.follow_settings(cx);
             }),
             cx.observe_global::<Settings>(Self::follow_settings),
+            // The same names can now be other files.
+            cx.observe_global::<InstalledFonts>(|view, cx| {
+                view.shaper = None;
+                cx.notify();
+            }),
             Self::follow_font_size(cx),
         ];
         let mut view = TerminalView {

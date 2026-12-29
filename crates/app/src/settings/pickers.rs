@@ -104,7 +104,7 @@ fn save(setting: &'static Setting, names: &[SharedString], cx: &mut App) {
 /// Adds a font at the end of the list.
 pub fn font_menu(setting: &'static Setting, cx: &App) -> impl IntoElement {
     let now = chosen(setting, cx);
-    let fonts = Fonts::names(cx);
+    let fonts = Fonts::fallbacks(cx);
     let others = fonts.iter().filter(|name| !now.contains(name)).cloned();
     let others: Vec<_> = others.collect();
     menu_button(setting.name, others.clone(), None)

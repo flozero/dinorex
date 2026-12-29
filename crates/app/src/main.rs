@@ -88,6 +88,7 @@ fn start(options: Options, launches: Launches) {
         };
         dinorex_ui::init(settings, cx);
         dinorex_ui::follow_user_files(cx);
+        dinorex_ui::watch_fonts(cx);
         remembered.keep_tabs_place(cx);
         force_settings(cx, |settings| {
             settings.color_scheme = options.color_scheme.unwrap_or(settings.color_scheme);

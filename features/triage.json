@@ -506,7 +506,8 @@
  "action:action-client-setting-terminal-advanced-fonts-smoothing": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a transparent window has only gray edges for its text, so there is nothing to choose"
  },
  "action:action-client-setting-terminal-advanced-fonts-synthesize": {
   "lot": 4,
@@ -652,7 +653,7 @@
  "action:action-client-setting-terminal-typography-style": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-themes-dark-extended-palette": {
   "lot": 4,
@@ -2309,7 +2310,7 @@
  "log:mac:3c3da5c3f2": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:3c96b744d5": {
   "lot": 1,
@@ -2477,7 +2478,7 @@
  "log:mac:43d6e5ded7": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:43f94e7002": {
   "lot": 4,
@@ -3293,7 +3294,7 @@
   "lot": 4,
   "same_as": "setting:setting-typography-font-weight",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:72562d690a": {
   "lot": 1,
@@ -3561,7 +3562,7 @@
  "log:mac:81abf45a9f": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:81aebe6af6": {
   "lot": 2,
@@ -4018,7 +4019,7 @@
  "log:mac:9b93adf83e": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:9bdcbd3e31": {
   "lot": 5,
@@ -4487,7 +4488,7 @@
   "lot": 4,
   "same_as": "setting:setting-advanced-font-settings-render-bold-and-italic",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:b7dc6411f7": {
   "lot": 4,
@@ -4876,7 +4877,8 @@
   "lot": 4,
   "same_as": "setting:setting-advanced-font-settings-font-smoothing",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a transparent window has only gray edges for its text, so there is nothing to choose"
  },
  "log:mac:d078b60548": {
   "lot": "server",
@@ -8176,7 +8178,7 @@
   "lot": 4,
   "same_as": "setting:setting-typography-font-style",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:4a1ae79073": {
   "lot": 2,
@@ -8240,7 +8242,7 @@
   "lot": 1,
   "same_as": "log:mac:1ad7f9ca77",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:53de972725": {
   "lot": "skip",
@@ -9511,7 +9513,8 @@
  "setting:setting-advanced-font-settings-font-smoothing": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a transparent window has only gray edges for its text, so there is nothing to choose"
  },
  "setting:setting-advanced-font-settings-force-bold-and-italic-styles": {
   "lot": 4,
