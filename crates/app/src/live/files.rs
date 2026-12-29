@@ -163,6 +163,35 @@ fn files_dropped_on_the_file_browser_are_copied(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn files_dropped_on_a_program_stay_out_of_its_folder(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    test.press("c a t enter");
+    test.app.rest_for(Duration::from_secs(1));
+    let file = test.ours("one.txt", "one");
+    test.drop_files(&[file]);
+    // A long path is cut at the edge of the screen.
+    let screen = test.screen().replace('\n', "");
+    let uploads = test.folder().join("state/uploads");
+    let start = screen.find(uploads.to_str().unwrap()).expect("no path");
+    let path = screen[start..].trim();
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "one");
+    assert!(!Path::new(&test.home()).join("one.txt").exists());
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_file_dropped_on_the_viewer_is_shown(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    let path = format!("{}/apple.txt", test.home());
+    test.open_type(VIEWER, "tab", json!({ "path": path }));
+    test.shows("this is apple.txt");
+    let file = test.ours("new.txt", "from the desktop");
+    test.drop_files(&[file]);
+    test.shows("from the desktop");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn a_file_of_the_server_is_downloaded_and_opened(cx: &mut TestAppContext) {
     let mut test = Keyboard::with_files(false, cx);
     test.perform(Call::from("dinorex.file.download"));
