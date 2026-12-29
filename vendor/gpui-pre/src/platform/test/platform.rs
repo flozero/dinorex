@@ -835,9 +835,8 @@ impl Platform for TestPlatform {
         unimplemented!()
     }
 
-    fn open_with_system(&self, _path: &Path) {
-        unimplemented!()
-    }
+    // HERDR (dinorex): nothing opens, and the test goes on.
+    fn open_with_system(&self, _path: &Path) {}
 }
 
 impl TestScreenCaptureSource {

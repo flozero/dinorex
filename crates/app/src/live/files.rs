@@ -242,6 +242,46 @@ fn a_file_of_the_server_is_downloaded_and_opened(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn a_folder_of_the_server_opens_in_a_pane(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    let folder = Path::new(&test.home()).join("sub");
+    test.app.workspace(0, |workspace, _, cx| {
+        let place = crate::files::Place::current(workspace, cx).unwrap();
+        workspace.open_in_app(&place, &folder, cx);
+    });
+    test.app.rest_for(Duration::from_secs(1));
+    assert!(!test.folder().join("downloads/sub").exists());
+    assert_eq!(test.panes().0.len(), 2);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_file_opens_without_its_pane(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    let home = test.home();
+    let script = Path::new(&home).join("run.desktop");
+    std::fs::write(&script, "[Desktop Entry]\n").unwrap();
+    let place = test.app.workspace(0, |workspace, _, cx| {
+        crate::files::Place::current(workspace, cx).unwrap()
+    });
+    // Its tab is not the one on screen any more.
+    test.open_type(BROWSER, "tab", json!({ "working_dir": home }));
+    test.shows("apple.txt");
+    let mut open = |path: &Path| {
+        test.app.workspace(0, |workspace, _, cx| {
+            workspace.open_in_app(&place, path, cx)
+        });
+        test.app.rest();
+        test.app.notice(0)
+    };
+    let notice = open(&Path::new(&home).join("apple.txt"));
+    assert_eq!(notice.as_deref(), Some("Opened apple.txt"));
+    let notice = open(&script);
+    assert_eq!(notice.as_deref(), Some("run.desktop Could Run Commands"));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn open_file_shows_it_in_a_pane(cx: &mut TestAppContext) {
     let mut test = Keyboard::with_files(true, cx);
     test.perform(Call::from("dinorex.file.open"));
