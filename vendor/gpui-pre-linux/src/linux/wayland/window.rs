@@ -2216,10 +2216,18 @@ impl PlatformWindow for WaylandWindow {
         }
     }
 
-    fn set_layer_shell(&self, options: &gpui::layer_shell::LayerShellOptions) {
-        let state = self.borrow();
-        if let WaylandSurfaceState::LayerShell(layer) = &state.surface_state {
-            WaylandSurfaceState::apply_layer_options(&layer.layer_surface, options);
+    fn set_layer_shell(
+        &self,
+        options: &gpui::layer_shell::LayerShellOptions,
+        size: Size<Pixels>,
+    ) {
+        let mut state = self.borrow_mut();
+        if let WaylandSurfaceState::LayerShell(layer) = &mut state.surface_state {
+            layer.anchor = options.anchor;
+            let surface = &layer.layer_surface;
+            surface.set_anchor(super::layer_shell::wayland_anchor(options.anchor));
+            WaylandSurfaceState::set_layer_size(surface, options.anchor, size);
+            WaylandSurfaceState::apply_layer_options(surface, options);
             state.surface.commit();
         }
     }
