@@ -156,8 +156,10 @@ fn draw(
             true => color(value).opacity(0.5),
             false => color(value),
         };
-        let own = faded(run.style.foreground);
-        let ink = faded(ink(&run.style));
+        let own = run.style.foreground;
+        let asked = ink(&run.style);
+        let ink = faded(asked);
+        let own = if asked == own { ink } else { faded(own) };
         let first = row
             .cells
             .partition_point(|cell| cell.column < run.columns.start);
