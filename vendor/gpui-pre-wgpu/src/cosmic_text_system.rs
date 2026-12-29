@@ -1554,11 +1554,14 @@ fn pick_covering_slot(
     if (ch as u32) <= 0x7F {
         return None;
     }
-    if covers(primary, ch) {
+    // HERDR: text fonts keep spare letters in the private use area, where icon fonts have
+    // their icons. A fallback that was named goes first there.
+    let is_private = matches!(ch, '\u{E000}'..='\u{F8FF}');
+    if !is_private && covers(primary, ch) {
         return None;
     }
     let current_id = slot_font_id(current, primary, fallback_chain);
-    if covers(current_id, ch) {
+    if (!is_private || current.is_some()) && covers(current_id, ch) {
         return current;
     }
 
@@ -2166,6 +2169,19 @@ mod tests {
         let fb = chain(&[1]);
         let covers = |_: FontId, _: char| true;
         assert_eq!(pick_covering_slot('a', None, primary, &fb, &covers), None);
+    }
+
+    #[test]
+    fn a_named_fallback_goes_first_for_private_characters() {
+        let primary = fid(0);
+        let fb = chain(&[1]);
+        let covers = |_: FontId, _: char| true;
+        let slot = |ch, covers: &dyn Fn(FontId, char) -> bool| {
+            pick_covering_slot(ch, None, primary, &fb, &covers)
+        };
+        assert_eq!(slot('\u{E0A0}', &covers), Some(0));
+        assert_eq!(slot('é', &covers), None);
+        assert_eq!(slot('\u{E0A0}', &|id, _| id == fid(0)), None);
     }
 
     #[test]

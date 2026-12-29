@@ -19,7 +19,7 @@ To upgrade a crate later, import the new pristine tarball and replay only the `f
 | Crate | Path | Base Version | Patches | Notes |
 | --- | --- | --- | ---: | --- |
 | `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 18 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
-| `gpui-pre-wgpu` | `vendor/gpui-pre-wgpu` | `0.3.14` | 6 | Updated `0.3.8 -> 0.3.14` |
+| `gpui-pre-wgpu` | `vendor/gpui-pre-wgpu` | `0.3.14` | 7 | Updated `0.3.8 -> 0.3.14` |
 | `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 14 | Updated `0.3.8 -> 0.3.14` |
 | `gpui-pre-apple` | `vendor/gpui-pre-apple` | `0.3.14` | 5 | Updated `0.3.8 -> 0.3.14` (A1 narrowed; A3 moved from `gpui-pre-macos`; A4 backports zed `#67486` `CADisplayLink`; A5 adds the activity check for M11) |
 | `gpui-pre-macos` | `vendor/gpui-pre-macos` | `0.3.14` | 9 | Updated `0.3.8 -> 0.3.14` (M1 dropped; M2 narrowed to macOS <= 13; M6 moved to A3; M8 added for Rust 1.95.0; M9 keeps `Selection` blur below macOS 26; M10 backports zed `#67486` `CADisplayLink`; M11 draws `CADisplayLink` ticks from the main queue) |
@@ -72,6 +72,7 @@ Pristine import commit: `chore(vendor): import gpui-pre-wgpu 0.3.14`
 | W4 | `fix(vendor): guard against zero-sized EBLC/EBDT alpha bitmap glyphs in swash` *(orig `a2ee41c` PR `#316`)* | Checks for zero-width/zero-height `EBLC`/`EBDT` alpha bitmap strikes before invoking `swash`'s scaler. | Prevents panics in `swash` when rendering fonts containing empty embedded bitmap strikes at matching `pixels_per_em`. | **Missing**. | **Stage 2c**: render a font with an empty `EBLC`/`EBDT` bitmap strike at matching `pixels_per_em` on Linux without panicking (unit/smoke check). | `swash` or Zed guards against zero-sized `EBLC`/`EBDT` bitmap glyphs. |
 | W5 | `fix(vendor): implement CosmicTextSystem::font_table for terminal metrics` *(orig `738fce4` PR `#795`)* | Implements `CosmicTextSystem::font_table` via `ttf_parser::RawFace`. | Paired with G9 for exact Ghostty terminal cell metrics on Linux. | **Missing**. | **Stage 2c**: `src/terminal.rs::ghostty_cells_and_clusters_at_fractional_scales` on Linux. | Delete with G9. |
 | W6 | `fix(vendor): draw rounded clips and cut-out shadows` *(dinorex)* | Shader side of G14 and G15: a storage buffer of `RoundedClip` at `@group(0) @binding(2)`, a coverage factor in every pipeline, and new strides (`Quad` 44 words, `MonochromeSprite` 30, `Shadow` 32). A quad with a clip leaves the opaque pass. | Paired with G14 and G15. | **Missing**. | `wgpu_renderer::tests` (record sizes, WGSL validation, headless drawing). Run them with `--test-threads 1`: they crash in parallel on RADV, with or without this patch. | Delete with G14 and G15. |
+| W7 | `fix(vendor): take private characters from a named fallback font first` *(dinorex)* | `pick_covering_slot` asks the fallback chain before the primary font for U+E000 to U+F8FF. | Inter has spare letters in the private use area, so the Nerd Font icons of a title came out as other signs. | **Missing**. | `a_named_fallback_goes_first_for_private_characters` (run on its own: the test fonts of this crate are not in this repo), and by eye: a tab named with a Powerline branch. | Upstream lets an app give the font of a range of characters. |
 
 ---
 
