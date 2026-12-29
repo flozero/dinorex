@@ -13,8 +13,8 @@ use crate::workspace::Workspace;
 use dinorex_ui::controls::{button, card, move_focus, search_box, sheet};
 use dinorex_ui::settings::list::Page;
 use dinorex_ui::{
-    Elevation, Fonts, Icon, PillKind, Settings, Store, Target, TextRole, Theme, Themes, Tooltip,
-    Typography, icon_button, popup,
+    Elevation, Fonts, Icon, PillKind, Settings, ShowBar, Store, Target, TextRole, Theme, Themes,
+    Tooltip, Typography, icon_button, popup, scroll_bar,
 };
 use gpui::{
     App, AppContext, Context, Entity, ExternalPaths, FocusHandle, Focusable, IntoElement,
@@ -442,7 +442,7 @@ impl Screen {
             true => self.cards(window, cx),
             false => self.found(&search, window, cx),
         };
-        div()
+        let page = div()
             .id("page")
             .size_full()
             .overflow_y_scroll()
@@ -456,7 +456,9 @@ impl Screen {
                     .pt(px(2.))
                     .pb(INSET)
                     .children(cards),
-            )
+            );
+        scroll_bar("bar", page, &scroll, ShowBar::Always, cx)
+            .size_full()
             .into_any_element()
     }
 }

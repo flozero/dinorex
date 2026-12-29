@@ -7,7 +7,9 @@ use crate::actions::{self, Call};
 use crate::keymap::{self, Binding, Key, Press, readable_keys};
 use crate::palette::{Heard, Recorder, bindings_of, origin};
 use dinorex_ui::controls::{button, card, marked_text, search_box, setting_row, sheet};
-use dinorex_ui::{Icon, PillKind, TextRole, Theme, Tooltip, Typography, icon_button, keycap};
+use dinorex_ui::{
+    Icon, PillKind, ShowBar, TextRole, Theme, Tooltip, Typography, icon_button, keycap, scroll_bar,
+};
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement,
     KeyDownEvent, MouseButton, ParentElement, Pixels, Render, ScrollStrategy, SharedString, Styled,
@@ -526,6 +528,7 @@ impl Render for ShortcutsPage {
             }),
         );
         let list = list.size_full().px(INSET).track_scroll(&self.scroll);
+        let list = scroll_bar("bar", list, &self.scroll, ShowBar::Always, cx).size_full();
         let quiet = Theme::get(cx).surfaces.text_secondary;
         // The sheet of an action shows its own.
         let problem = self.problem.clone().filter(|_| self.opened.is_none());

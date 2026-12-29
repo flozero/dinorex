@@ -9,10 +9,10 @@ use dinorex_ui::controls::{
 };
 use dinorex_ui::settings::list;
 use dinorex_ui::themes::{ThemeFile, save_theme, show_draft, themes_folder};
-use dinorex_ui::{PillKind, TerminalColors, TextRole, Theme, Typography};
+use dinorex_ui::{PillKind, ShowBar, TerminalColors, TextRole, Theme, Typography, scroll_bar};
 use gpui::{
-    AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
-    WeakEntity, Window, div, prelude::*, px,
+    AppContext, Context, Entity, IntoElement, ParentElement, Render, ScrollHandle, SharedString,
+    Styled, WeakEntity, Window, div, prelude::*, px,
 };
 use gpui_base::input::InputState;
 use std::time::{Duration, Instant};
@@ -92,6 +92,7 @@ pub struct ThemeEditor {
     name: Entity<InputState>,
     fields: Vec<(Part, Entity<ColorField>)>,
     problem: Option<SharedString>,
+    scroll: ScrollHandle,
 }
 
 impl ThemeEditor {
@@ -125,6 +126,7 @@ impl ThemeEditor {
             name: cx.new(|cx| InputState::new(window, cx).default_value(name)),
             fields,
             problem: None,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -255,17 +257,20 @@ impl Render for ThemeEditor {
                 "Numbered colors, normal and bright",
                 card().children(numbered),
             ));
+        let page = div()
+            .id("editor")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(page);
         div()
             .flex()
             .flex_col()
             .size_full()
             .child(
-                div()
-                    .id("editor")
+                scroll_bar("bar", page, &self.scroll, ShowBar::Always, cx)
                     .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(page),
+                    .min_h_0(),
             )
             .child(self.footer(cx))
     }
