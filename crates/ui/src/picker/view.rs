@@ -41,7 +41,6 @@ impl Render for Picker {
             .child(div().flex_none().h(sizes.list_gap))
             .child(list)
             .children(footer)
-            .on_key_up(cx.listener(|this, _, _, _| this.release_key()))
             // The field keeps the focus.
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();

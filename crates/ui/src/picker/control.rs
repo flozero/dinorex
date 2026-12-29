@@ -6,8 +6,8 @@ use super::state::PageState;
 use super::{Item, Kind, Mode, Page, Section, Sizes};
 use crate::{Settings, Target};
 use gpui::{
-    Context, Entity, EntityInputHandler, EventEmitter, Focusable, Keystroke, Modifiers, Pixels,
-    Point, SharedString, Size, Subscription, Window, prelude::*, px,
+    Context, Entity, EntityInputHandler, EventEmitter, Focusable, KeystrokeEvent, Modifiers,
+    Pixels, Point, SharedString, Size, Subscription, Window, prelude::*, px,
 };
 use gpui_base::input::{InputEvent, InputState};
 
@@ -68,10 +68,8 @@ pub struct Picker {
     /// The height of the list on the last frame, for Page Up and Page Down.
     pub(super) viewport: Pixels,
     pointer: Point<Pixels>,
-    /// The key that is down. Enter or Backspace kept down must not act on the next page too.
-    held: Option<String>,
     dismissed: bool,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<PickerEvent> for Picker {}
@@ -94,13 +92,11 @@ impl Picker {
         // Before the shortcuts of the app, which may use the same keys.
         let picker = cx.weak_entity();
         let keys = cx.intercept_keystrokes(move |event, window, cx| {
-            let used = picker.update(cx, |this, cx| this.key(&event.keystroke, window, cx));
+            let used = picker.update(cx, |this, cx| this.key(event, window, cx));
             if used.unwrap_or(false) {
                 cx.stop_propagation();
             }
         });
-        // Another window gets the end of the key press.
-        let activation = cx.observe_window_activation(window, |this, _, _| this.held = None);
         let mut picker = Self {
             kind,
             field,
@@ -110,9 +106,8 @@ impl Picker {
             opener: None,
             viewport: px(0.),
             pointer: window.mouse_position(),
-            held: None,
             dismissed: false,
-            _subscriptions: [typed, keys, activation],
+            _subscriptions: [typed, keys],
         };
         picker.show_page(true, window, cx);
         picker
@@ -287,7 +282,7 @@ impl Picker {
     }
 
     /// Whether the picker used the key.
-    fn key(&mut self, keys: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn key(&mut self, event: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.dismissed || !self.field.focus_handle(cx).is_focused(window) {
             return false;
         }
@@ -297,9 +292,8 @@ impl Picker {
         if composes {
             return false;
         }
-        let repeats = self.held.as_ref() == Some(&keys.key);
-        self.held = Some(keys.key.clone());
-
+        // A key kept down since another page, or since before the picker, chooses nothing here.
+        let (keys, repeats) = (&event.keystroke, event.is_held);
         if let Some(action) = self.action(|wanted| keys::are(keys, wanted)) {
             if !repeats {
                 self.act(action, cx);
@@ -346,10 +340,6 @@ impl Picker {
             None => return false,
         }
         true
-    }
-
-    pub(super) fn release_key(&mut self) {
-        self.held = None;
     }
 
     fn move_by(&mut self, by: Move, cx: &mut Context<Self>) {

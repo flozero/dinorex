@@ -49,6 +49,11 @@ impl Workspace {
         }
     }
 
+    /// For a page that opens in the field that already has the focus.
+    pub(crate) fn forget_held_key(&mut self) {
+        self.held_key = None;
+    }
+
     pub fn key_up(&mut self, _: &KeyUpEvent, _: &mut Window, _: &mut Context<Self>) {
         self.held_key.take_if(|held| held.code == code());
     }

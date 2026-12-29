@@ -259,6 +259,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.forget_held_key();
         if let Some(palette) = &mut self.palette {
             palette.recorder = None;
             palette.pages.push((page.id.clone(), content));
@@ -270,6 +271,7 @@ impl Workspace {
 
     /// Takes a page away: what it asked has its answer.
     fn remove_page(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.forget_held_key();
         let Some(palette) = &mut self.palette else {
             return;
         };

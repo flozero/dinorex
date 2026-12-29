@@ -18,7 +18,7 @@ To upgrade a crate later, import the new pristine tarball and replay only the `f
 
 | Crate | Path | Base Version | Patches | Notes |
 | --- | --- | --- | ---: | --- |
-| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 18 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
+| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 19 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
 | `gpui-pre-wgpu` | `vendor/gpui-pre-wgpu` | `0.3.14` | 7 | Updated `0.3.8 -> 0.3.14` |
 | `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 18 | Updated `0.3.8 -> 0.3.14` |
 | `gpui-pre-apple` | `vendor/gpui-pre-apple` | `0.3.14` | 5 | Updated `0.3.8 -> 0.3.14` (A1 narrowed; A3 moved from `gpui-pre-macos`; A4 backports zed `#67486` `CADisplayLink`; A5 adds the activity check for M11) |
@@ -57,6 +57,7 @@ Pristine import commit: `chore(vendor): import gpui-pre 0.3.14`
 | G16 | `fix(vendor): tell terminals which key was pressed` *(dinorex)* | Adds `src/raw_key.rs`: `raw_key()` gives the evdev code, the character without shift, the modifiers the layout used and Num Lock, for the key event that is dispatched now. | A `Keystroke` has no place on the keyboard, drops shift from symbols and says nothing of modifier keys. The Kitty keyboard protocol needs all of them. | **Missing**. | `dinorex-term-view` `keys::tests`; typing with `wtype` in a hidden compositor. | Key events carry the physical key. |
 | G17 | `fix(vendor): read the primary selection without blocking` *(dinorex)* | Adds `Platform::read_from_primary_async` and `App::read_from_primary_async`, beside the upstream `read_from_clipboard_async`. | A program that is slow to give its text must not stop the window. | **Missing** (only the clipboard has an async read). | `dinorex-term-view` `tests::what_is_typed_after_a_paste_comes_after_it`. | Upstream adds it. |
 | G18 | `fix(vendor): carry a drag of the app from window to window` *(dinorex)* | Adds `Window::start_window_drag` and `Window::drag_picture`, with their contract in `window_drag.rs`, and `ExternalItem` for text and images that another program drags over the window. | Tabs go from one window to another, and text dropped on a terminal is pasted. | **Missing** (only files come in, and a drag stays in its window). | Hidden compositor: a tab dragged out makes a window, then goes back. | Upstream drags values between windows. |
+| G19 | `fix(vendor): tell interceptors about held keys` *(dinorex)* | Adds `KeystrokeEvent::is_held`, set for interceptors. | A list that takes keys before the rest of the window must not choose or close with an Enter held from before it opened. | **Missing**. | `dinorex-ui` `picker::control` tests. | Upstream tells it in `KeystrokeEvent`. |
 
 ---
 
