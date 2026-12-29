@@ -1,6 +1,8 @@
 //! What dinorex remembers from one run to the next. It is not a place for settings the user
 //! writes: losing this file loses nothing important.
 
+use dinorex_ui::{Settings, Stored, ToolbarPlacement, update_settings};
+use gpui::App;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -13,7 +15,8 @@ use std::thread::JoinHandle;
 pub struct Memory {
     /// The windows to open again. The one used last is the last.
     pub windows: Vec<WindowMemory>,
-    /// `above`, `below`, `left` or `right`.
+    /// The place of the tabs, from before it was in the settings. It is no longer written.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tabs: Option<String>,
     pub sidebar_width: Option<f32>,
 }
@@ -45,6 +48,18 @@ fn path() -> Option<PathBuf> {
 impl Memory {
     pub fn load() -> Self {
         path().map(|path| Self::read(&path)).unwrap_or_default()
+    }
+
+    /// Puts the place of the tabs in the settings, if the user has not chosen one there.
+    pub fn keep_tabs_place(&self, cx: &mut App) {
+        let usual = Settings::default().toolbar_placement;
+        let place = self.tabs.as_deref().map(serde_json::Value::from);
+        let place = place.and_then(|place| ToolbarPlacement::read(&place));
+        if let Some(place) = place.filter(|place| *place != usual)
+            && Settings::get(cx).toolbar_placement == usual
+        {
+            update_settings(cx, |settings| settings.toolbar_placement = place);
+        }
     }
 
     fn read(path: &Path) -> Self {
