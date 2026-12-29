@@ -9,7 +9,7 @@ use crate::keymap::ServerAction;
 use crate::remote;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::Target;
-use dinorex_ui::{Elevation, Icon, Settings, TextRole, Theme, Typography, popup};
+use dinorex_ui::{ActivityGrouping, Elevation, Icon, Settings, TextRole, Theme, Typography, popup};
 use gpui::{
     AnyElement, App, Context, Div, Entity, FocusHandle, Hsla, KeyDownEvent, MouseButton,
     MouseMoveEvent, Pixels, Point, SharedString, Stateful, Window, anchored, div, prelude::*, px,
@@ -124,6 +124,30 @@ pub fn text_items(link: Option<&Target>, workspace: &Workspace, cx: &App) -> Vec
     items.push(menu.item("pane.paste", "Paste"));
     items.push(Item::Line);
     items
+}
+
+/// The menu of the button of the activity.
+pub fn activity_items(workspace: &Workspace, cx: &App) -> Vec<Item> {
+    let menu = Items { workspace, cx };
+    let settings = Settings::get(cx);
+    let idle = match settings.idle_in_activity {
+        true => "Hide Idle Processes",
+        false => "Show Idle Processes",
+    };
+    let group = match settings.activity_grouping {
+        ActivityGrouping::Priority => {
+            menu.item("client.sidebar.activity.by_session", "Group by Session")
+        }
+        ActivityGrouping::Session => {
+            menu.item("client.sidebar.activity.by_priority", "Group by Priority")
+        }
+    };
+    vec![
+        group,
+        menu.item("dinorex.activity.idle", idle),
+        Item::Line,
+        menu.item("dinorex.activity.clear", "Clear Activity"),
+    ]
 }
 
 /// The menu of this tab, session or pane.

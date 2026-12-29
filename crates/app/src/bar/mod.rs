@@ -192,7 +192,7 @@ fn buttons(workspace: &Entity<Workspace>, connected: bool, cx: &App) -> Div {
         .child(
             div()
                 .relative()
-                .child(activity::button(workspace.read(cx), cx))
+                .child(activity::button(workspace, cx))
                 .child(workspace.read(cx).openers.activity.mark()),
         )
         .child(

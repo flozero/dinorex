@@ -91,6 +91,17 @@ impl Workspace {
         self.open_items(items, position, window, cx);
     }
 
+    pub fn open_activity_menu(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.target = None;
+        let items = crate::menu::activity_items(self, cx);
+        self.open_items(items, position, window, cx);
+    }
+
     fn open_items(
         &mut self,
         items: Vec<Item>,

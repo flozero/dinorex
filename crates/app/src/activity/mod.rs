@@ -15,11 +15,28 @@ use crate::workspace::{Named, Workspace};
 use dinorex_ui::{
     ActivityGrouping, Icon, IconButton, Settings, Tooltip, icon_button, update_settings,
 };
-use gpui::{App, Context, Window};
+use gpui::{App, Context, Div, Entity, MouseButton, Window, div, prelude::*};
 use rex_client::{BlockId, SessionId};
 
 /// Its button, in the bar and in the sidebar. Mark where it is drawn, in `Workspace::openers`.
-pub fn button(workspace: &Workspace, cx: &App) -> IconButton {
+pub fn button(workspace: &Entity<Workspace>, cx: &App) -> Div {
+    let button = icon(workspace.read(cx), cx);
+    let button = match Settings::get(cx).toolbar_placement.is_sidebar() {
+        true => button.sidebar(),
+        false => button,
+    };
+    let workspace = workspace.clone();
+    div()
+        .child(button)
+        .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+            cx.stop_propagation();
+            workspace.update(cx, |workspace, cx| {
+                workspace.open_activity_menu(event.position, window, cx)
+            });
+        })
+}
+
+fn icon(workspace: &Workspace, cx: &App) -> IconButton {
     const TOGGLE: &str = "client.sidebar.activity.toggle";
     let is_open = workspace.shows_activity(cx);
     let icon = match is_open {

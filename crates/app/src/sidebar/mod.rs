@@ -83,7 +83,7 @@ impl Sidebar {
                 div()
                     .flex()
                     .gap(px(2.))
-                    .child(activity_button(self.workspace.read(cx), cx).sidebar())
+                    .child(activity_button(&self.workspace, cx))
                     .child(
                         div()
                             .relative()
