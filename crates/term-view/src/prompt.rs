@@ -1,12 +1,12 @@
 //! The questions a terminal asks, in a small card over it.
 
 use dinorex_term::Target;
-use dinorex_ui::{Elevation, Settings, TextRole, Theme, Typography, popup};
+use dinorex_ui::{CALM, Elevation, Settings, TextRole, Theme, Typography, popup};
 use gpui::{
     AnyElement, App, Context, Div, Hsla, IntoElement, KeyDownEvent, MouseButton, SharedString,
     Stateful, Window, div, prelude::*, px,
 };
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::clipboard_read::Request;
 use crate::links::target_text;
@@ -22,9 +22,6 @@ pub enum Prompt {
     /// A program asks for the text of the clipboard.
     ReadClipboard(Request),
 }
-
-/// A question can come while the user types: Enter only answers after this long without a key.
-const CALM: Duration = Duration::from_millis(500);
 
 /// The question on screen.
 pub struct Question {

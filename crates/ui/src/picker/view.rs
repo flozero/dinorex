@@ -266,9 +266,14 @@ impl Picker {
             let reason = div().flex_1().min_w_0().child(fading_text(reason.clone()));
             return Some(footer.gap(px(6.)).child(icon).child(reason));
         }
-        let hints = hints(self.current());
-        (!hints.is_empty() && self.kind != Kind::Popup).then(|| {
-            footer.children(hints.into_iter().map(|(label, keys)| {
+        let note = self.page().note.clone();
+        let mut hints = hints(self.current());
+        if self.kind == Kind::Popup {
+            hints.clear();
+        }
+        (note.is_some() || !hints.is_empty()).then(|| {
+            let note = note.map(|note| div().flex_1().min_w_0().child(fading_text(note)));
+            footer.children(note).children(hints.into_iter().map(|(label, keys)| {
                 div()
                     .flex()
                     .flex_none()

@@ -175,6 +175,13 @@ pub fn opens_page(name: &str) -> bool {
     find(name).is_some_and(|action| action.opens_page)
 }
 
+/// Whether it can hide the open pages, or put others in their place.
+pub fn takes_over(name: &str) -> bool {
+    let takes_over =
+        |action: &Action| action.opens_page || action.asks || name == "client.palette.toggle";
+    find(name).is_some_and(takes_over)
+}
+
 /// What people read for an action with its arguments: `Split Pane · Right`.
 pub fn title(call: &Call, cx: &App) -> SharedString {
     let title: SharedString = match find(&call.name) {

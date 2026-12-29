@@ -3,8 +3,10 @@
 use super::list::{Content, List, Move};
 use super::search::{Marks, Place, Search};
 use super::{Heading, Item, Mode, Page, Section, Sizes};
+use crate::CALM;
 use gpui::{Pixels, ScrollHandle, SharedString};
 use std::collections::HashSet;
+use std::time::Instant;
 
 /// How to bring the selected row into view, once the height of the list is known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +30,8 @@ pub struct PageState {
     sizes: Sizes,
     /// Whether the user chose the selected row, and not only typed.
     moved: bool,
+    /// The last key on a page that has opened by itself, until the first [`CALM`].
+    hurried: Option<Instant>,
 }
 
 /// A row by what it shows. Its index can be the one of another row when the items change.
@@ -52,6 +56,7 @@ impl PageState {
             search: Search::new(&page.sections),
             sizes,
             moved: false,
+            hurried: page.unasked.then(Instant::now),
             page,
         };
         state.fill();
@@ -185,6 +190,15 @@ impl PageState {
         }
         let item = &self.page.sections[place.0].items[place.1];
         self.search.marks(place, item)
+    }
+
+    /// Call it for each key. True while the keys may still be for what the user did before the page
+    /// opened by itself.
+    pub fn is_hurried(&mut self) -> bool {
+        let is_calm = |last: &Instant| last.elapsed() > CALM;
+        self.hurried = self.hurried.filter(|last| !is_calm(last));
+        self.hurried = self.hurried.map(|_| Instant::now());
+        self.hurried.is_some()
     }
 
     pub fn select(&mut self, index: usize) {

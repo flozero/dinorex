@@ -1,5 +1,5 @@
 use super::*;
-use crate::init;
+use crate::{CALM, init};
 use gpui::{
     InputEvent as _,
     Focusable, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, TestAppContext, VisualTestContext, actions,
@@ -202,6 +202,21 @@ fn a_key_kept_down_acts_once(cx: &mut TestAppContext) {
     test.press("backspace");
     test.press("backspace");
     assert!(test.events().contains(&cancelled("sub")));
+}
+
+#[gpui::test]
+fn enter_waits_on_a_page_that_opens_by_itself(cx: &mut TestAppContext) {
+    let mut root = page("root", &NAMES);
+    root.unasked = true;
+    let mut test = open(root, cx);
+    test.press("a enter ctrl-enter");
+    assert!(!test.events().contains(&chosen("root", "alpha")));
+    std::thread::sleep(CALM + std::time::Duration::from_millis(20));
+    // From now on, the user types for this page.
+    test.press("l");
+    test.events();
+    test.press("enter");
+    assert_eq!(test.events(), [chosen("root", "alpha")]);
 }
 
 #[gpui::test]

@@ -188,6 +188,10 @@ pub struct Page {
     /// What Enter does, for the footer.
     pub enter: Option<SharedString>,
     pub actions: Vec<Action>,
+    /// A few words at the bottom left, such as who asks.
+    pub note: Option<SharedString>,
+    /// It opens by itself, maybe while the user types something else: Enter waits for a [`CALM`](crate::CALM).
+    pub unasked: bool,
 }
 
 impl Page {

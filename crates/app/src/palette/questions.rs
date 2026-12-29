@@ -2,12 +2,13 @@
 //! that are open. The window used last shows them.
 
 use super::{Choice, Content, Then};
+use crate::actions::{self, Call};
 use crate::prompts::{self, Answer};
 use crate::windows;
 use crate::workspace::Workspace;
 use dinorex_ui::Icon;
 use dinorex_ui::picker::{Item, Mode, Page, Section};
-use gpui::{App, Context, Window};
+use gpui::{App, Context, SharedString, Window};
 use rex_client::{Prompt, PromptItem, PromptKind};
 
 struct Question(Prompt);
@@ -30,7 +31,8 @@ impl Workspace {
         for id in ended {
             self.remove_page(&id, window, cx);
         }
-        if windows::last(cx).map(|last| last.window_id()) != Some(self.id) {
+        // The one before closing comes first. `close.rs` calls this again after it.
+        if windows::last(cx).map(|last| last.window_id()) != Some(self.id) || self.is_asking() {
             return;
         }
         let new = prompts.update(cx, |prompts, _| prompts.take_new());
@@ -44,6 +46,13 @@ impl Workspace {
                 palette.answers = false;
             }
         }
+    }
+
+    /// Whether a question waits for the user in this window.
+    pub(crate) fn has_question(&self, cx: &App) -> bool {
+        let prompts = prompts::shared(cx).read(cx);
+        let mut pages = self.palette.iter().flat_map(|palette| &palette.pages);
+        pages.any(|(id, _)| id.strip_prefix(PAGE).is_some_and(|id| prompts.is_waiting(id)))
     }
 
     /// The window closes: another one can show its questions.
@@ -86,10 +95,10 @@ impl Question {
 }
 
 impl Content for Question {
-    fn page(&self, _: &Workspace, _: &App) -> Page {
+    fn page(&self, _: &Workspace, cx: &App) -> Page {
         let id = page_id(&self.0.call_id);
         let text = |text: &Option<String>| text.clone().unwrap_or_default();
-        match &self.0.kind {
+        let mut page = match &self.0.kind {
             PromptKind::Input {
                 title,
                 placeholder,
@@ -135,7 +144,10 @@ impl Content for Question {
                 page.text = text(value).into();
                 page
             }
-        }
+        };
+        page.note = Some(asked_by(self.0.action.as_deref(), cx));
+        page.unasked = true;
+        page
     }
 
     fn choose(&mut self, choice: Choice, _: &mut Workspace, cx: &mut Context<Workspace>) -> Then {
@@ -153,6 +165,16 @@ impl Content for Question {
     fn cancel(&mut self, cx: &mut Context<Workspace>) {
         self.answer(Answer::Cancelled, cx);
     }
+}
+
+/// Which script wants to know: its text can say anything.
+fn asked_by(action: Option<&str>, cx: &App) -> SharedString {
+    let call = action.map(|name| Call {
+        name: name.to_owned().into(),
+        args: Default::default(),
+    });
+    let title = call.map(|call| actions::title(&call, cx));
+    format!("Asked by {}", title.unwrap_or("a script".into())).into()
 }
 
 fn item(asked: &PromptItem, has_ticks: bool) -> Item {
