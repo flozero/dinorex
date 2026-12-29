@@ -1,15 +1,28 @@
 //! The command `rex skill`, that adds Rex to the coding agents of this computer. It knows where
 //! each agent keeps its files, and changes only what is Rex's in them.
 
+use crate::command;
 use serde::Deserialize;
+use std::ffi::OsString;
 use std::io::ErrorKind;
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::Duration;
 
-/// How to run the command. The home folder is another one in the tests.
+/// The variables that put the files of an agent in another folder.
+const FOLDERS: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
+const LIMIT: Duration = Duration::from_secs(10);
+/// Not cut short without need: it writes files.
+const LIMIT_OF_CHANGE: Duration = Duration::from_secs(30);
+
+/// How to run the command.
 #[derive(Clone, Debug, Default)]
 pub struct Tool {
+    /// Another home folder, in the tests.
     pub home: Option<PathBuf>,
+    /// Those of [`FOLDERS`] that are not as in dinorex.
+    folders: Vec<(&'static str, OsString)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -48,6 +61,13 @@ pub enum ItemState {
     Unsupported,
 }
 
+impl ItemState {
+    /// Whether something of Rex is there.
+    pub fn is_there(self) -> bool {
+        matches!(self, Self::Current | Self::Outdated)
+    }
+}
+
 #[derive(Deserialize)]
 struct Report {
     harnesses: Vec<Agent>,
@@ -76,9 +96,24 @@ pub enum Change {
 }
 
 impl Tool {
+    #[cfg(test)]
+    pub fn of_home(home: PathBuf) -> Self {
+        Self {
+            home: Some(home),
+            folders: Vec::new(),
+        }
+    }
+
+    /// Takes the folders of the agents from this process, the server: the agents run in its
+    /// terminals. dinorex, started by the desktop, can have others.
+    pub fn follow(&mut self, server: u32) {
+        let variables = std::fs::read(format!("/proc/{server}/environ"));
+        self.folders = folders(&variables.unwrap_or_default());
+    }
+
     /// How each agent is now. It changes nothing.
     pub fn agents(&self) -> Result<Vec<Agent>, String> {
-        let report: Report = self.run(&["status"])?;
+        let report: Report = self.run(&["status"], LIMIT)?;
         Ok(report.harnesses)
     }
 
@@ -96,30 +131,31 @@ impl Tool {
         for agent in agents {
             args.extend(["--agent", agent]);
         }
-        let done: Done = self.run(&args)?;
+        let done: Done = self.run(&args, LIMIT_OF_CHANGE)?;
         done.steps.iter().find_map(problem).map_or(Ok(()), Err)
     }
 
     /// It fails with a sentence for the user. A command that did a part of the work has an answer
     /// too, and says there what is wrong.
-    fn run<T: for<'a> Deserialize<'a>>(&self, args: &[&str]) -> Result<T, String> {
+    fn run<T: for<'a> Deserialize<'a>>(&self, args: &[&str], limit: Duration) -> Result<T, String> {
         let mut command = Command::new("rex");
         command
             .args(["--autostart=false", "skill"])
             .args(args)
             .arg("--json")
-            .stdin(Stdio::null());
+            .envs(self.folders.iter().cloned());
         if let Some(home) = &self.home {
             // The other variables could lead to the files of the user.
             let path = std::env::var_os("PATH").unwrap_or_default();
             command.env_clear().env("PATH", path).env("HOME", home);
         }
-        let output = command.output().map_err(|error| match error.kind() {
+        let said = command::run(&mut command, limit).map_err(|error| match error.kind() {
             ErrorKind::NotFound => "The rex command is not installed.".to_owned(),
+            ErrorKind::TimedOut => "The rex command does not answer.".to_owned(),
             _ => format!("The rex command does not start: {error}."),
         })?;
-        serde_json::from_slice(&output.stdout).map_err(|_| {
-            let message = String::from_utf8_lossy(&output.stderr);
+        serde_json::from_slice(&said.output).map_err(|_| {
+            let message = String::from_utf8_lossy(&said.errors);
             let error = message
                 .lines()
                 .find_map(|line| line.strip_prefix("Error: "));
@@ -129,6 +165,21 @@ impl Tool {
             }
         })
     }
+}
+
+/// What the variables of a process, as `/proc` has them, say of the folders of the agents.
+fn folders(variables: &[u8]) -> Vec<(&'static str, OsString)> {
+    let mut found = Vec::new();
+    for variable in variables.split(|byte| *byte == 0) {
+        for name in FOLDERS {
+            let value = variable.strip_prefix(name.as_bytes());
+            let value = value.and_then(|rest| rest.strip_prefix(b"="));
+            if let Some(value) = value.filter(|value| !value.is_empty()) {
+                found.push((name, OsString::from_vec(value.to_vec())));
+            }
+        }
+    }
+    found
 }
 
 /// What went wrong with a file, if something did.
@@ -166,6 +217,13 @@ mod tests {
         assert_eq!(claude.names_sessions, Some(false));
         assert_eq!(claude.items[1].state, ItemState::Unreadable);
         assert_eq!(new.items[0].state, ItemState::Unsupported);
+    }
+
+    #[test]
+    fn the_folders_of_the_server_are_found() {
+        let variables = b"HOME=/h\0CODEX_HOME=/a b\0CODEX_HOMES=/no\0CLAUDE_CONFIG_DIR=\0";
+        assert_eq!(folders(variables), [("CODEX_HOME", "/a b".into())]);
+        assert!(folders(b"").is_empty());
     }
 
     #[test]

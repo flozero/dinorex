@@ -24,9 +24,13 @@ impl Keyboard<'_> {
     }
 
     fn change_claude(&mut self, change: Change) {
+        self.change_agent("claude", change);
+    }
+
+    fn change_agent(&mut self, id: &str, change: Change) {
         self.app
             .cx
-            .update(|cx| agents::change(change, vec!["claude".to_owned()], cx));
+            .update(|cx| agents::change(change, vec![id.to_owned()], cx));
         self.wait_for_agents("the change", |agents| !agents.is_changing());
     }
 }
@@ -34,7 +38,7 @@ impl Keyboard<'_> {
 fn claude(agents: &Agents) -> Setup {
     let mut all = agents.all().iter();
     let claude = all.find(|agent| agent.id == "claude").expect("an answer");
-    claude.setup()
+    claude.setup(agents.all())
 }
 
 #[gpui::test]
@@ -79,4 +83,33 @@ fn an_agent_changes_only_when_the_user_says_so(cx: &mut TestAppContext) {
     test.change_claude(Change::SetUp);
     assert_eq!(fs::read_to_string(&settings).unwrap(), "{mine");
     assert_eq!(test.agents(claude), Setup::Broken);
+}
+
+/// Codex, OpenCode and Pi read the same skill.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn naming_sessions_leaves_the_agents_that_nobody_chose(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let home = test.socket().with_file_name("copies").join("home");
+    for folder in [".codex", ".pi"] {
+        fs::create_dir_all(home.join(folder)).unwrap();
+    }
+    test.perform(Call::from("client.agents.setup"));
+    test.wait_for_agents("the agents", |agents| !agents.all().is_empty());
+    test.change_agent("pi", Change::SetUp);
+    let codex = |agents: &Agents| {
+        let codex = agents.all().iter().find(|agent| agent.id == "codex");
+        codex.unwrap().setup(agents.all())
+    };
+    assert_eq!(test.agents(codex), Setup::OnlyShared);
+
+    test.app.cx.update(|cx| {
+        let agents = agents::shared(cx).clone();
+        agents.update(cx, |agents, cx| agents.name_sessions(true, cx));
+    });
+    test.wait_for_agents("the change", |agents| {
+        let mut all = agents.all().iter();
+        all.any(|agent| agent.id == "pi" && agent.names_sessions == Some(true))
+    });
+    assert!(!home.join(".codex/hooks.json").exists());
 }
