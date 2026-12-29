@@ -87,7 +87,6 @@ svg_set! { Glyph in "glyphs" {
     Agent => "bot",
     Archive => "archive",
     Asterisk => "asterisk",
-    Atom => "atom",
     Bird => "bird",
     Blocks => "blocks",
     Bolt => "zap",
