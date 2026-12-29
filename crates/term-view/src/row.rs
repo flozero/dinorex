@@ -4,9 +4,10 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
-use dinorex_term::{Frame, Rgb, Row, Run, Underline};
+use dinorex_term::{Frame, Rgb, Row, Run, Style, Underline};
 use gpui::{Hsla, WindowTextSystem, rgb};
 
+use crate::ink::Ink;
 use crate::shape::{Glyph, Shaper, cell_text};
 use crate::sprite::Shape;
 
@@ -71,6 +72,9 @@ impl Dim {
 #[derive(Default)]
 pub struct RowCache {
     dim: Option<Dim>,
+    ink: Ink,
+    /// The one of the terminal.
+    background: Rgb,
     rows: HashMap<u64, Rc<RowDrawing>>,
 }
 
@@ -83,13 +87,30 @@ impl RowCache {
     ) -> Rc<RowDrawing> {
         self.rows
             .entry(row.key)
-            .or_insert_with(|| Rc::new(draw(row, self.dim, shaper, text)))
+            .or_insert_with(|| {
+                let ink = |style: &Style| self.ink.of(style, self.background);
+                Rc::new(draw(row, self.dim, ink, shaper, text))
+            })
             .clone()
     }
 
     pub fn set_dim(&mut self, dim: Option<Dim>) {
         if self.dim != dim {
             self.dim = dim;
+            self.clear();
+        }
+    }
+
+    pub fn set_ink(&mut self, ink: Ink) {
+        if self.ink != ink {
+            self.ink = ink;
+            self.clear();
+        }
+    }
+
+    pub fn set_background(&mut self, background: Rgb) {
+        if self.background != background {
+            self.background = background;
             self.clear();
         }
     }
@@ -113,7 +134,13 @@ pub fn color(color: Rgb) -> Hsla {
     rgb(value).into()
 }
 
-fn draw(row: &Row, dim: Option<Dim>, shaper: &mut Shaper, text: &WindowTextSystem) -> RowDrawing {
+fn draw(
+    row: &Row,
+    dim: Option<Dim>,
+    ink: impl Fn(&Style) -> Rgb,
+    shaper: &mut Shaper,
+    text: &WindowTextSystem,
+) -> RowDrawing {
     let color = |value: Rgb| match dim {
         Some(dim) => dim.apply(color(value)),
         None => color(value),
@@ -125,11 +152,14 @@ fn draw(row: &Row, dim: Option<Dim>, shaper: &mut Shaper, text: &WindowTextSyste
                 .backgrounds
                 .push((run.columns.clone(), color(background)));
         }
-        let ink = if run.style.faint {
-            color(run.style.foreground).opacity(0.5)
-        } else {
-            color(run.style.foreground)
+        let faded = |value: Rgb| match run.style.faint {
+            true => color(value).opacity(0.5),
+            false => color(value),
         };
+        let own = run.style.foreground;
+        let asked = ink(&run.style);
+        let ink = faded(asked);
+        let own = if asked == own { ink } else { faded(own) };
         let first = row
             .cells
             .partition_point(|cell| cell.column < run.columns.start);
@@ -144,7 +174,7 @@ fn draw(row: &Row, dim: Option<Dim>, shaper: &mut Shaper, text: &WindowTextSyste
                 drawing.sprites.push(PlacedSprite {
                     column: row.cells[index].column,
                     shape,
-                    color: ink,
+                    color: own,
                     blink: run.style.blink,
                 });
                 start = index + 1;

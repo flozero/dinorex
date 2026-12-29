@@ -1,6 +1,6 @@
 //! The command line.
 
-use dinorex_ui::{ColorScheme, ToolbarPlacement};
+use dinorex_ui::{ColorScheme, Stored, ToolbarPlacement};
 use std::path::PathBuf;
 
 pub const USAGE: &str =
@@ -8,8 +8,8 @@ pub const USAGE: &str =
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Options {
-    pub color_scheme: ColorScheme,
-    /// Where the tabs go. Without it, they stay where they were the last time.
+    /// Without these two, the settings decide.
+    pub color_scheme: Option<ColorScheme>,
     pub tabs: Option<ToolbarPlacement>,
     /// Opens a new tab there, also when dinorex is already running.
     pub folder: Option<PathBuf>,
@@ -21,11 +21,11 @@ impl Options {
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             match arg.as_str() {
-                "--light" => options.color_scheme = ColorScheme::Light,
-                "--dark" => options.color_scheme = ColorScheme::Dark,
+                "--light" => options.color_scheme = Some(ColorScheme::Light),
+                "--dark" => options.color_scheme = Some(ColorScheme::Dark),
                 "--tabs" => {
                     let place = args.next().unwrap_or_default();
-                    let known = placement(&place);
+                    let known = ToolbarPlacement::read(&place.as_str().into());
                     options.tabs = Some(known.ok_or(format!("unknown place {place:?} for tabs"))?);
                 }
                 _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
@@ -41,22 +41,6 @@ impl Options {
     }
 }
 
-pub fn placement(name: &str) -> Option<ToolbarPlacement> {
-    use ToolbarPlacement::*;
-    [Above, Below, Left, Right]
-        .into_iter()
-        .find(|placement| placement_name(*placement) == name)
-}
-
-pub fn placement_name(placement: ToolbarPlacement) -> &'static str {
-    match placement {
-        ToolbarPlacement::Above => "above",
-        ToolbarPlacement::Below => "below",
-        ToolbarPlacement::Left => "left",
-        ToolbarPlacement::Right => "right",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,15 +50,15 @@ mod tests {
     }
 
     #[test]
-    fn follows_the_system_by_default() {
+    fn the_settings_decide_by_default() {
         assert_eq!(parse(&[]), Ok(Options::default()));
-        assert_eq!(Options::default().color_scheme, ColorScheme::Auto);
+        assert_eq!(Options::default().color_scheme, None);
     }
 
     #[test]
     fn reads_every_option() {
         let options = parse(&["--dark"]).unwrap();
-        assert_eq!(options.color_scheme, ColorScheme::Dark);
+        assert_eq!(options.color_scheme, Some(ColorScheme::Dark));
         assert!(parse(&["--drak"]).is_err());
         let options = parse(&["--tabs", "right"]).unwrap();
         assert_eq!(options.tabs, Some(ToolbarPlacement::Right));

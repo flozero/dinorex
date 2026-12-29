@@ -50,6 +50,7 @@ fn every_style_arrives() {
     let styled = "\x1b[1;2;3;5;9;53;38;2;1;2;3;48;2;4;5;6;4:3;58;2;7;8;9mx";
     let expected = Style {
         foreground: rgb(1, 2, 3),
+        bright: None,
         background: Some(rgb(4, 5, 6)),
         bold: true,
         italic: true,
@@ -69,6 +70,16 @@ fn every_style_arrives() {
     ] {
         assert_eq!(runs(&format!("\x1b[{code}mx"))[0].1.underline, underline);
     }
+}
+
+#[test]
+fn bold_text_of_the_palette_knows_its_bright_color() {
+    let bright = |text: &str| runs(text)[0].1.bright;
+    let red = runs("\x1b[91mx")[0].1.foreground;
+    assert_eq!(bright("\x1b[1;31mx"), Some(red));
+    assert_eq!(bright("\x1b[31mx"), None);
+    assert_eq!(bright("\x1b[1;91mx"), None);
+    assert_eq!(bright("\x1b[1mx"), None);
 }
 
 #[test]

@@ -62,6 +62,7 @@ impl<'a> TestApp<'a> {
         let core = cx.update(|cx| {
             let settings = Settings {
                 animation: AnimationStyle::Off,
+                allow_remote_control: true,
                 ..Settings::default()
             };
             dinorex_ui::init(settings, cx);
