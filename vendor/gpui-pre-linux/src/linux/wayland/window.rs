@@ -1166,6 +1166,12 @@ impl WaylandWindowStatePtr {
                             // it to us; a size it sends (e.g. tiling a maximized window) wins.
                             configure.size = if got_unmaximized && configure.size.is_none() {
                                 Some(state.window_bounds.size)
+                            } else if matches!(
+                                state.surface_state,
+                                WaylandSurfaceState::LayerShell(_)
+                            ) {
+                                // HERDR: a layer has no geometry: its size includes the shadow.
+                                configure.size
                             } else {
                                 compute_outer_size(state.inset(), configure.size, state.tiling)
                             };
