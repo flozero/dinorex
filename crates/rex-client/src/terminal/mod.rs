@@ -100,14 +100,14 @@ impl Rex {
         // The app may have opened it before the server gave its id.
         let same = |other: &BlockId| self.known(other) == block;
         let mut streams = lock(&self.shared.streams);
-        let sender = match streams.find(same) {
+        let sender = match streams.find(session, same) {
             Some(door) => door.enter(sender).err(),
             None => Some(sender),
         };
         // Nobody reads this terminal yet, or its stream has just ended.
         if let Some(sender) = sender {
             let door = Arc::new(Door::default());
-            streams.add(block.clone(), &door);
+            streams.add(session.clone(), block.clone(), &door);
             let _ = door.enter(sender);
             let readers = Readers::new(door);
             let stream = stream::run(self.shared.clone(), session.clone(), block, readers);

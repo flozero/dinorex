@@ -6,7 +6,7 @@ use futures_util::future::join_all;
 use tokio::sync::{Notify, mpsc};
 
 use super::TerminalOutput;
-use crate::ids::BlockId;
+use crate::ids::{BlockId, SessionId};
 use crate::shared::lock;
 
 pub(crate) type Reader = mpsc::Sender<TerminalOutput>;
@@ -64,7 +64,8 @@ impl Readers {
         readers
     }
 
-    fn let_in(&mut self) -> bool {
+    /// Takes the readers that wait at the door. False when there are none.
+    pub fn let_in(&mut self) -> bool {
         let mut waiting = lock(&self.door.waiting);
         let new: Vec<_> = waiting.iter_mut().flat_map(std::mem::take).collect();
         self.readers.extend(new.iter().cloned());
@@ -118,18 +119,35 @@ impl Readers {
 
 /// The streams that go on now.
 #[derive(Debug, Default)]
-pub(crate) struct Streams(Vec<(BlockId, Weak<Door>)>);
+pub(crate) struct Streams(Vec<Stream>);
+
+#[derive(Debug)]
+struct Stream {
+    session: SessionId,
+    block: BlockId,
+    door: Weak<Door>,
+}
 
 impl Streams {
-    /// The door of the stream of this block. `same` compares two names of a block.
-    pub fn find(&mut self, same: impl Fn(&BlockId) -> bool) -> Option<Arc<Door>> {
-        self.0.retain(|(_, door)| door.strong_count() > 0);
-        let mut streams = self.0.iter().filter(|(block, _)| same(block));
-        streams.find_map(|(_, door)| door.upgrade())
+    /// The door of the stream of this block. `same` compares two names of a block. The server
+    /// ends the stream of a block that goes to another session.
+    pub fn find(
+        &mut self,
+        session: &SessionId,
+        same: impl Fn(&BlockId) -> bool,
+    ) -> Option<Arc<Door>> {
+        self.0.retain(|stream| stream.door.strong_count() > 0);
+        let is_it = |stream: &&Stream| stream.session == *session && same(&stream.block);
+        let mut streams = self.0.iter().filter(is_it);
+        streams.find_map(|stream| stream.door.upgrade())
     }
 
-    pub fn add(&mut self, block: BlockId, door: &Arc<Door>) {
-        self.0.push((block, Arc::downgrade(door)));
+    pub fn add(&mut self, session: SessionId, block: BlockId, door: &Arc<Door>) {
+        self.0.push(Stream {
+            session,
+            block,
+            door: Arc::downgrade(door),
+        });
     }
 }
 

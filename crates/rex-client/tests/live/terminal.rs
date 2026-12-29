@@ -219,3 +219,35 @@ fn the_theme_comes_back_with_the_block() {
     take(&one, "011627");
     assert_eq!(background(&mut terminal), "011627");
 }
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_terminal_goes_on_in_another_session() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    let rex = &client.rex;
+    let cat = BlockSpec::command(&["cat"]);
+    let (a, block) = client.session("a", &cat);
+    let (b, _) = client.session("b", &cat);
+    let window = client.view(&a).windows[0].id.clone();
+    let mut readers = vec![rex.open_terminal(&a, &block).unwrap()];
+    assert!(matches!(next(&mut readers[0]), TerminalOutput::Snapshot(_)));
+
+    // Opened again at once, as the app does. Back and forth, to be faster than the server.
+    for (from, to) in [(&a, &b), (&b, &a), (&a, &b)] {
+        rex.transfer_window(from, &window, to, None, true).unwrap();
+        readers.push(rex.open_terminal(to, &block).unwrap());
+    }
+    let mut last = readers.pop().unwrap();
+    drop(readers);
+    rex.input(&b, &block, &Input::Text("moved".into())).unwrap();
+    let mut text = String::new();
+    while !text.contains("moved") {
+        match next(&mut last) {
+            TerminalOutput::Bytes(bytes) => text += &String::from_utf8_lossy(&bytes),
+            TerminalOutput::Snapshot(bytes) => text = String::from_utf8_lossy(&bytes).into(),
+            TerminalOutput::Ended(error) => panic!("ended: {error:?}"),
+            _ => {}
+        }
+    }
+}

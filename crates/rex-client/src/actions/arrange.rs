@@ -106,7 +106,7 @@ impl Rex {
     }
 
     /// Moves a window to another session. Its programs go on running, but its terminal streams
-    /// end: open them again in the other session.
+    /// end: open them again in the other session. That can be done at once.
     pub fn transfer_window(
         &self,
         from: &SessionId,
@@ -125,6 +125,8 @@ impl Rex {
         }
         let mut op = self.op("session.transfer_window", payload);
         op.to_session = Some(to.clone());
+        // The terminals are opened in the other session next: they must be there.
+        op.hold = true;
         let added = Change::AddWindow {
             window: Box::new(moved),
             before: before.cloned(),
