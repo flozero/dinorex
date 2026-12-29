@@ -118,7 +118,7 @@ pub const ACTIONS: &[Action] = &[
     action("client.notice.dismiss", "Dismiss Notice", Category::App, "hide close message alert", |w, _, _, cx| w.notices().update(cx, |notices, cx| notices.dismiss(cx))).needs(&[Notice]),
     action("client.server.restart", "Restart Server…", Category::App, "stop start daemon reboot", restart_server),
     action("client.onboarding", "Open Onboarding Session…", Category::App, "welcome start help theme tour", welcome::open).needs(&[Server, AllTabs]).only_if(welcome::cannot_open),
-    action("client.url.open", "Open URL", Category::App, "link web browser address", open_url).takes(&[needs("url", Kind::Text)]).only_if(no_address),
+    action("client.url.open", "Open URL", Category::App, "link web address", open_url).takes(&[needs("url", Kind::Text)]).only_if(no_address),
     action("client.version.copy", "Copy Version Info", Category::App, "about build number release", copy_version),
 
     // Settings
