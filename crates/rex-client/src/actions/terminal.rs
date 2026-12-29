@@ -43,12 +43,16 @@ impl Rex {
         Ok(())
     }
 
-    /// Asks for default colors, with the same rules as the size.
+    /// Asks for default colors, with the same rules as the size. The same ones are asked once.
     pub fn set_theme(&self, session: &SessionId, block: &BlockId, theme: &Theme) -> Result<()> {
         self.shared.link()?;
         let block = self.known(block);
         let mut wishes = lock(&self.shared.wishes);
-        wishes.entry(block.clone()).or_default().theme = Some(theme.clone());
+        let wish = wishes.entry(block.clone()).or_default();
+        if wish.theme.as_ref() == Some(theme) {
+            return Ok(());
+        }
+        wish.theme = Some(theme.clone());
         drop(wishes);
         self.shared.send_theme(session, &block, theme);
         Ok(())

@@ -271,9 +271,11 @@ impl TerminalView {
 impl TerminalView {
     /// Makes the block follow the size and the colors of this window.
     pub(crate) fn claim(&mut self, cx: &mut Context<Self>) {
-        let blocks = std::slice::from_ref(&self.block);
-        self.claimed = Some(Instant::now());
-        report(self.rex.own_blocks(&self.session, blocks), "own the block");
+        if !self.rex.state().owns(&self.block) {
+            let blocks = std::slice::from_ref(&self.block);
+            self.claimed = Some(Instant::now());
+            report(self.rex.own_blocks(&self.session, blocks), "own the block");
+        }
         self.send_theme(cx);
         self.send_size();
     }
