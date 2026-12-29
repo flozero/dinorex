@@ -242,6 +242,38 @@ fn names_are_changed_in_the_palette(cx: &mut TestAppContext) {
     test.types_in_the_terminal("done");
 }
 
+/// A title that the user did not change goes on following the program.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_name_that_is_not_changed_is_not_kept(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let pane = test.panes().1;
+    // `cat` writes back what sets the title.
+    let set_title = |test: &mut Keyboard, title: &str| {
+        let text = Input::Text(format!("\x1b]2;{title}\x07\n"));
+        test.rex.input(&test.session, &pane, &text).unwrap();
+        test.app.rest();
+    };
+    let title = |test: &mut Keyboard| {
+        let session = test.session.clone();
+        let state = test.app.state();
+        let block = state.session(&session).unwrap().block(&pane).unwrap().clone();
+        let core = &test.app.core;
+        core.read_with(test.app.cx, |core, _| core.block_title(&block).text.to_string())
+    };
+    set_title(&mut test, "one");
+    test.app.run(0, "pane.rename");
+    test.is_on("rename");
+    set_title(&mut test, "two");
+    test.press("enter");
+    assert_eq!(title(&mut test), "two");
+    set_title(&mut test, "three ");
+    test.app.run(0, "pane.rename");
+    test.press("enter");
+    set_title(&mut test, "four");
+    assert_eq!(title(&mut test), "four");
+}
+
 #[gpui::test]
 #[ignore = "needs the rex command"]
 fn sessions_are_chosen_or_created_by_name(cx: &mut TestAppContext) {

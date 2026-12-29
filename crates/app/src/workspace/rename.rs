@@ -82,8 +82,7 @@ impl Workspace {
     /// An empty name brings the default one back.
     pub fn rename(&mut self, what: &Named, name: &str, cx: &mut Context<Self>) {
         let what = what.clone().known(self.core.read(cx).rex());
-        // A title that nobody changed must go on following the program.
-        if self.name_of(&what, cx).is_none_or(|old| old == name) {
+        if self.missing(&what, cx).is_some() {
             return;
         }
         self.core.update(cx, |core, cx| match &what {
