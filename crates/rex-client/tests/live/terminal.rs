@@ -156,3 +156,29 @@ fn a_flood_arrives_whole_even_with_a_slow_reader() {
     }
     println!("{bytes} bytes in {:?}", start.elapsed());
 }
+
+#[test]
+#[ignore = "needs the rex command"]
+fn two_streams_of_a_terminal_get_the_same_output() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    let rex = &client.rex;
+    let (session, block) = client.session("a", &BlockSpec::command(&["sh"]));
+    let mut first = rex.open_terminal(&session, &block).unwrap();
+    assert!(matches!(next(&mut first), TerminalOutput::Snapshot(_)));
+    let mut second = rex.open_terminal(&session, &block).unwrap();
+    assert!(matches!(next(&mut second), TerminalOutput::Snapshot(_)));
+
+    let run = |command: &str| {
+        let command = Input::Paste(command.to_owned());
+        rex.input(&session, &block, &command).unwrap();
+        rex.input(&session, &block, &Input::Key(Key::press("enter")))
+            .unwrap();
+    };
+    run("printf 'a%s' b");
+    read_until(&mut first, "ab");
+    read_until(&mut second, "ab");
+    drop(first);
+    run("printf 'c%s' d");
+    read_until(&mut second, "cd");
+}

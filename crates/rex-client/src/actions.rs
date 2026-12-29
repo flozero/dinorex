@@ -61,7 +61,7 @@ impl Rex {
     }
 
     /// The server's id of a block, if it has one already.
-    fn known(&self, block: &BlockId) -> BlockId {
+    pub(crate) fn known(&self, block: &BlockId) -> BlockId {
         let mut block = block.clone();
         self.shared.model().names.fix(&mut block.0);
         block

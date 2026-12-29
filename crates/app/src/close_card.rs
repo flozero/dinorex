@@ -91,9 +91,9 @@ impl CloseCard {
             .id(index)
             .flex()
             .items_center()
-            .gap(px(5.))
+            .gap(px(4.))
             .max_w_full()
-            .text_role(TextRole::Row)
+            .text_role(TextRole::CardText)
             .text_color(color)
             .hover(move |row| row.text_color(hover))
             .child(concern.tile.glyph.view(px(14.)).text_color(color))
@@ -121,7 +121,7 @@ impl Render for CloseCard {
             .collect();
         let more = (more > 0).then(|| {
             div()
-                .text_role(TextRole::Row)
+                .text_role(TextRole::CardText)
                 .text_color(surfaces.text_secondary)
                 .child(format!("and {more} more"))
         });

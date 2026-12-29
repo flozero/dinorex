@@ -2,15 +2,20 @@
 
 mod decoder;
 mod frames;
+pub(crate) mod readers;
 mod snapshot;
 mod stream;
+
+use std::sync::Arc;
 
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
 use crate::ids::*;
 use crate::rex::Rex;
+use crate::shared::lock;
 use crate::{Error, Result};
+use readers::{Door, Readers};
 
 /// How many parts wait for a slow reader, each 64 KiB at most. After that the socket is not
 /// read, and the server waits too.
@@ -60,7 +65,7 @@ pub struct StreamTheme {
     pub scheme: Option<String>,
 }
 
-/// A terminal's output, for one reader. Dropping it ends the stream.
+/// A terminal's output, for one reader.
 pub struct TerminalStream {
     receiver: mpsc::Receiver<TerminalOutput>,
 }
@@ -85,14 +90,29 @@ impl TerminalStream {
 
 impl Rex {
     /// Streams a terminal. It also works on a block that `split` or `new_window` just returned.
-    /// Open one stream for each block at a time.
+    /// Another stream of the same block makes the first one start over, with a new snapshot.
     pub fn open_terminal(&self, session: &SessionId, block: &BlockId) -> Result<TerminalStream> {
         if *self.shared.closing.borrow() {
             return Err(Error::Closed);
         }
         let (sender, receiver) = mpsc::channel(QUEUE);
-        let stream = stream::run(self.shared.clone(), session.clone(), block.clone(), sender);
-        self.shared.runtime.spawn(stream);
+        let block = self.known(block);
+        // The app may have opened it before the server gave its id.
+        let same = |other: &BlockId| self.known(other) == block;
+        let mut streams = lock(&self.shared.streams);
+        let sender = match streams.find(same) {
+            Some(door) => door.enter(sender).err(),
+            None => Some(sender),
+        };
+        // Nobody reads this terminal yet, or its stream has just ended.
+        if let Some(sender) = sender {
+            let door = Arc::new(Door::default());
+            streams.add(block.clone(), &door);
+            let _ = door.enter(sender);
+            let readers = Readers::new(door);
+            let stream = stream::run(self.shared.clone(), session.clone(), block, readers);
+            self.shared.runtime.spawn(stream);
+        }
         Ok(TerminalStream { receiver })
     }
 }

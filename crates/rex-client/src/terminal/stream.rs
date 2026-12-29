@@ -6,7 +6,6 @@ use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::json;
-use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -15,6 +14,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use super::TerminalOutput;
 use super::decoder::Decoder;
 use super::frames::{self, ALREADY_OPEN, Reply, TERMINAL_PROTOCOL};
+use super::readers::{Change, Readers};
 use crate::backoff::Backoff;
 use crate::calls::parse;
 use crate::ids::*;
@@ -27,9 +27,12 @@ const BLOCK_CLOSED: u16 = 4000;
 /// is not a failure: it is tried again for as long as it takes.
 const MAX_FAILURES: u32 = 6;
 
-type Output = mpsc::Sender<TerminalOutput>;
-
-pub(super) async fn run(shared: Arc<Shared>, session: SessionId, block: BlockId, output: Output) {
+pub(super) async fn run(
+    shared: Arc<Shared>,
+    session: SessionId,
+    block: BlockId,
+    mut readers: Readers,
+) {
     let mut stream = Stream {
         shared,
         session,
@@ -38,8 +41,8 @@ pub(super) async fn run(shared: Arc<Shared>, session: SessionId, block: BlockId,
         waits: Backoff::default(),
         failures: 0,
     };
-    if let End::Finished(error) = stream.read(&output).await {
-        let _ = output.send(TerminalOutput::Ended(error)).await;
+    if let End::Finished(error) = stream.read(&mut readers).await {
+        readers.finish(TerminalOutput::Ended(error)).await;
     }
 }
 
@@ -75,41 +78,56 @@ enum Stop {
     Lost,
     /// Start over with a new ticket.
     StartOver(Error),
+    /// The same, for a new reader: all is well.
+    Joined,
 }
 
 impl Stream {
-    async fn read(&mut self, output: &Output) -> End {
+    async fn read(&mut self, readers: &mut Readers) -> End {
         let shared = self.shared.clone();
         let mut told = false;
         loop {
             let resuming = self.place.is_some();
             let opened = tokio::select! {
                 opened = self.open() => opened,
-                end = over(&shared, output) => return end,
+                stop = interrupted(&shared, readers) => match stop {
+                    Stop::End(end) => return end,
+                    _ => {
+                        self.place = None;
+                        continue;
+                    }
+                }
             };
             let stop = match opened {
                 Ok(socket) => {
-                    if resuming && output.send(TerminalOutput::Resumed).await.is_err() {
-                        return End::ReaderLeft;
+                    if resuming {
+                        readers.send(TerminalOutput::Resumed).await;
                     }
                     told = false;
-                    self.pump(socket, output).await
+                    self.pump(socket, readers).await
                 }
                 // The place is still good: the server may only be slow to come back.
                 Err(error) if error.is_connection() => Stop::Lost,
                 Err(error) if is_final(&error) => Stop::End(End::Finished(Some(error))),
                 Err(error) => Stop::StartOver(error),
             };
+            if let Stop::Joined = stop {
+                self.place = None;
+                continue;
+            }
             if let Some(end) = self.stopped(stop, resuming) {
                 return end;
             }
-            if !told && output.send(TerminalOutput::Reconnecting).await.is_err() {
-                return End::ReaderLeft;
+            if !told {
+                readers.send(TerminalOutput::Reconnecting).await;
             }
             told = true;
             tokio::select! {
                 _ = sleep(self.waits.next()) => {}
-                end = over(&shared, output) => return end,
+                stop = interrupted(&shared, readers) => match stop {
+                    Stop::End(end) => return end,
+                    _ => self.place = None,
+                }
             }
         }
     }
@@ -118,7 +136,7 @@ impl Stream {
     fn stopped(&mut self, stop: Stop, resuming: bool) -> Option<End> {
         match stop {
             Stop::End(end) => Some(end),
-            Stop::Lost => None,
+            Stop::Lost | Stop::Joined => None,
             Stop::StartOver(error) => {
                 self.place = None;
                 // A refused resume is normal after a long cut, or a new server.
@@ -188,14 +206,14 @@ impl Stream {
         })
     }
 
-    async fn pump(&mut self, mut socket: Socket, output: &Output) -> Stop {
+    async fn pump(&mut self, mut socket: Socket, readers: &mut Readers) -> Stop {
         let mut silence = 0;
         loop {
             let message = tokio::select! {
                 message = timeout(PING_EVERY, socket.next()) => message,
-                end = over(&self.shared, output) => {
+                stop = interrupted(&self.shared, readers) => {
                     leave(socket).await;
-                    return Stop::End(end);
+                    return stop;
                 }
             };
             let Ok(message) = message else {
@@ -209,7 +227,7 @@ impl Stream {
             silence = 0;
             match message {
                 Some(Ok(Message::Binary(data))) => {
-                    if let Some(stop) = self.receive(data, output).await {
+                    if let Some(stop) = self.receive(data, readers).await {
                         leave(socket).await;
                         return stop;
                     }
@@ -221,7 +239,7 @@ impl Stream {
         }
     }
 
-    async fn receive(&mut self, data: Bytes, output: &Output) -> Option<Stop> {
+    async fn receive(&mut self, data: Bytes, readers: &mut Readers) -> Option<Stop> {
         let place = self.place.as_mut()?;
         place.received += data.len() as u64;
         self.waits.reset();
@@ -231,20 +249,23 @@ impl Stream {
             return Some(Stop::End(End::Finished(Some(error))));
         }
         for part in parts {
-            if output.send(part).await.is_err() {
-                return Some(Stop::End(End::ReaderLeft));
-            }
+            readers.send(part).await;
         }
         None
     }
 }
 
-/// Waits until nobody needs the stream any more.
-async fn over(shared: &Shared, output: &Output) -> End {
+/// Waits until nobody needs the stream any more, or a new reader needs it from its start.
+async fn interrupted(shared: &Shared, readers: &mut Readers) -> Stop {
     let mut closing = shared.closing.subscribe();
     tokio::select! {
-        _ = output.closed() => End::ReaderLeft,
-        _ = closing.wait_for(|closing| *closing) => End::Finished(Some(Error::Closed)),
+        change = readers.change() => match change {
+            Change::Joined => Stop::Joined,
+            Change::AllLeft => Stop::End(End::ReaderLeft),
+        },
+        _ = closing.wait_for(|closing| *closing) => {
+            Stop::End(End::Finished(Some(Error::Closed)))
+        }
     }
 }
 

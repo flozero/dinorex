@@ -15,6 +15,7 @@ use crate::actions::*;
 use crate::blink::Blink;
 use crate::grid::{Grid, Padding};
 use crate::images::ImageCache;
+use crate::leader::{leader, set_leader};
 use crate::links::Links;
 use crate::mouse::Mouse;
 use crate::prompt::Prompt;
@@ -269,9 +270,10 @@ impl TerminalView {
     pub(crate) fn claim(&mut self, cx: &mut Context<Self>) {
         let blocks = std::slice::from_ref(&self.block);
         self.claimed = Some(Instant::now());
+        set_leader(&self.block, cx.weak_entity(), cx);
         report(self.rex.own_blocks(&self.session, blocks), "own the block");
         self.send_theme(cx);
-        self.send_size();
+        self.send_size(cx);
     }
 
     /// Takes the block back from another window when the user does something here.
@@ -283,7 +285,11 @@ impl TerminalView {
         }
     }
 
-    pub(crate) fn send_size(&self) {
+    pub(crate) fn send_size(&self, cx: &Context<Self>) {
+        let leader = leader(&self.block, cx);
+        if leader.is_some_and(|leader| leader != cx.entity()) {
+            return;
+        }
         if let Some(grid) = &self.grid {
             let size = grid.term_size();
             let sent = self.rex.resize_terminal(&self.session, &self.block, size);

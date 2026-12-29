@@ -50,6 +50,7 @@ mod grid;
 mod images;
 mod input;
 mod keys;
+mod leader;
 mod links;
 mod mouse;
 mod paint;

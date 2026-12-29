@@ -24,8 +24,9 @@ pub enum TextRole {
     /// Host names and pane titles.
     PaneTitle,
     NoticeTitle,
-    /// The question of a card, and its buttons.
+    /// The question of a card, what is under it, and its buttons.
     CardTitle,
+    CardText,
     CardButton,
     /// Headings in a popup or the sidebar.
     Heading,
@@ -45,6 +46,7 @@ impl TextRole {
             Self::PaneTitle => (13., 16., FontWeight::MEDIUM),
             Self::NoticeTitle => (13., 16., FontWeight::SEMIBOLD),
             Self::CardTitle => (13., 16., FontWeight::BOLD),
+            Self::CardText => (12., 16., FontWeight::NORMAL),
             Self::CardButton => (13., 16., FontWeight::MEDIUM),
             Self::Heading => (11., 14., FontWeight::MEDIUM),
             Self::Shortcut => (12., 16., FontWeight::NORMAL),

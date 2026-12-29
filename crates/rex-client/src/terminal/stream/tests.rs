@@ -1,6 +1,8 @@
 use tokio::net::UnixListener;
+use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Error as WsError;
 
+use super::super::readers::Door;
 use super::*;
 use crate::testing::{Parts, Place, accept, connect, parts, read};
 
@@ -28,7 +30,10 @@ async fn serve_stream(control: &mut Socket, listener: &UnixListener) -> Socket {
 fn start(shared: &Arc<Shared>) -> mpsc::Receiver<TerminalOutput> {
     let (output, reader) = mpsc::channel(4);
     let (session, block) = (SessionId::new("session:1"), BlockId::new("block:1"));
-    tokio::spawn(run(shared.clone(), session, block, output));
+    let door = Arc::new(Door::default());
+    door.enter(output).unwrap();
+    let readers = Readers::new(door);
+    tokio::spawn(run(shared.clone(), session, block, readers));
     reader
 }
 

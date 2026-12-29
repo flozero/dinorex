@@ -82,7 +82,7 @@ impl TerminalView {
         if before.is_none() && window.is_window_active() {
             self.claim(cx);
         } else if before.map(|before| before.term_size()) != Some(grid.term_size()) {
-            self.send_size();
+            self.send_size(cx);
         }
     }
 

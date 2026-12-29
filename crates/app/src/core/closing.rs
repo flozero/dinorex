@@ -102,7 +102,11 @@ impl Core {
         let session = self.state.session_of(id)?;
         let block = session.block(id)?;
         let name = match reason {
-            Reason::Unseen => self.block_title(block).text,
+            // As it is written on the tab.
+            Reason::Unseen => match session.window_of(id) {
+                Some(tab) if tab.blocks().count() == 1 => self.tab(tab).title.text,
+                _ => self.block_title(block).text,
+            },
             _ => self.program_name(block),
         };
         Some(Concern {
