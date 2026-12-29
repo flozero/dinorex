@@ -16,12 +16,11 @@
 use super::key::Key;
 use super::merged::{Binding, SETTINGS};
 use crate::actions::{Args, Call};
-use futures::channel::mpsc::{UnboundedReceiver, unbounded};
-use rustix::fs::inotify;
+use dinorex_ui::settings::files;
+use futures::channel::mpsc::Receiver;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::io::{self, Write};
-use std::mem::MaybeUninit;
+use std::io;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -81,18 +80,8 @@ impl Own {
     }
 
     pub fn write(&self, path: &Path) -> io::Result<()> {
-        // The file can be a link to another folder: the link stays.
-        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        // Written beside, then renamed: a crash never leaves half a file.
-        let draft = path.with_extension("json.new");
-        let mut file = std::fs::File::create(&draft)?;
-        file.write_all(&serde_json::to_vec_pretty(self)?)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        std::fs::rename(draft, path)
+        let text = serde_json::to_string_pretty(self)? + "\n";
+        files::write_safely(path, &text)
     }
 
     /// These keys run this from now on.
@@ -202,37 +191,12 @@ pub fn path() -> Option<PathBuf> {
     Some(folder.join("dinorex/shortcuts.json"))
 }
 
-/// Tells each time the file changes. It ends when the folder is taken away.
-pub fn watch(path: &Path) -> io::Result<UnboundedReceiver<()>> {
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let no_name = || io::Error::other("it is not the path of a file");
-    let folder = path.parent().ok_or_else(no_name)?;
-    let name = path.file_name().ok_or_else(no_name)?.to_owned();
-    std::fs::create_dir_all(folder)?;
-    // The folder, not the file: an editor often puts another file in its place.
-    let watch = inotify::init(inotify::CreateFlags::CLOEXEC)?;
-    let changes = inotify::WatchFlags::CLOSE_WRITE
-        | inotify::WatchFlags::MOVED_TO
-        | inotify::WatchFlags::MOVED_FROM
-        | inotify::WatchFlags::DELETE;
-    inotify::add_watch(&watch, folder, changes)?;
-    let (sender, receiver) = unbounded();
-    std::thread::spawn(move || {
-        let mut buffer = [MaybeUninit::uninit(); 4096];
-        let mut events = inotify::Reader::new(watch, &mut buffer);
-        while let Ok(event) = events.next() {
-            if event.events().contains(inotify::ReadFlags::IGNORED) {
-                break;
-            }
-            let is_file = event
-                .file_name()
-                .is_some_and(|other| other.to_bytes() == name.as_encoded_bytes());
-            if is_file && sender.unbounded_send(()).is_err() {
-                break;
-            }
-        }
-    });
-    Ok(receiver)
+/// Tells when the file may have changed. Read it again, and compare.
+pub fn watch(path: &Path) -> io::Result<Receiver<()>> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    files::watch(&files::folders_of(path))
 }
 
 #[cfg(test)]
@@ -240,6 +204,7 @@ mod tests {
     use super::*;
     use crate::keymap::merged::{DEFAULT, binding};
     use futures::StreamExt;
+    use std::os::unix::fs::PermissionsExt;
 
     fn folder(name: &str) -> PathBuf {
         let folder = std::env::temp_dir().join(format!("dinorex-{name}-{}", std::process::id()));
@@ -282,6 +247,21 @@ mod tests {
         futures::executor::block_on(changes.next()).unwrap();
         assert_eq!(Own::read(&path), Ok(own));
         assert!(path.is_symlink());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_link_to_nothing_stays_and_so_do_the_rights() {
+        let folder = folder("own-link");
+        let (path, real) = (folder.join("shortcuts.json"), folder.join("dotfiles.json"));
+        std::os::unix::fs::symlink(&real, &path).unwrap();
+        Own::default().write(&path).unwrap();
+        assert!(path.is_symlink());
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
+        Own::default().write(&path).unwrap();
+        assert_eq!(Own::read(&path), Ok(Own::default()));
+        let mode = std::fs::metadata(&real).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
