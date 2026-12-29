@@ -1,6 +1,6 @@
 //! One terminal: Ghostty's state, the view on it and the selection. No thread and no clock here.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -51,6 +51,8 @@ pub struct Screen {
     terminal: Terminal,
     /// Shared with the callback that takes a picture when the program starts to draw.
     painter: Rc<RefCell<Painter>>,
+    /// Whether that callback must take one.
+    wants_picture: Rc<Cell<bool>>,
     selector: Selector,
 }
 
@@ -100,22 +102,35 @@ impl Screen {
         }
 
         let painter = Rc::new(RefCell::new(Painter::new(cell)?));
-        let on_hold = painter.clone();
+        let wants_picture = Rc::new(Cell::new(true));
+        let (on_hold, wanted) = (painter.clone(), wants_picture.clone());
         // A program that uses synchronized output finished a frame, and starts the next one.
         terminal.set_render_hold(Some(Box::new(move |terminal, held| {
-            if held && let Err(error) = on_hold.borrow_mut().capture(terminal) {
+            if held
+                && wanted.take()
+                && let Err(error) = on_hold.borrow_mut().capture(terminal)
+            {
                 log::warn!("a finished frame was not read: {error}");
             }
         })));
         Ok(Screen {
             terminal,
             painter,
+            wants_picture,
             selector: Selector::new()?,
         })
     }
 
     /// Applies what the program wrote. Returns true if it started a synchronized frame.
     pub fn write(&mut self, bytes: &[u8]) -> bool {
+        self.write_and_look(bytes, true)
+    }
+
+    /// The same. With `look`, it keeps a picture of the screen where the first synchronized frame
+    /// starts, to show it while the program draws. That reads the whole screen: say false when
+    /// nobody would see it.
+    pub(crate) fn write_and_look(&mut self, bytes: &[u8], look: bool) -> bool {
+        self.wants_picture.set(look);
         self.terminal.vt_write(bytes);
         // The server answers the program and tells about titles and bells: the rest is dropped.
         let mut held = false;

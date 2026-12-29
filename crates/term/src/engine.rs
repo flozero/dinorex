@@ -123,6 +123,8 @@ pub(crate) struct Engine<S> {
     /// Something changed since the last frame.
     changed: bool,
     last_frame: Instant,
+    /// When the screen was last read at the start of a synchronized frame.
+    last_picture: Instant,
     held_since: Instant,
     next_animation: Option<Instant>,
     next_selection_scroll: Option<Instant>,
@@ -151,6 +153,7 @@ impl<S: Source> Engine<S> {
             visible: true,
             changed: false,
             last_frame: now,
+            last_picture: now,
             held_since: now,
             next_animation: None,
             next_selection_scroll: None,
@@ -195,11 +198,7 @@ impl<S: Source> Engine<S> {
         let done = match output {
             TerminalOutput::Snapshot(snapshot) => self.restore(&snapshot),
             TerminalOutput::Bytes(bytes) => {
-                if let Some(screen) = &mut self.screen
-                    && screen.write(&bytes)
-                {
-                    self.held_since = Instant::now();
-                }
+                self.write(&bytes);
                 Ok(())
             }
             TerminalOutput::Resize(size) => self.with_screen(|screen| screen.resize(&size)),
@@ -225,6 +224,18 @@ impl<S: Source> Engine<S> {
             log::warn!("a part of the output was not applied: {error}");
         }
         self.tell_situation();
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        let look = self.is_looked_at() && self.last_picture.elapsed() >= FRAME;
+        if let Some(screen) = &mut self.screen
+            && screen.write_and_look(bytes, look)
+        {
+            self.held_since = Instant::now();
+            if look {
+                self.last_picture = self.held_since;
+            }
+        }
     }
 
     /// Starts over from what the server sent.
@@ -328,11 +339,13 @@ impl<S: Source> Engine<S> {
 
     /// When the next frame can be drawn. `None` if there is no need for one.
     fn frame_due(&self) -> Option<Instant> {
-        let unseen = self.shared.unseen.load(Ordering::Relaxed);
-        if !self.changed || !self.visible || unseen >= MAX_UNSEEN {
-            return None;
-        }
-        Some(self.last_frame + FRAME)
+        let due = self.changed && self.is_looked_at();
+        due.then(|| self.last_frame + FRAME)
+    }
+
+    /// False in a hidden tab or a covered window.
+    fn is_looked_at(&self) -> bool {
+        self.visible && self.shared.unseen.load(Ordering::Relaxed) < MAX_UNSEEN
     }
 
     fn end_of_hold(&self) -> Option<Instant> {
@@ -341,8 +354,7 @@ impl<S: Source> Engine<S> {
     }
 
     fn next_deadline(&self) -> Option<Instant> {
-        let looked_at = self.visible && self.shared.unseen.load(Ordering::Relaxed) < MAX_UNSEEN;
-        let animation = self.next_animation.filter(|_| looked_at);
+        let animation = self.next_animation.filter(|_| self.is_looked_at());
         [
             self.frame_due(),
             animation,

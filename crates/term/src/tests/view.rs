@@ -113,6 +113,19 @@ fn a_half_drawn_frame_is_not_shown() {
 }
 
 #[test]
+fn a_frame_that_nobody_would_see_is_not_read() {
+    let mut screen = screen("old");
+    screen.frame().unwrap();
+    screen.write_and_look(b"\r\x1b[2Knew\x1b[?2026h", false);
+    assert_eq!(texts(&screen.frame().unwrap())[0], "old");
+    // One picture is enough for one part of the output.
+    screen.write(b"\x1b[?2026l\r1\x1b[?2026h\r2\x1b[?2026l\x1b[?2026h");
+    assert_eq!(texts(&screen.frame().unwrap())[0], "1ew");
+    screen.write(b"\x1b[?2026l");
+    assert_eq!(texts(&screen.frame().unwrap())[0], "2ew");
+}
+
+#[test]
 fn the_modes_say_who_gets_the_mouse() {
     let mut screen = screen("");
     for (output, mouse, arrows) in [
