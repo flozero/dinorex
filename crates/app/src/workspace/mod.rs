@@ -41,6 +41,7 @@ use crate::prompts;
 use crate::reveal::Reveal;
 use crate::rex_link::Waiting;
 use crate::settings::Panel;
+use crate::swipe::Swipe;
 use crate::welcome;
 use crate::windows::{self, WindowMemory};
 use carry::Sent;
@@ -96,6 +97,7 @@ pub struct Workspace {
     pub(crate) sidebar_activity: bool,
     /// The sidebar leaves out the hosts that the window does not show.
     pub(crate) one_host: bool,
+    pub(crate) swipe: Swipe,
     pub(crate) hover_card: HoverCard,
     pub(crate) palette: Option<Palette>,
     pub openers: Openers,
@@ -211,6 +213,7 @@ impl Workspace {
             activity_closes: false,
             sidebar_activity: false,
             one_host: remembered.one_host,
+            swipe: Swipe::default(),
             hover_card: HoverCard::default(),
             palette: None,
             openers: Openers::default(),

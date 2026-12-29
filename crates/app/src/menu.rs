@@ -10,7 +10,11 @@ use crate::keymap::ServerAction;
 use crate::remote;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::Target;
-use dinorex_ui::{ActivityGrouping, Elevation, Icon, Settings, TextRole, Theme, Typography, popup};
+use dinorex_ui::settings::list::{self, Control};
+use dinorex_ui::{
+    ActivityGrouping, Choice, Elevation, Icon, Settings, TextRole, Theme, Themes, Typography,
+    listed, popup, toggle_listed,
+};
 use gpui::{
     AnyElement, App, Context, Div, Entity, FocusHandle, Hsla, KeyDownEvent, MouseButton,
     MouseMoveEvent, Pixels, Point, SharedString, Stateful, Window, anchored, div, prelude::*, px,
@@ -22,7 +26,7 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Action {
-        name: SharedString,
+        call: Call,
         /// It can be shorter than the title of the action: the menu says what it is about.
         label: SharedString,
         /// For the actions of a block only: its keys are its own.
@@ -52,13 +56,13 @@ struct Items<'a> {
 }
 
 impl Items<'_> {
-    fn item(&self, name: &'static str, label: &'static str) -> Item {
-        let call = Call::from(name);
+    fn item(&self, call: impl Into<Call>, label: impl Into<SharedString>) -> Item {
+        let call = call.into();
         Item::Action {
-            name: name.into(),
             label: label.into(),
             shortcut: None,
             enabled: actions::why_not(&call, self.workspace, self.cx).is_none(),
+            call,
         }
     }
 
@@ -87,7 +91,7 @@ impl Items<'_> {
             label: action.title.clone().into(),
             shortcut: actions::shortcut(call.clone(), self.cx),
             enabled: actions::why_not(&call, self.workspace, self.cx).is_none(),
-            name: call.name,
+            call,
         }
     }
 }
@@ -188,10 +192,76 @@ pub fn host_items(host: &HostId, workspace: &Workspace, cx: &App) -> Vec<Item> {
     items
 }
 
+/// The menu of a row of the settings.
+pub fn setting_items(setting: &'static str, workspace: &Workspace, cx: &App) -> Vec<Item> {
+    let menu = Items { workspace, cx };
+    let copy = Call::from("dinorex.settings.copy_link").with("page", setting);
+    vec![menu.item(copy, "Copy Link")]
+}
+
+/// The menu of the sample of a theme. Only the ones of the user can change.
+pub fn theme_items(theme: &str, workspace: &Workspace, cx: &App) -> Vec<Item> {
+    let menu = Items { workspace, cx };
+    let item = |action: &'static str, label: &'static str| {
+        menu.item(Call::from(action).with("name", theme), label)
+    };
+    let copy = item("dinorex.theme.copy", "Edit a Copy…");
+    let theme = Themes::get(cx).find(theme);
+    match theme.is_some_and(|theme| theme.file.is_some()) {
+        true => vec![
+            item("dinorex.theme.edit", "Edit…"),
+            copy,
+            Item::Line,
+            item("dinorex.theme.remove", "Remove…"),
+        ],
+        false => vec![copy],
+    }
+}
+
+/// The menu of a button: hides it, or shows the hidden ones of its setting again.
+pub fn button_items(
+    setting: &'static str,
+    button: &'static str,
+    workspace: &Workspace,
+    cx: &App,
+) -> Vec<Item> {
+    let menu = Items { workspace, cx };
+    let Some((choices, hidden)) = list::find(setting).and_then(|setting| {
+        let hidden = setting.value(Settings::get(cx))?;
+        match setting.control {
+            Control::Buttons(choices) => Some((choices, hidden)),
+            _ => None,
+        }
+    }) else {
+        return Vec::new();
+    };
+    let hidden = hidden.as_str().unwrap_or_default();
+    let toggle = |verb: &str, choice: &Choice| {
+        let call = Call {
+            name: format!("client.setting.{setting}").into(),
+            args: Default::default(),
+        };
+        let call = call.with("value", toggle_listed(hidden, choice.name));
+        menu.item(call, format!("{verb} {}", choice.label))
+    };
+    let this = choices.iter().filter(|choice| choice.name == button);
+    let mut items: Vec<_> = this.map(|choice| toggle("Hide", choice)).collect();
+    let is_hidden = |choice: &&Choice| listed(hidden).any(|name| name == choice.name);
+    items.extend(
+        choices
+            .iter()
+            .filter(is_hidden)
+            .map(|it| toggle("Show", it)),
+    );
+    let customize = Call::from("client.settings").with("page", setting);
+    items.extend([Item::Line, menu.item(customize, "Customize…")]);
+    items
+}
+
 /// The menu of this tab, session or pane.
 pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
     let menu = Items { workspace, cx };
-    let item = |name, label| menu.item(name, label);
+    let item = |name: &'static str, label: &'static str| menu.item(name, label);
     match about {
         Named::Pane(session, block) => {
             let session = workspace.find(session, cx);
@@ -406,13 +476,10 @@ impl Menu {
         let selected = self.selected.and_then(|index| self.items.get(index));
         let action = match selected {
             Some(Item::Action {
-                name,
+                call,
                 enabled: true,
                 ..
-            }) => Some(Call {
-                name: name.clone(),
-                args: Default::default(),
-            }),
+            }) => Some(call.clone()),
             _ => None,
         };
         if self.is_on_sessions() && session.is_none() {
@@ -585,7 +652,7 @@ mod tests {
     #[test]
     fn arrows_skip_lines_and_what_is_disabled() {
         let item = |enabled| Item::Action {
-            name: "client.tab.new".into(),
+            call: "client.tab.new".into(),
             label: "New Tab".into(),
             shortcut: None,
             enabled,

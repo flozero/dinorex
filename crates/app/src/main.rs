@@ -3,6 +3,7 @@
 mod actions;
 mod activity;
 mod agents;
+mod autostart;
 mod bar;
 mod blocks;
 mod calm;
@@ -40,6 +41,7 @@ mod settings;
 mod shell;
 mod sidebar;
 mod sound;
+mod swipe;
 mod tab_parts;
 mod tunnels;
 mod untrusted;
@@ -118,6 +120,7 @@ fn kept_files() -> Option<std::path::PathBuf> {
 }
 
 fn open(memory: Memory, server: rex_client::Options, request: Request, cx: &mut App) {
+    let is_remote = !server.same_computer;
     drag::init(cx);
     files::init(files::Places::of_the_user(), cx);
     tunnels::init(cx);
@@ -136,6 +139,7 @@ fn open(memory: Memory, server: rex_client::Options, request: Request, cx: &mut 
             palette::recent_paths::init(memory.recent_paths.clone(), cx);
             windows::init(core, memory, cx);
             request.answer(cx);
+            autostart::follow(is_remote, cx);
             settings::follow_mistakes(cx)
         }
         Err(error) => {

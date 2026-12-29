@@ -2,6 +2,7 @@
 
 use super::hosts::ask;
 use super::*;
+use crate::core::ServerStart;
 use crate::drag::{Carried, Target};
 use crate::hosts::{self, Doubt, HERE, HostId, HostStatus, actions};
 use crate::palette::{self, For};
@@ -491,4 +492,76 @@ fn a_host_is_tried_at_once_when_the_network_is_back(cx: &mut TestAppContext) {
     app.change_hosts(|hosts, cx| hosts.try_again(cx));
     app.rest_for(Duration::from_millis(500));
     assert_eq!(attempt(&mut app), before + 1);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn stopping_the_server_is_about_this_computer(cx: &mut TestAppContext) {
+    let (lab, mut app, host) = Lab::open(cx);
+    app.run(0, "dinorex.server.stop");
+    app.rest();
+    assert_eq!(app.notice(0).as_deref(), Some("Stop the Rex Server?"));
+    let far = app
+        .cx
+        .update(|cx| hosts::get(&host, cx).unwrap().core.clone().unwrap());
+    app.cx.update(|cx| far.update(cx, Core::stop_server));
+    app.rest();
+    let start = app.cx.update(|cx| far.read(cx).server_start().clone());
+    assert_eq!(start, ServerStart::NotAsked, "it is of another computer");
+
+    // Without a server here, there is nothing to stop, even with a host on screen.
+    lab.rex_here.close();
+    let Lab { here, .. } = lab;
+    drop(here);
+    app.wait("the end", |state| !state.is_connected());
+    let why_not = app.workspace(0, |workspace, _, cx| {
+        crate::actions::why_not(&"dinorex.server.stop".into(), workspace, cx)
+    });
+    assert!(why_not.is_some());
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_shared_port_goes_to_the_host_that_the_page_names(cx: &mut TestAppContext) {
+    let (_lab, mut app, host) = Lab::open(cx);
+    app.run(0, "dinorex.port.share");
+    app.rest();
+    let title = app.workspace(0, |workspace, _, cx| {
+        let (picker, _) = workspace.picker().expect("its page");
+        picker.read(cx).page().title.clone()
+    });
+    assert_eq!(title.as_deref(), Some("Share Port with Studio"));
+    // A script shows another host meanwhile.
+    app.enter(&HERE);
+    let window = app.windows[0];
+    app.cx.simulate_input(window, "5173");
+    app.key(0, "enter");
+    let shared = |app: &mut TestApp| {
+        app.cx.update(|cx| {
+            let ports = crate::tunnels::shared(cx).read(cx).shared().iter();
+            ports.map(|port| port.server.clone()).collect::<Vec<_>>()
+        })
+    };
+    let end = Instant::now() + PATIENCE;
+    while shared(&mut app).is_empty() && Instant::now() < end {
+        app.rest();
+    }
+    assert_eq!(shared(&mut app), [host]);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn back_and_forward_go_from_a_host_to_another(cx: &mut TestAppContext) {
+    let (lab, mut app, host) = Lab::open(cx);
+    let there = (host, Some(lab.theirs.clone()));
+    let here = (HERE, Some(lab.mine.clone()));
+    app.run(0, "client.navigate.back");
+    app.rest();
+    assert_eq!(app.place(), here);
+    app.run(0, "client.navigate.forward");
+    app.rest();
+    assert_eq!(app.place(), there);
+    app.run(0, "client.navigate.back");
+    app.rest();
+    assert_eq!(app.place(), here);
 }

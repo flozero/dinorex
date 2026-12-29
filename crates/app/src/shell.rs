@@ -15,6 +15,7 @@ use crate::server_view::{empty_view, lost_connection};
 use crate::settings;
 use crate::sidebar::Sidebar;
 use crate::sound::signs;
+use crate::swipe;
 use crate::window_frame::{FLOATING_INSET, content_size, window_frame};
 use crate::windows::{self, WindowMemory};
 use crate::workspace::{Popup, Workspace};
@@ -438,7 +439,7 @@ impl Render for Shell {
         let has_tabs = workspace.has_tabs(cx);
         let folded = has_tabs && workspace.is_folded() && placement.is_sidebar();
         // Over the panes, the bar takes no room.
-        let is_hidden = settings.toolbar_shown != ShownWhen::Always && self.panel.is_none();
+        let is_hidden = workspace.toolbar_shown(cx) != ShownWhen::Always;
         let floats = has_tabs && is_hidden && !placement.is_sidebar();
         // Where the tabs are.
         let shown = (has_tabs && !folded && !floats).then_some(placement);
@@ -506,7 +507,8 @@ impl Render for Shell {
                     .absolute()
                     .left(sidebar_width * shares.left)
                     .top(metrics.bar_height * shares.above)
-                    .child(panes),
+                    .child(panes)
+                    .children(swipe::layer(&self.workspace, cx)),
             )
             .children(side)
             .children(bar)

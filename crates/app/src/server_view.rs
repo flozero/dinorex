@@ -18,6 +18,7 @@ use rex_client::{ConnectionState, Error, State};
 enum Trouble {
     Connecting,
     Starting,
+    Stopping,
     RestartAsked,
     NotRunning(Option<SharedString>),
     Unreachable(String),
@@ -35,6 +36,7 @@ fn trouble(state: &State, start: &ServerStart) -> Option<Trouble> {
     };
     let trouble = match (error, start) {
         (_, ServerStart::Starting) => Trouble::Starting,
+        (_, ServerStart::Stopping) => Trouble::Stopping,
         (Error::ServerNotRunning, ServerStart::Failed(why)) => {
             Trouble::NotRunning(Some(why.clone()))
         }
@@ -59,7 +61,7 @@ fn remedies(trouble: &Trouble) -> Vec<(&'static str, OnClick)> {
     let retry: OnClick = |core, _| core.rex().retry_now();
     let ask: OnClick = |core, cx| core.ask_restart(true, cx);
     match trouble {
-        Trouble::Connecting | Trouble::Starting => vec![],
+        Trouble::Connecting | Trouble::Starting | Trouble::Stopping => vec![],
         Trouble::RestartAsked => vec![
             ("Restart Server", |core, cx| core.restart_server(cx)),
             ("Cancel", |core, cx| core.ask_restart(false, cx)),
@@ -137,6 +139,7 @@ pub fn empty_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
     let (icon, title, text): (_, _, SharedString) = match &trouble {
         Trouble::Connecting => (None, "Connecting…", "".into()),
         Trouble::Starting => (None, "Starting the Rex Server…", "".into()),
+        Trouble::Stopping => (None, "Stopping the Rex Server…", "".into()),
         Trouble::NotRunning(why) => (
             Some(Icon::Plug),
             "The Rex Server Is Not Running",
@@ -237,6 +240,29 @@ fn remote_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
 
 const REMOVED: &str = "This host is not in your list any more.";
 
+/// What the user reads over the panes.
+fn line(trouble: &Trouble) -> SharedString {
+    match trouble {
+        Trouble::Connecting => "Reconnecting…".into(),
+        Trouble::Starting => "Starting the Rex server…".into(),
+        Trouble::Stopping => "Stopping the Rex server…".into(),
+        Trouble::NotRunning(Some(why)) => why.clone(),
+        Trouble::NotRunning(None) => "The Rex server has stopped.".into(),
+        Trouble::Unreachable(why) => format!("Cannot reach the Rex server. {why}").into(),
+        Trouble::RestartAsked => format!("Restart the Rex server? {RESTART_ENDS}").into(),
+        Trouble::Outdated => OUTDATED.into(),
+        Trouble::Refused(why) => why.into(),
+    }
+}
+
+/// What the user reads over the panes, with the main button.
+#[cfg(test)]
+pub fn shown_line(core: &Core) -> Option<(SharedString, Option<&'static str>)> {
+    let trouble = trouble(core.state(), core.server_start()).filter(|_| core.is_down())?;
+    let button = remedies(&trouble).first().map(|(label, _)| *label);
+    Some((line(&trouble), button))
+}
+
 /// Over the panes, when the connection is lost: they stay as they were. `None` when all is well,
 /// or when the connection was cut only a moment ago.
 pub fn lost_connection(
@@ -263,16 +289,7 @@ pub fn lost_connection(
         return Some(capsule(icon, text, buttons, window, cx).into_any_element());
     }
     let trouble = trouble(core.read(cx).state(), core.read(cx).server_start())?;
-    let text: SharedString = match &trouble {
-        Trouble::Connecting => "Reconnecting…".into(),
-        Trouble::Starting => "Starting the Rex server…".into(),
-        Trouble::NotRunning(Some(why)) => why.clone(),
-        Trouble::NotRunning(None) => "The Rex server has stopped.".into(),
-        Trouble::Unreachable(why) => format!("Cannot reach the Rex server. {why}").into(),
-        Trouble::RestartAsked => format!("Restart the Rex server? {RESTART_ENDS}").into(),
-        Trouble::Outdated => OUTDATED.into(),
-        Trouble::Refused(why) => why.into(),
-    };
+    let text = line(&trouble);
     let buttons = remedy_buttons(core, &trouble, cx);
     let color = Theme::get(cx).surfaces.text_secondary;
     let icon = match buttons.is_empty() {

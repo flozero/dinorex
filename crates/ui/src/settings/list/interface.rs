@@ -1,10 +1,10 @@
 //! Interface.
 
 use super::setting;
-use super::{Control, Page, Section, choice, choices, field, number, range, switch};
+use super::{Control, Page, Section, choices, field, number, range, switch};
 use crate::settings::{
-    AnimationStyle, ColorScheme, ConfirmClose, Density, InterfaceStyle, MinimizedCorner,
-    MostFrames, ShownWhen, ToolbarPlacement,
+    AnimationStyle, BarButton, ColorScheme, ConfirmClose, Density, InterfaceStyle, MinimizedCorner,
+    MostFrames, PaneButton, ShownWhen, SidebarSwipe, ToolbarPlacement,
 };
 
 pub const SECTIONS: &[Section] = &[
@@ -73,6 +73,14 @@ pub const SECTIONS: &[Section] = &[
             .words("toolbar hide auto reveal")
             .feature("toolbar-toolbar-behavior")
             .ready(field!(toolbar_shown)),
+            setting(
+                "interface.toolbar.hidden_buttons",
+                "Buttons",
+                Control::Buttons(BarButton::CHOICES),
+            )
+            .about("A right click on a button hides it too.")
+            .words("toolbar hide show customize view activity palette new tab")
+            .ready(field!(hidden_bar_buttons)),
             switch("interface.toolbar.back_forward", "Back and forward buttons")
                 .about("They go to the panes you were in.")
                 .words("toolbar navigate history")
@@ -97,6 +105,13 @@ pub const SECTIONS: &[Section] = &[
             .words("title hide reveal")
             .feature("panes-pane-header-behavior")
             .ready(field!(pane_headers)),
+            setting(
+                "interface.panes.hidden_buttons",
+                "Buttons of the header",
+                Control::Buttons(PaneButton::CHOICES),
+            )
+            .words("hide show customize view split float zoom close")
+            .ready(field!(hidden_pane_buttons)),
         ],
         more: Some(Page::Panes),
     },
@@ -131,14 +146,14 @@ pub const SECTIONS: &[Section] = &[
             choices(
                 "interface.window.sidebar_swipe",
                 "Swipe for the sidebar",
-                &[
-                    choice("swipe", "Swipe"),
-                    choice("option_swipe", "Alt and swipe"),
-                    choice("off", "Off"),
-                ],
+                SidebarSwipe::CHOICES,
             )
+            .about("Two fingers that go sideways over the panes show or hide it.")
             .words("touchpad gesture")
-            .feature("window-use-a-gesture-to-toggle-the-sidebar"),
+            .feature("window-use-a-gesture-to-toggle-the-sidebar")
+            .checked("the docs")
+            .ready(field!(sidebar_swipe))
+            .only_if(|settings| settings.toolbar_placement.is_sidebar()),
         ],
         more: None,
     },

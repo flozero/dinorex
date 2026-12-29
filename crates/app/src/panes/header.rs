@@ -7,8 +7,8 @@ use crate::files::{copies, show_transfers};
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::settings::ShownWhen;
 use dinorex_ui::{
-    Elevation, Icon, IconButton, Metrics, Motion, Settings, TextRole, Theme, Tile, Tooltip,
-    Typography, fading_text, hairline, icon_button, working,
+    Elevation, Icon, IconButton, Metrics, Motion, PaneButton, Settings, TextRole, Theme, Tile,
+    Tooltip, Typography, fading_text, hairline, icon_button, working,
 };
 use gpui::{
     AnyElement, App, Context, Div, Entity, MouseButton, MouseDownEvent, Pixels, SharedString,
@@ -107,7 +107,7 @@ impl PaneHeader {
             })
     }
 
-    fn buttons(&self, cx: &App) -> Vec<IconButton> {
+    fn buttons(&self, cx: &App) -> Vec<(PaneButton, IconButton)> {
         let zoom = |icon, label| {
             self.button(
                 "pane.zoom",
@@ -135,28 +135,24 @@ impl PaneHeader {
         };
         if self.look.zoomed {
             let restore = zoom(Icon::Restore, "Restore Pane").accent(self.look.floating);
-            return vec![restore, last];
+            return vec![(PaneButton::Zoom, restore), (PaneButton::Close, last)];
         }
-        vec![
-            self.button(
-                "pane.split.right",
-                shortcut("pane.split.right", cx),
-                Icon::SplitRight,
-                "Split Right",
-                |workspace, session, block, _, cx| {
-                    workspace.split(session, block, Toward::Right, cx)
-                },
-            ),
-            self.button(
-                "pane.split.down",
-                shortcut("pane.split.down", cx),
-                Icon::SplitDown,
-                "Split Down",
-                |workspace, session, block, _, cx| {
-                    workspace.split(session, block, Toward::Down, cx)
-                },
-            ),
-            self.button(
+        let split_right = self.button(
+            "pane.split.right",
+            shortcut("pane.split.right", cx),
+            Icon::SplitRight,
+            "Split Right",
+            |workspace, session, block, _, cx| workspace.split(session, block, Toward::Right, cx),
+        );
+        let split_down = self.button(
+            "pane.split.down",
+            shortcut("pane.split.down", cx),
+            Icon::SplitDown,
+            "Split Down",
+            |workspace, session, block, _, cx| workspace.split(session, block, Toward::Down, cx),
+        );
+        let float = self
+            .button(
                 "pane.float",
                 shortcut("pane.float", cx),
                 Icon::Float,
@@ -168,9 +164,13 @@ impl PaneHeader {
                 |workspace, session, block, _, cx| workspace.toggle_float(session, block, cx),
             )
             .accent(self.look.floating)
-            .disabled(!self.look.floating && !self.look.can_float),
-            zoom(Icon::Zoom, "Zoom Pane"),
-            last,
+            .disabled(!self.look.floating && !self.look.can_float);
+        vec![
+            (PaneButton::SplitRight, split_right),
+            (PaneButton::SplitDown, split_down),
+            (PaneButton::Float, float),
+            (PaneButton::Zoom, zoom(Icon::Zoom, "Zoom Pane")),
+            (PaneButton::Close, last),
         ]
     }
 
@@ -267,12 +267,31 @@ impl PaneHeader {
 }
 
 impl PaneHeader {
+    /// A right click opens the menu of the button, not the one of the pane.
+    fn hideable(&self, which: PaneButton, button: IconButton) -> Div {
+        let workspace = self.workspace.clone();
+        div().child(button).on_mouse_down(
+            MouseButton::Right,
+            move |event: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                workspace.update(cx, |workspace, cx| {
+                    const SETTING: &str = "interface.panes.hidden_buttons";
+                    workspace.open_button_menu(SETTING, which.name(), event.position, window, cx)
+                });
+            },
+        )
+    }
+
     /// The buttons, with the mark of the question about closing the pane.
     fn button_row(&self, cx: &App) -> gpui::Div {
         let asked = self.workspace.read(cx).asked_about(&self.named());
         let row = div().flex().flex_none().gap(px(2.)).relative();
+        let settings = Settings::get(cx);
+        let buttons = self.buttons(cx).into_iter();
+        let buttons = buttons.filter(|(which, _)| settings.shows_pane_button(*which));
+        let buttons = buttons.map(|(which, button)| self.hideable(which, button));
         // The button that closes is the last one.
-        row.children(self.buttons(cx)).children(asked.map(|target| {
+        row.children(buttons).children(asked.map(|target| {
             let place = div().absolute().right_0().size(BUTTON);
             place.child(target.mark())
         }))

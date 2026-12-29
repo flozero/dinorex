@@ -57,6 +57,7 @@ svg_set! { Icon in "icons" {
     Code => "code",
     Command => "command",
     Database => "database",
+    Dice => "dice",
     Document => "file-text",
     Done => "circle-check",
     DoneFilled => "circle-check-filled",

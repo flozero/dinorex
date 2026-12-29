@@ -119,6 +119,31 @@ choices! {
         Right = "right", "Right";
     }
 
+    /// What shows or hides the sidebar, with two fingers on the touchpad.
+    pub enum SidebarSwipe {
+        #[default]
+        Swipe = "swipe", "Swipe";
+        AltSwipe = "option_swipe", "Alt and swipe";
+        Off = "off", "Off";
+    }
+
+    /// The tabs whose icons keep their colors. The other icons are grey.
+    pub enum IconColors {
+        #[default]
+        Always = "always", "Always";
+        ActivePane = "active_panes", "In the active pane";
+        ActiveTab = "active_tabs", "On the active tab";
+        Never = "never", "Never";
+    }
+
+    /// The colors of the icon of a shell.
+    pub enum ShellIcon {
+        #[default]
+        Own = "default", "Its own";
+        Theme = "theme", "Theme";
+        Accent = "theme_accent", "Accent";
+    }
+
     /// When the bar of tabs and the headers of panes are on screen.
     pub enum ShownWhen {
         #[default]
@@ -127,6 +152,24 @@ choices! {
         OnHover = "on_hover", "On hover";
         /// Only for a moment, after the action that reveals them.
         Hidden = "hidden", "Never";
+    }
+
+    /// The buttons beside the tabs. The user can hide each one.
+    pub enum BarButton {
+        #[default]
+        Activity = "activity", "Activity";
+        Palette = "palette", "Command Palette";
+        NewTab = "new_tab", "New Tab";
+    }
+
+    /// The buttons of the headers of panes. The user can hide each one.
+    pub enum PaneButton {
+        #[default]
+        SplitRight = "split_right", "Split Right";
+        SplitDown = "split_down", "Split Down";
+        Float = "float", "Float Pane";
+        Zoom = "zoom", "Zoom Pane";
+        Close = "close", "Close Pane";
     }
 
     /// Accent and text are the ones of the interface, the others the ones of the theme.

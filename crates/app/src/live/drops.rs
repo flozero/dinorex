@@ -135,7 +135,7 @@ fn picked_tabs_become_panes_in_their_order(cx: &mut TestAppContext) {
 
 impl TestApp<'_> {
     /// Opens a window for the tab, as a drag out of the window does. Gives its place.
-    fn tear_off(&mut self, session: &SessionId, tab: &WindowId) -> Place {
+    pub fn tear_off(&mut self, session: &SessionId, tab: &WindowId) -> Place {
         let carried = Carried::Tabs(session.clone(), vec![tab.clone()]);
         self.workspace(0, |workspace, _, cx| workspace.tear_off(carried, cx));
         self.rest();

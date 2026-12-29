@@ -98,6 +98,7 @@ pub enum ServerStart {
     /// The question before a restart is on screen.
     RestartAsked,
     Starting,
+    Stopping,
     Failed(SharedString),
 }
 
@@ -151,7 +152,7 @@ impl Core {
             ..options
         };
         let (rex, mut updates) = Rex::start(options)?;
-        let core = cx.new(|_| Self {
+        let core = cx.new(|cx| Self {
             state: rex.state(),
             rex,
             address,
@@ -162,7 +163,7 @@ impl Core {
                 true => String::new(),
                 false => std::env::var("HOME").unwrap_or_default(),
             },
-            shell_titles: Default::default(),
+            shell_titles: titles::ShellTitles::new(!Settings::get(cx).generated_titles),
             marks,
             shown,
             recent: Default::default(),
@@ -183,8 +184,10 @@ impl Core {
         core.update(cx, |core, cx| {
             core.cut(cx);
             cx.observe_global::<Settings>(|core, cx| {
-                let shown = Shown::new(Settings::get(cx));
-                if std::mem::replace(&mut core.shown, shown) != shown {
+                let settings = Settings::get(cx);
+                let (shown, titles) = (Shown::new(settings), !settings.generated_titles);
+                let titles_before = std::mem::replace(&mut core.shell_titles.are_shown, titles);
+                if std::mem::replace(&mut core.shown, shown) != shown || titles_before != titles {
                     cx.notify();
                 }
             })
@@ -407,7 +410,7 @@ impl Core {
     }
 
     pub fn start_server(&mut self, cx: &mut Context<Self>) {
-        self.run_server(server::start, cx);
+        self.run_server(ServerStart::Starting, server::start, cx);
     }
 
     /// Asks before, or takes the question back.
@@ -420,11 +423,16 @@ impl Core {
     }
 
     pub fn restart_server(&mut self, cx: &mut Context<Self>) {
-        self.run_server(server::restart, cx);
+        self.run_server(ServerStart::Starting, server::restart, cx);
+    }
+
+    pub fn stop_server(&mut self, cx: &mut Context<Self>) {
+        self.run_server(ServerStart::Stopping, server::stop, cx);
     }
 
     fn run_server(
         &mut self,
+        meanwhile: ServerStart,
         command: fn(&Path) -> std::result::Result<(), String>,
         cx: &mut Context<Self>,
     ) {
@@ -436,7 +444,7 @@ impl Core {
         if self.host != HERE {
             return;
         }
-        self.server_start = ServerStart::Starting;
+        self.server_start = meanwhile;
         cx.notify();
         let start = cx.background_spawn(async move { command(&socket) });
         cx.spawn(async move |core, cx| {
@@ -445,6 +453,11 @@ impl Core {
             let _ = core.update(cx, |core, cx| {
                 core.server_start = match result {
                     Ok(()) => ServerStart::NotAsked,
+                    // It still runs, so nothing else in the window would say it.
+                    Err(message) if core.state.is_connected() => {
+                        failure::say(failure::sentence(message), cx);
+                        ServerStart::NotAsked
+                    }
                     Err(message) => ServerStart::Failed(message.into()),
                 };
                 core.rex.retry_now();
@@ -473,7 +486,8 @@ impl Core {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.state, self.rex.state());
-        if self.state.is_connected() {
+        // One that stops still answers for a moment.
+        if self.state.is_connected() && self.server_start != ServerStart::Stopping {
             self.server_start = ServerStart::NotAsked;
         }
         self.name_tabs();

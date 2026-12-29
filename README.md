@@ -24,7 +24,7 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Quick Look: pictures, text and folders, without leaving the terminal
 - Servers on other computers, several at once: over `ssh`, HTTPS or a socket. Their sessions are in the sidebar and in the list of sessions, and come back by themselves after a cut.
 - The questions of `ssh` (password, passphrase, key of the host) in the palette
-- The ports, the microphone and the speaker of another computer. The microphone opens only when you say yes.
+- The ports, the microphone and the speaker of another computer, and your ports for its server. The microphone opens only when you say yes.
 - Tailscale and the pairing of a phone, in the settings of the server. Not tried yet with a real account or phone.
 - Questions from your scripts, with `rex.ui.input` and `rex.ui.pick`
 - The keys that can come next, when a shortcut has several
@@ -37,7 +37,8 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Links such as `rex://settings/terminal/cursor`, to a setting, a session or a tab
 - Diagnostics with live figures: processor, graphics card, network, requests to the server
 - Every shortcut on one page: find one by its name or its keys, change it, add one, reset
-- A toolbar and pane headers that hide until the pointer comes
+- A toolbar and pane headers that hide until the pointer comes, and buttons that you hide one by one with a right click
+- A start with the desktop, with a window or without one. Off until you turn it on in the settings.
 
 ## Not there yet
 
@@ -64,6 +65,7 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | `--remote` | The server of `REX_SOCK` is on another computer: files are copied, and ports forwarded |
 | `--quick-terminal` | Shows the Quick Terminal, or hides it |
 | `--toggle` | Shows dinorex, or hides it when it is in front |
+| `--background` | Starts without a window |
 | `--quit` | Ends dinorex, also when it has no window |
 | `--new-window` | Opens another window |
 | `FOLDER` | Opens a new tab there, also when dinorex is already running |
@@ -83,7 +85,7 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | Undo close | `Ctrl+Shift+T` |
 | New window, close window | `Ctrl+Shift+N`, `Ctrl+Shift+W` |
 | Full screen | `F11` |
-| Show or hide the sidebar | `Alt+/` |
+| Show or hide the sidebar | `Alt+/`, or two fingers sideways over the panes |
 | Tabs in the bar or in the sidebar | `Ctrl+Shift+S` |
 | Close the notice | `Ctrl+Shift+.` |
 | Settings, the server | `Ctrl+,`, `Ctrl+Shift+,` |
@@ -105,7 +107,7 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | Split where there is the most room | `Ctrl+Shift+D` |
 | Go to the pane on a side | `Ctrl+Alt+Arrow` |
 | Next, previous | `Alt+]`, `Alt+[` |
-| Back to the pane you were in, forward | `Ctrl+Alt+[`, `Ctrl+Alt+]` |
+| Back to where you were, forward: panes, zoom, activity | `Ctrl+Alt+[`, `Ctrl+Alt+]` |
 | Move the pane | `Ctrl+Alt+Shift+Arrow`, or hold `Ctrl` and drag it |
 | Zoom | `Ctrl+Shift+Enter` |
 | Close | `Alt+W` |

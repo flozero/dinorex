@@ -1,5 +1,7 @@
 //! What the user hears when the server refuses something.
 
+use crate::actions::{Call, dispatch};
+use crate::hosts;
 use dinorex_ui::{Notice, NoticeKind};
 use gpui::{App, SharedString};
 use rex_client::Error;
@@ -9,7 +11,15 @@ pub fn tell(error: &Error, cx: &mut App) {
     if is_gone(error) {
         return;
     }
-    crate::shell::notify(notice(error), cx);
+    let mut notice = notice(error);
+    // This page compares the versions, and restarts the server: the one of this computer.
+    if error.is_unsupported() && !hosts::has_remote(cx) {
+        notice = notice.button("See Server", |window, cx| {
+            let page = Call::from("client.settings").with("page", "server");
+            dispatch(page, window, cx)
+        });
+    }
+    crate::shell::notify(notice, cx);
 }
 
 /// Shows why files did not go where the user wanted them.
@@ -36,9 +46,7 @@ pub fn say(why: impl Into<SharedString>, cx: &mut App) {
 
 pub fn notice(error: &Error) -> Notice {
     let why = match error {
-        error if error.is_unsupported() => {
-            "The Rex server may be too old for this. Settings, Server says more.".into()
-        }
+        error if error.is_unsupported() => "The Rex server may be too old for this.".into(),
         Error::TooLarge { .. } => "The text is too large for the Rex server.".into(),
         Error::Server { message, .. } if !message.is_empty() => sentence(message),
         error => sentence(error),

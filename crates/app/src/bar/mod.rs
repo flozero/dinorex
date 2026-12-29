@@ -11,9 +11,10 @@ use crate::core::Tab;
 use crate::drag::{drag, zone};
 use crate::hosts::{self, HERE};
 use crate::reorder::Reorder;
+use crate::tab_parts::hideable;
 use crate::window_mover::moves_window;
 use crate::workspace::Workspace;
-use dinorex_ui::{Icon, IconButton, Metrics, Settings, Tooltip, icon_button};
+use dinorex_ui::{BarButton, Icon, IconButton, Metrics, Settings, Tooltip, icon_button};
 use gpui::{
     AnyElement, App, Context, Div, Entity, Pixels, SharedString, Window, div, prelude::*, px,
 };
@@ -191,10 +192,11 @@ impl TabBar {
 }
 
 fn button_count(cx: &App) -> f32 {
-    match Settings::get(cx).back_forward_buttons {
-        true => 5.,
-        false => 3.,
-    }
+    let settings = Settings::get(cx);
+    let shown = BarButton::ALL.iter();
+    let shown = shown.filter(|button| settings.shows_bar_button(**button));
+    let navigate = if settings.back_forward_buttons { 2 } else { 0 };
+    (shown.count() + navigate) as f32
 }
 
 fn buttons(workspace: &Entity<Workspace>, connected: bool, cx: &App) -> Div {
@@ -202,19 +204,21 @@ fn buttons(workspace: &Entity<Workspace>, connected: bool, cx: &App) -> Div {
         .flex()
         .flex_none()
         .children(navigate_buttons(workspace, cx))
-        .child(
-            div()
-                .relative()
-                .child(activity::button(workspace, cx))
-                .child(workspace.read(cx).openers.activity.mark()),
+        .children(
+            hideable(
+                BarButton::Activity,
+                activity::button(workspace, cx),
+                workspace,
+                cx,
+            )
+            .map(|button| button.child(workspace.read(cx).openers.activity.mark())),
         )
-        .child(
-            div()
-                .relative()
-                .child(palette_button(cx))
-                .child(workspace.read(cx).openers.commands.mark()),
+        .children(
+            hideable(BarButton::Palette, palette_button(cx), workspace, cx)
+                .map(|button| button.child(workspace.read(cx).openers.commands.mark())),
         )
-        .child(
+        .children(hideable(
+            BarButton::NewTab,
             icon_button("new-tab", Icon::Plus)
                 .disabled(!connected)
                 .tooltip(
@@ -222,7 +226,9 @@ fn buttons(workspace: &Entity<Workspace>, connected: bool, cx: &App) -> Div {
                         .shortcut(crate::actions::shortcut("client.tab.new", cx)),
                 )
                 .on_click(|_, window, cx| crate::actions::dispatch("client.tab.new", window, cx)),
-        )
+            workspace,
+            cx,
+        ))
 }
 
 /// Back and Forward, when the user wants them. They are in the sidebar too.

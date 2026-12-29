@@ -36,12 +36,16 @@ mod tests {
 
     #[test]
     fn a_port_is_held_until_it_is_dropped() {
-        let listener = TcpListener::bind("[::1]:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        assert!(hold(port).is_none());
-        drop(listener);
-
-        let held = hold(port).unwrap();
+        // Another test may take a port as soon as it is free.
+        let (port, held) = (0..20)
+            .find_map(|_| {
+                let listener = TcpListener::bind("[::1]:0").unwrap();
+                let port = listener.local_addr().unwrap().port();
+                assert!(hold(port).is_none());
+                drop(listener);
+                hold(port).map(|held| (port, held))
+            })
+            .unwrap();
         assert!(TcpListener::bind(("::1", port)).is_err());
         assert!(TcpStream::connect(("::1", port)).is_err());
         drop(held);

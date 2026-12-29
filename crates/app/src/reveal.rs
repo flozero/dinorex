@@ -72,7 +72,7 @@ pub fn calls_toolbar(
     workspace: &Entity<Workspace>,
     cx: &App,
 ) -> Stateful<Div> {
-    if Settings::get(cx).toolbar_shown != ShownWhen::OnHover {
+    if workspace.read(cx).toolbar_shown(cx) != ShownWhen::OnHover {
         return element;
     }
     let workspace = workspace.clone();
@@ -87,10 +87,10 @@ pub fn calls_toolbar(
 
 /// How much of the toolbar is on screen, from 0 to 1.
 pub fn toolbar_share(workspace: &Entity<Workspace>, window: &mut Window, cx: &mut App) -> f32 {
-    let settings = Settings::get(cx);
-    let is_on = settings.toolbar_shown == ShownWhen::Always || workspace.read(cx).toolbar.is_on();
+    let view = workspace.read(cx);
+    let is_on = view.toolbar_shown(cx) == ShownWhen::Always || view.toolbar.is_on();
     let share = if is_on { 1. } else { 0. };
-    let policy = Motion::SidebarFold.transition(settings.animation);
+    let policy = Motion::SidebarFold.transition(Settings::get(cx).animation);
     transition("toolbar-share", share, policy, window, cx)
 }
 
@@ -103,7 +103,7 @@ pub fn floating_bar(
 ) -> AnyElement {
     let share = toolbar_share(workspace, window, cx);
     let height = Metrics::get(cx).bar_height;
-    let is_below = Settings::get(cx).toolbar_placement == ToolbarPlacement::Below;
+    let is_below = workspace.read(cx).tabs_place(cx) == ToolbarPlacement::Below;
     let theme = Theme::get(cx);
     let shadows = Elevation::Popup.shadows(theme.dark, hairline(window));
     // Opaque: the panes are under it.

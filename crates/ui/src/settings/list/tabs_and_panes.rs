@@ -3,7 +3,7 @@
 use super::{
     Control, Field, Page, Section, choice, choices, field, number, range, setting, switch,
 };
-use crate::settings::{HighlightAnimation, HighlightColor, LastTab, Stored};
+use crate::settings::{HighlightAnimation, HighlightColor, IconColors, LastTab, ShellIcon, Stored};
 
 const LAST_TAB: Field = Field::Ready {
     get: |settings| {
@@ -39,25 +39,19 @@ pub const SECTIONS: &[Section] = &[
             choices(
                 "interface.tabs.color",
                 "Icons in color",
-                &[
-                    choice("always", "Always"),
-                    choice("active_panes", "In the active pane"),
-                    choice("active_tabs", "On the active tab"),
-                    choice("never", "Never"),
-                ],
+                IconColors::CHOICES,
             )
             .words("grey monochrome")
-            .feature("tab-icons-use-color-for-tab-icons"),
+            .feature("tab-icons-use-color-for-tab-icons")
+            .ready(field!(tab_icon_colors)),
             choices(
                 "interface.tabs.shell_icon_theme",
                 "Color of the shell icon",
-                &[
-                    choice("default", "Its own"),
-                    choice("theme", "Theme"),
-                    choice("theme_accent", "Accent"),
-                ],
+                ShellIcon::CHOICES,
             )
-            .feature("tab-icons-shell-icon-theme"),
+            .words("terminal theme accent")
+            .feature("tab-icons-shell-icon-theme")
+            .ready(field!(shell_icon)),
         ],
         more: None,
     },

@@ -21,6 +21,8 @@ pub enum Request {
     ToggleVisibility,
     Quit,
     NewWindow,
+    /// The app waits without a window.
+    Wait,
     /// Shows a place of the app.
     OpenLink(RexLink),
 }
@@ -29,6 +31,7 @@ const QUICK_TERMINAL: &[u8] = b"quick-terminal";
 const TOGGLE: &[u8] = b"toggle";
 const QUIT: &[u8] = b"quit";
 const NEW_WINDOW: &[u8] = b"new-window";
+const WAIT: &[u8] = b"background";
 
 /// The longest message: a folder and a token.
 pub const LONGEST: usize = 8 * 1024;
@@ -43,6 +46,7 @@ impl Request {
             Self::ToggleVisibility => windows::toggle_visibility(cx),
             Self::Quit => cx.quit(),
             Self::NewWindow => new_window(cx),
+            Self::Wait => wait(cx),
             Self::OpenLink(link) => open_link(link, cx),
         }
     }
@@ -65,6 +69,13 @@ fn new_window(cx: &mut App) {
     match windows::last_normal(cx) {
         Some(window) => windows::open_beside(window.window_id(), cx),
         None => windows::show(cx),
+    }
+}
+
+/// Nothing changes when it has windows already.
+fn wait(cx: &mut App) {
+    if windows::count(cx) == 0 {
+        windows::stay_running(cx);
     }
 }
 
@@ -121,6 +132,7 @@ impl Message {
             Request::ToggleVisibility => TOGGLE,
             Request::Quit => QUIT,
             Request::NewWindow => NEW_WINDOW,
+            Request::Wait => WAIT,
             Request::OpenLink(place) => {
                 link = place.to_string();
                 link.as_bytes()
@@ -140,6 +152,7 @@ impl Message {
             TOGGLE => Request::ToggleVisibility,
             QUIT => Request::Quit,
             NEW_WINDOW => Request::NewWindow,
+            WAIT => Request::Wait,
             folder if folder.starts_with(b"/") => {
                 Request::OpenFolder(OsStr::from_bytes(folder).into())
             }
@@ -172,6 +185,7 @@ mod tests {
             Request::ToggleVisibility,
             Request::Quit,
             Request::NewWindow,
+            Request::Wait,
             Request::OpenLink(RexLink::read("rex://tab/12").unwrap()),
         ];
         for request in requests {

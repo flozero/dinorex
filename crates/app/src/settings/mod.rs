@@ -38,11 +38,14 @@ mod theme_editor;
 mod themes;
 
 pub use controls::{change, names, theme_setting, try_value};
+pub use desktop_shortcuts::program_path;
 pub use files::{copy_debug_info, import_theme, open_file, short};
 pub use mistakes::follow as follow_mistakes;
 pub use route::Route;
 pub use screen::Screen;
 pub use shortcuts_page::copy_as_lua;
+#[cfg(test)]
+pub use shortcuts_page::what_ends;
 pub use themes::preview as theme_preview;
 
 use crate::hosts::{self, HostId};

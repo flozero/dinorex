@@ -6,7 +6,7 @@ use crate::actions::Call;
 use crate::settings::Screen;
 use dinorex_ui::settings::ShownWhen;
 use dinorex_ui::settings::list::{self, Page, Setting};
-use dinorex_ui::{ColorScheme, Density, Theme};
+use dinorex_ui::{ColorScheme, Density, SidebarSwipe, Theme, ToolbarPlacement};
 
 impl Keyboard<'_> {
     fn screen_of_settings<T>(&mut self, read: impl FnOnce(&Screen, &gpui::App) -> T) -> Option<T> {
@@ -254,7 +254,8 @@ fn another(setting: &Setting, now: &Settings) -> serde_json::Value {
         | Control::Shell
         | Control::Font
         | Control::FontStyle
-        | Control::Fonts => "true".into(),
+        | Control::Fonts
+        | Control::Buttons(_) => "true".into(),
     }
 }
 
@@ -468,4 +469,255 @@ fn the_files_of_another_computer_are_not_opened_here(cx: &mut TestAppContext) {
         (shortcuts.config_path().cloned(), shortcuts.config_here(cx))
     });
     assert_eq!(paths, (Some(test.folder().join("init.lua")), None));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_menus_of_the_settings_and_of_the_buttons(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let choose = |test: &mut Keyboard, keys: &str| {
+        test.draw();
+        test.press(keys);
+        test.draw();
+    };
+    let at = gpui::point(gpui::px(40.), gpui::px(40.));
+
+    // The first line hides the button. Then it can be shown again, from the menu of another one.
+    let open_buttons = |test: &mut Keyboard, button| {
+        test.app.workspace(0, |workspace, window, cx| {
+            let setting = "interface.panes.hidden_buttons";
+            workspace.open_button_menu(setting, button, at, window, cx)
+        });
+    };
+    open_buttons(&mut test, "zoom");
+    choose(&mut test, "down enter");
+    assert_eq!(test.settings().hidden_pane_buttons, "zoom");
+    open_buttons(&mut test, "close");
+    choose(&mut test, "down down enter");
+    assert_eq!(test.settings().hidden_pane_buttons, "");
+    test.types_in_the_terminal("one");
+
+    test.press("ctrl-,");
+    test.app.workspace(0, |workspace, window, cx| {
+        workspace.open_setting_menu("terminal.cursor.style", at, window, cx)
+    });
+    choose(&mut test, "down enter");
+    let copied = test.app.cx.read_from_clipboard().unwrap().text();
+    let link = "rex://settings/terminal.cursor.style";
+    assert_eq!(copied.as_deref(), Some(link));
+
+    test.app.workspace(0, |workspace, window, cx| {
+        workspace.open_theme_menu("Nord", at, window, cx)
+    });
+    choose(&mut test, "down enter");
+    test.is_on_settings(Page::Themes);
+    let has_editor = test.screen_of_settings(|screen, _| screen.editor.is_some());
+    assert_eq!(has_editor, Some(true));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn stopping_the_server_asks_and_tells_why_not(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.perform(Call::from("dinorex.server.stop"));
+    test.app.rest();
+    let question = test.app.notice(0);
+    assert_eq!(question.as_deref(), Some("Stop the Rex Server?"));
+    assert!(test.app.state().is_connected());
+
+    // The command only stops a server that it has started: the one of the test goes on.
+    test.app.workspace(0, |workspace, _, cx| {
+        let core = workspace.core().clone();
+        core.update(cx, |core, cx| core.stop_server(cx))
+    });
+    let end = Instant::now() + PATIENCE;
+    while test.app.notice(0).as_deref() != Some("Action Failed") {
+        assert!(Instant::now() < end, "nothing tells why");
+        test.app.rest();
+    }
+    assert!(test.app.state().is_connected());
+}
+
+/// The folder of a server that `rex server start` has started: it ends with the test.
+struct Started(Server);
+
+impl Started {
+    fn rex(&self, command: &str) -> std::process::Command {
+        let mut rex = std::process::Command::new("rex");
+        let address = format!("unix://{}", self.0.socket().display());
+        rex.args(["--server", &address, "server", command]);
+        rex.stdout(std::process::Stdio::null());
+        rex
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let _ = self
+            .rex("stop")
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+/// The command keeps notes in the folders of the user, and the app gives it its own variables.
+/// So this test runs again in another process, whose folders are private.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_server_that_stops_can_be_started_again(cx: &mut TestAppContext) {
+    const PRIVATE: &str = "DINOREX_TEST_PRIVATE";
+    const NAME: &str = "live::settings::a_server_that_stops_can_be_started_again";
+    if std::env::var_os(PRIVATE).is_none() {
+        let private = Server::prepare(&[]);
+        let test = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([NAME, "--exact", "--ignored", "--nocapture"])
+            .env_clear()
+            .env(PRIVATE, "yes")
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("LANG", "C.UTF-8")
+            .env("SHELL", "/bin/sh")
+            .env("HOME", private.folder.join("home"))
+            .env("XDG_RUNTIME_DIR", private.folder.join("run"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&test.stdout);
+        let errors = String::from_utf8_lossy(&test.stderr);
+        assert!(test.status.success(), "{said}{errors}");
+        assert!(said.contains("1 passed"), "{said}");
+        return;
+    }
+
+    let started = Started(Server::prepare(&[]));
+    assert!(started.rex("start").status().unwrap().success());
+    let rex = TestApp::other(&started.0);
+    let (session, _) = session(&rex, 1);
+    let mut app = TestApp::open(&started.0.socket(), vec![showing(&session)], cx);
+    let change = |app: &mut TestApp, change: fn(&mut Core, &mut Context<Core>)| {
+        app.workspace(0, |workspace, _, cx| {
+            workspace.core().clone().update(cx, change);
+        });
+    };
+    let line = |app: &mut TestApp| {
+        let core = app.core.clone();
+        core.read_with(app.cx, |core, _| crate::server_view::shown_line(core))
+    };
+
+    change(&mut app, Core::stop_server);
+    let mut lines = Vec::new();
+    let end = Instant::now() + PATIENCE;
+    let stopped = ("The Rex server has stopped.".into(), Some("Start Server"));
+    while lines.last() != Some(&stopped) {
+        assert!(Instant::now() < end, "it only says {lines:?}");
+        app.settle();
+        // A short cut is not shown: that wait is on the clock of the tests.
+        let clock = app.cx.executor();
+        clock.advance_clock(Duration::from_millis(5));
+        lines.extend(line(&mut app).filter(|line| lines.last() != Some(line)));
+    }
+    // Nothing on the way says that it starts.
+    let wrong = |line: &(gpui::SharedString, _)| line.0.starts_with("Starting");
+    assert!(!lines.iter().any(wrong), "{lines:?}");
+    // It stays so: nothing starts it again by itself.
+    app.rest_for(Duration::from_secs(2));
+    assert_eq!(line(&mut app), Some(stopped));
+
+    change(&mut app, Core::start_server);
+    app.wait("the server", State::is_connected);
+    assert_eq!(line(&mut app), None);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_documentation_opens_in_the_browser(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.perform(Call::from("dinorex.help"));
+    // The test platform only notes the address.
+    let address = test.app.cx.opened_url();
+    assert!(address.is_some_and(|address| address.ends_with("/rex/docs")));
+}
+
+/// Two fingers go to the right over the panes of a window.
+fn swipe(test: &mut Keyboard, window: gpui::WindowHandle<Shell>, alt: bool) -> bool {
+    let middle = window.update(test.app.cx, |_, window, _| {
+        window.refresh();
+        gpui::Bounds::new(Default::default(), window.viewport_size()).center()
+    });
+    let position = middle.unwrap();
+    test.app.rest();
+    for x in [20., 40., 40.] {
+        let event = gpui::ScrollEvent {
+            position,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(x), gpui::px(1.))),
+            modifiers: gpui::Modifiers {
+                alt,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // The shell must be free: it hears the event.
+        let window = gpui::AnyWindowHandle::from(window);
+        window
+            .update(test.app.cx, |_, window, cx| {
+                window.dispatch_event(gpui::PlatformInput::Scroll(event), cx);
+            })
+            .unwrap();
+    }
+    // Longer than fingers that rest.
+    std::thread::sleep(Duration::from_millis(300));
+    test.draw();
+    let is_folded = |shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>| {
+        shell.workspace.read(cx).is_folded()
+    };
+    window.update(test.app.cx, is_folded).unwrap()
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_swipe_over_the_panes_folds_the_sidebar(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.app
+        .change_settings(|settings| settings.toolbar_placement = ToolbarPlacement::Left);
+    test.draw();
+    let window = test.app.windows[0].downcast::<Shell>().unwrap();
+    assert!(swipe(&mut test, window, false));
+    assert!(!swipe(&mut test, window, false));
+    assert!(
+        !swipe(&mut test, window, true),
+        "Alt leaves it to the program"
+    );
+
+    // A window made for one tab has no sidebar to fold, as the Quick Terminal.
+    let (session, tab) = (test.session.clone(), test.tabs[0].clone());
+    let torn = test.app.tear_off(&session, &tab);
+    let torn = test.app.windows[torn].downcast::<Shell>().unwrap();
+    assert!(!swipe(&mut test, torn, false));
+
+    test.app
+        .change_settings(|settings| settings.sidebar_swipe = SidebarSwipe::Off);
+    test.draw();
+    assert!(!swipe(&mut test, window, false));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_program_that_uses_the_mouse_has_the_swipe(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.app
+        .change_settings(|settings| settings.toolbar_placement = ToolbarPlacement::Left);
+    test.draw();
+    let window = test.app.windows[0].downcast::<Shell>().unwrap();
+    // It has the mouse, or the whole screen: the wheel is then arrows.
+    for modes in ["?1003h\\033[?1006h", "?1049h"] {
+        let program = format!("printf '\\033[{modes}'; exec cat -v");
+        let spec = BlockSpec::command(&["sh", "-c", &program]);
+        test.rex.new_window(&test.session, &spec, false).unwrap();
+        test.app.rest();
+        test.press("ctrl-shift-9");
+        test.draw();
+        assert!(!swipe(&mut test, window, false), "{modes}");
+        if modes.starts_with("?1003h") {
+            let text = test.text();
+            assert!(text.contains("^[[<6"), "{text}");
+        }
+    }
 }

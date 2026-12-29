@@ -1,6 +1,7 @@
 //! Forward Port and Close Port Forward.
 
 use super::address::Address;
+use super::share::shared_item;
 use super::{After, Forward, shared};
 use crate::files::Place;
 use crate::hosts;
@@ -123,15 +124,22 @@ fn open_item(forward: &Forward, cx: &App) -> Item {
 
 impl Content for ForwardPage {
     fn page(&self, w: &Workspace, cx: &App) -> Page {
-        let open = shared(cx).read(cx).open().iter();
+        let tunnels = shared(cx).read(cx);
         let closes = self.place.is_none();
         // A port is opened on the host of the window, and closed on any one.
+        let open = tunnels.open().iter();
         let open = open.filter(|forward| closes || forward.server == *w.host(cx));
         let open: Vec<_> = open.collect();
         let items = open.iter().map(|forward| open_item(forward, cx));
         let mut sections = vec![Section::titled("Open Here", items.collect())];
         if closes {
-            if open.len() > 1 {
+            let others = tunnels.shared().iter();
+            let others = others.map(|port| {
+                let title = format!("Port {}", port.port);
+                shared_item(port, format!("{OPEN}{}", port.id), title, cx)
+            });
+            sections.push(Section::titled("Open on the Server", others.collect()));
+            if open.len() + tunnels.shared().len() > 1 {
                 let all = Item::new(CLOSE_ALL, "Close All Port Forwards").icon(Icon::Close);
                 sections.push(Section::new(vec![all]));
             }
