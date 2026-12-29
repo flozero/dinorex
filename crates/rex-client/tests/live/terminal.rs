@@ -219,3 +219,24 @@ fn the_theme_comes_back_with_the_block() {
     take(&one, "011627");
     assert_eq!(background(&mut terminal), "011627");
 }
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_terminal_that_was_there_opens_without_asking_for_a_ticket() {
+    let server = Server::start();
+    let first = Client::connect(&server.socket());
+    let (session, block) = first.session("a", &printing("hello"));
+    let asked = || {
+        let log = std::fs::read_to_string(server.folder.join("server.log")).unwrap();
+        log.matches("netapi_method=data.connect").count()
+    };
+    let second = Client::connect(&server.socket());
+    let mut terminal = second.rex.open_terminal(&session, &block).unwrap();
+    read_until(&mut terminal, "hello");
+    assert_eq!(asked(), 0);
+    // The ticket was for one use.
+    drop(terminal);
+    let mut terminal = second.rex.open_terminal(&session, &block).unwrap();
+    assert!(matches!(next(&mut terminal), TerminalOutput::Snapshot(_)));
+    assert_eq!(asked(), 1);
+}

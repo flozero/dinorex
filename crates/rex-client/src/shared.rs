@@ -61,6 +61,7 @@ pub(crate) struct Shared {
     /// What we last asked for each terminal, to ask again on each new connection.
     pub wishes: Mutex<HashMap<BlockId, Wish>>,
     pub streams: Mutex<crate::terminal::readers::Streams>,
+    pub tickets: Mutex<crate::terminal::ticket::Tickets>,
     /// How many copies came, for each kind of event.
     copies: Mutex<HashMap<String, u64>>,
     next_op: AtomicU64,
@@ -93,6 +94,7 @@ impl Shared {
             closing: watch::Sender::new(false),
             wishes: Mutex::default(),
             streams: Mutex::default(),
+            tickets: Mutex::default(),
             copies: Mutex::default(),
             next_op: AtomicU64::new(1),
         }

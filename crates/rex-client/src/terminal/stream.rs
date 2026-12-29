@@ -4,8 +4,6 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
-use serde::Deserialize;
-use serde_json::json;
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -15,10 +13,10 @@ use super::TerminalOutput;
 use super::decoder::Decoder;
 use super::frames::{self, ALREADY_OPEN, Reply, TERMINAL_PROTOCOL};
 use super::readers::{Change, Readers};
+use super::ticket;
 use crate::backoff::Backoff;
-use crate::calls::parse;
 use crate::ids::*;
-use crate::shared::Shared;
+use crate::shared::{Shared, lock};
 use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
 use crate::{Error, Result};
 
@@ -184,26 +182,15 @@ impl Stream {
         }
     }
 
-    /// Asks for the right to open a new stream. Waits for the control connection.
+    /// The right to open a new stream. Waits for the control connection.
     async fn ticket(&self) -> Result<Vec<u8>> {
-        #[derive(Deserialize)]
-        struct Ticket {
-            ticket: String,
-        }
-        const METHOD: &str = "data.connect";
         let block = self.shared.real_id(self.block.as_str()).await?;
         let link = self.shared.wait_link().await?;
-        let request = json!({
-            "session_id": self.session,
-            "block_id": block,
-            "data_ref_id": "terminal",
-            "subprotocol": TERMINAL_PROTOCOL,
-        });
-        let answer = link.control.call(METHOD, &request).await?;
-        let ticket: Ticket = parse(METHOD, answer.payload)?;
-        frames::hello(&ticket.ticket).ok_or(Error::BadAnswer {
-            method: METHOD.into(),
-        })
+        let ready = lock(&self.shared.tickets).take(&block);
+        match ready {
+            Some(hello) => Ok(hello),
+            None => ticket::ask_output(&link.control, &self.session, &block).await,
+        }
     }
 
     async fn pump(&mut self, mut socket: Socket, readers: &mut Readers) -> Stop {
