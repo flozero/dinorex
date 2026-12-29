@@ -48,12 +48,15 @@ pub fn content_bounds(window: &Window) -> Bounds<Pixels> {
     Bounds::new(point(around.width / 2., around.height / 2.), size)
 }
 
-fn is_floating(window: &Window) -> bool {
-    let tiling = match window.window_decorations() {
+fn tiling(window: &Window) -> Tiling {
+    match window.window_decorations() {
         Decorations::Client { tiling } => tiling,
         Decorations::Server => Tiling::tiled(),
-    };
-    !tiling.is_tiled() && !window.is_maximized() && !window.is_fullscreen()
+    }
+}
+
+fn is_floating(window: &Window) -> bool {
+    !tiling(window).is_tiled() && !window.is_maximized() && !window.is_fullscreen()
 }
 
 pub fn window_frame(content: impl IntoElement, window: &mut Window, cx: &App) -> Div {
@@ -63,7 +66,10 @@ pub fn window_frame(content: impl IntoElement, window: &mut Window, cx: &App) ->
     } else {
         (px(0.), px(0.))
     };
-    window.set_client_inset(inset);
+    // GPUI leaves out the tiled sides itself. Told before the window floats again, it asks for
+    // enough room for the shadow. A window tiled on some sides only has no shadow at all.
+    let is_partly_tiled = !floating && tiling(window) != Tiling::tiled();
+    window.set_client_inset(if is_partly_tiled { px(0.) } else { FLOATING_INSET });
     window.set_client_corner_radii(Corners::all(radius));
 
     let theme = Theme::get(cx);
