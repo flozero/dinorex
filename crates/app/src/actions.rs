@@ -4,7 +4,7 @@
 
 use crate::session_popup;
 use crate::workspace::{Named, Workspace};
-use dinorex_term_view::{Copy, Paste};
+use dinorex_term_view::{Copy, CopyLink, OpenLink, Paste};
 use dinorex_ui::Settings;
 use gpui::{App, Context, InteractiveElement, KeyBinding, KeyDownEvent, SharedString, Window};
 use rex_client::Toward::{self, Down, Left, Right, Up};
@@ -115,6 +115,9 @@ pub const ACTIONS: &[Action] = &[
     // Their shortcuts are in the terminal view, which gets the key first.
     action("terminal.copy", "Copy", &[], |w, window, cx| to_terminal(w, &Copy, window, cx)),
     action("terminal.paste", "Paste", &[], |w, window, cx| to_terminal(w, &Paste, window, cx)),
+    // About the link of the menu over the text.
+    action("terminal.open_link", "Open Link", &[], |w, window, cx| to_terminal(w, &OpenLink, window, cx)),
+    action("terminal.copy_link", "Copy Link", &[], |w, window, cx| to_terminal(w, &CopyLink, window, cx)),
 
     action("view.toggle_sidebar", "Toggle Sidebar", &["alt-/"], |w, _, cx| w.toggle_sidebar(cx)),
     action("notice.dismiss", "Dismiss Notice", &["ctrl-shift-."], |w, _, cx| w.notices().update(cx, |notices, cx| notices.dismiss(cx))),

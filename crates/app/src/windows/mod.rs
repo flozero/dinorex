@@ -105,8 +105,15 @@ pub fn save(cx: &mut App) {
     let tabs = placement_name(settings.toolbar_placement).to_owned();
     let sidebar_width = settings.sidebar_width.into();
     cx.update_global(|windows: &mut Windows, _| {
+        let mut restored = windows.list.to_restore();
+        for window in &mut restored {
+            // An id made here means nothing in the next run.
+            window
+                .tab
+                .take_if(|tab| rex_client::WindowId::new(tab).is_pending());
+        }
         let memory = Memory {
-            windows: windows.list.to_restore(),
+            windows: restored,
             tabs: Some(tabs),
             sidebar_width: Some(sidebar_width),
         };

@@ -93,7 +93,7 @@ use crate::linux::{
     keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
     open_uri_internal, raw_key_from_xkb, read_fd_with_timeout, reveal_path_internal,
     wayland::{
-        clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, TEXT_MIME_TYPES},
+        clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, Reading, TEXT_MIME_TYPES},
         cursor::Cursor,
         serial::{ActivationContext, Serial, SerialKind, SerialTracker},
         to_shape,
@@ -1499,6 +1499,20 @@ impl WaylandConnection {
 
     pub(crate) fn read_from_clipboard(&self) -> Option<gpui::ClipboardItem> {
         self.0.borrow_mut().clipboard.read()
+    }
+
+    /// HERDR (dinorex): the caller waits for the text, away from the main thread.
+    pub(crate) fn start_reading_primary(&self) -> Reading {
+        let state = self.0.borrow();
+        if state.globals.primary_selection_manager.is_none() {
+            state.clipboard.start_reading()
+        } else {
+            state.clipboard.start_reading_primary()
+        }
+    }
+
+    pub(crate) fn start_reading_clipboard(&self) -> Reading {
+        self.0.borrow().clipboard.start_reading()
     }
 
     pub(crate) fn active_window(&self) -> Option<AnyWindowHandle> {

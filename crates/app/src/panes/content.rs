@@ -97,7 +97,7 @@ impl PaneContent {
             return;
         };
         terminal.update(cx, |terminal, cx| {
-            terminal.set_block(&self.state.block);
+            terminal.set_block(&self.state.block, cx);
             terminal.set_inactive(!self.state.focused, cx);
             terminal.set_moving(self.state.moving, cx);
             terminal.set_visible(self.state.visible, window, cx);
@@ -122,10 +122,10 @@ impl PaneContent {
         match event {
             TerminalEvent::Open(Target::Address(address)) => cx.open_url(address),
             TerminalEvent::Open(Target::File { path, .. }) => cx.open_with_system(path),
-            TerminalEvent::Menu { position, .. } => {
+            TerminalEvent::Menu { position, link } => {
                 let named = Named::Pane(self.state.session.clone(), self.state.block.clone());
                 self.workspace.update(cx, |workspace, cx| {
-                    workspace.open_terminal_menu(named, *position, window, cx)
+                    workspace.open_terminal_menu(named, link.is_some(), *position, window, cx)
                 });
             }
             TerminalEvent::PasteTooLarge => {

@@ -186,6 +186,20 @@ impl Shared {
             lock(&self.wishes).insert(BlockId::new(real), wish);
         }
         self.named.notify_waiters();
+        // The state can be the same, but not what `made` says.
+        self.changed();
+    }
+
+    /// What the server made of this id.
+    pub fn made<Id: Clone>(&self, id: &Id, text: &str, new: fn(&str) -> Id) -> Made<Id> {
+        if !is_pending(text) {
+            return Made::As(id.clone());
+        }
+        match self.model().names.get(text) {
+            None => Made::Waiting,
+            Some(None) => Made::Refused,
+            Some(Some(real)) => Made::As(new(&real)),
+        }
     }
 
     /// Waits for the server's id of something created here.

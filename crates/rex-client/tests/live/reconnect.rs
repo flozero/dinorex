@@ -12,6 +12,13 @@ const SIZE: TermSize = TermSize {
     cell_height_px: 18,
 };
 
+fn dark() -> Theme {
+    Theme {
+        background: "011627".into(),
+        ..Theme::default()
+    }
+}
+
 #[test]
 #[ignore = "needs the rex command"]
 fn a_cut_resumes_without_a_new_snapshot() {
@@ -60,7 +67,7 @@ fn a_cut_resumes_without_a_new_snapshot() {
 
 #[test]
 #[ignore = "needs the rex command"]
-fn a_size_lost_in_a_cut_is_asked_again() {
+fn a_size_and_a_theme_lost_in_a_cut_are_asked_again() {
     let server = Server::start();
     let proxy = Proxy::start(&server);
     let client = Client::connect(&proxy.socket);
@@ -70,9 +77,12 @@ fn a_size_lost_in_a_cut_is_asked_again() {
     client.wait("our block", |state| state.owns(&block));
     let id = |state: &State| state.server.as_ref().unwrap().client_id.clone();
     let before = id(&client.rex.state());
+    let witness = Client::connect(&server.socket());
+    let mut terminal = witness.rex.open_terminal(&session, &block).unwrap();
 
     proxy.mute();
     client.rex.resize_terminal(&session, &block, SIZE).unwrap();
+    client.rex.set_theme(&session, &block, &dark()).unwrap();
     std::thread::sleep(Duration::from_millis(100));
     proxy.cut();
     client.wait("the loss", |state| !state.is_connected());
@@ -87,6 +97,7 @@ fn a_size_lost_in_a_cut_is_asked_again() {
         assert!(Instant::now() < end, "{size:?}");
         std::thread::sleep(Duration::from_millis(20));
     }
+    while crate::terminal::background(&mut terminal) != "011627" {}
 }
 
 #[test]
@@ -157,6 +168,7 @@ fn a_restarted_server_is_found_again() {
     let blocks = [block.clone()];
     client.rex.own_blocks(&session, &blocks).unwrap();
     client.rex.resize_terminal(&session, &block, SIZE).unwrap();
+    client.rex.set_theme(&session, &block, &dark()).unwrap();
     client.wait("our block", |state| state.owns(&block));
     let mut terminal = client.rex.open_terminal(&session, &block).unwrap();
     assert!(matches!(next(&mut terminal), TerminalOutput::Snapshot(_)));
@@ -177,11 +189,14 @@ fn a_restarted_server_is_found_again() {
     println!("connected again after {:?}", start.elapsed());
 
     client.wait("our block again", |state| state.owns(&block));
-    let mut fresh = false;
-    loop {
+    let (mut fresh, mut sized, mut themed) = (false, false, false);
+    while !(sized && themed) {
         match next(&mut terminal) {
             TerminalOutput::Snapshot(_) => fresh = true,
-            TerminalOutput::Resize(size) if fresh && size.cols == SIZE.columns => break,
+            TerminalOutput::Resize(size) => sized = fresh && size.cols == SIZE.columns,
+            TerminalOutput::Theme(theme) => {
+                themed = fresh && theme.background.as_deref() == Some("011627");
+            }
             TerminalOutput::Ended(error) => panic!("ended: {error:?}"),
             _ => {}
         }

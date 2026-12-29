@@ -44,6 +44,8 @@ use gpui::{
 };
 #[cfg(any(feature = "wayland", feature = "x11"))]
 use gpui::{Pixels, Point, px};
+#[cfg(feature = "wayland")]
+use gpui::ClipboardReadError;
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(crate) const SCROLL_LINES: f32 = 3.0;
@@ -1178,6 +1180,29 @@ impl Platform for LinuxPlatform {
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         self.connection.borrow().read_from_clipboard()
+    }
+
+    // HERDR (dinorex): a program that is slow to give its text must not stop the window.
+    #[cfg(feature = "wayland")]
+    fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {
+        match &*self.connection.borrow() {
+            DisplayConnection::Wayland(client) => {
+                let read = client.start_reading_clipboard();
+                self.background_executor().spawn(async move { Ok(read()) })
+            }
+            _ => Task::ready(Ok(self.read_from_clipboard())),
+        }
+    }
+
+    #[cfg(feature = "wayland")]
+    fn read_from_primary_async(&self) -> Task<Option<ClipboardItem>> {
+        match &*self.connection.borrow() {
+            DisplayConnection::Wayland(client) => {
+                let read = client.start_reading_primary();
+                self.background_executor().spawn(async move { read() })
+            }
+            _ => Task::ready(self.read_from_primary()),
+        }
     }
 
     fn add_recent_document(&self, _path: &Path) {}

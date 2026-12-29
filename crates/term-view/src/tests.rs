@@ -1,0 +1,376 @@
+//! Two terminals side by side in a window that nobody sees, with what they send to programs.
+
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use dinorex_term::{CursorDefaults, Screen, Target, Terminal};
+use gpui::{
+    ClipboardItem, Context, Entity, IntoElement, Modifiers, MouseButton, Pixels, Point, Render,
+    TestAppContext, VisualTestContext, Window, div, prelude::*,
+};
+use rex_client::{BlockId, Input, MouseAction, Options, Rex, SessionId, TerminalOutput};
+use tokio::sync::mpsc::Sender;
+
+use crate::{TerminalEvent, TerminalView};
+
+const LEFT: MouseButton = MouseButton::Left;
+const MOUSE_ON: &str = "\x1b[?1003h";
+
+struct Both(Vec<Entity<TerminalView>>);
+
+impl Render for Both {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let half = |view: &Entity<TerminalView>| div().w_1_2().h_full().child(view.clone());
+        div().flex().size_full().children(self.0.iter().map(half))
+    }
+}
+
+struct Side {
+    view: Entity<TerminalView>,
+    output: Sender<TerminalOutput>,
+    inputs: Receiver<Input>,
+    events: Receiver<TerminalEvent>,
+}
+
+/// Opens two terminals that show these texts. The first one has the keyboard.
+fn open<'a>(
+    texts: [&str; 2],
+    cx: &'a mut TestAppContext,
+) -> ([Side; 2], &'a mut VisualTestContext) {
+    // Terminals have a thread of their own.
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dinorex_ui::init(Default::default(), cx);
+        crate::init(cx);
+    });
+    let options = Options {
+        socket: "/nowhere/rex.sock".into(),
+        ..Options::default()
+    };
+    let (rex, _) = Rex::start(options).unwrap();
+    let mut sides = Vec::new();
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        for text in texts {
+            sides.push(side(text, &rex, window, cx));
+        }
+        Both(sides.iter().map(|side| side.view.clone()).collect())
+    });
+    let sides: [Side; 2] = sides.try_into().ok().unwrap();
+    for (side, text) in sides.iter().zip(texts) {
+        let mut screen = Screen::new(80, 24).unwrap();
+        screen.write(text.as_bytes());
+        let snapshot = screen.snapshot().unwrap();
+        side.send(TerminalOutput::Snapshot(snapshot.into()));
+        side.wait(cx, |view| !view.frame.lines.is_empty());
+    }
+    let first = sides[0].view.clone();
+    cx.update(|window, cx| first.update(cx, |view, cx| view.focus(window, cx)));
+    cx.run_until_parked();
+    (sides, cx)
+}
+
+fn side(text: &str, rex: &Rex, window: &mut Window, cx: &mut Context<Both>) -> Side {
+    let (output, source) = tokio::sync::mpsc::channel(64);
+    let (input, inputs) = channel();
+    let send = move |sent: &Input| drop(input.send(sent.clone()));
+    let terminal = Terminal::start(source, send, CursorDefaults::default());
+    let (session, block) = (SessionId::new("s"), BlockId::new(text));
+    let view = cx.new(|cx| TerminalView::new(terminal, rex, &session, &block, window, cx));
+    let (event, events) = channel();
+    cx.subscribe(&view, move |_, _, sent: &TerminalEvent, _| {
+        drop(event.send(sent.clone()))
+    })
+    .detach();
+    Side {
+        view,
+        output,
+        inputs,
+        events,
+    }
+}
+
+impl Side {
+    fn send(&self, output: TerminalOutput) {
+        self.output.blocking_send(output).unwrap();
+    }
+
+    fn write(&self, text: &str) {
+        self.send(TerminalOutput::Bytes(text.as_bytes().to_vec().into()));
+    }
+
+    /// The terminal has its own thread: this gives it some time.
+    #[track_caller]
+    fn wait(&self, cx: &mut VisualTestContext, done: impl Fn(&TerminalView) -> bool) {
+        let end = Instant::now() + Duration::from_secs(5);
+        while !self.view.read_with(cx, |view, _| done(view)) {
+            assert!(Instant::now() < end, "it did not come");
+            settle(cx);
+        }
+    }
+
+    fn cell(&self, column: f32, row: f32, cx: &mut VisualTestContext) -> Point<Pixels> {
+        self.view
+            .read_with(cx, |view, _| view.grid.unwrap().place(column, row))
+    }
+
+    /// The mouse the program was told about.
+    fn mouse(&self) -> Vec<MouseAction> {
+        let inputs = self.inputs.try_iter();
+        inputs
+            .filter_map(|input| match input {
+                Input::Mouse(mouse) => Some(mouse.action),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn opened(&self) -> Vec<Target> {
+        let events = self.events.try_iter();
+        events
+            .filter_map(|event| match event {
+                TerminalEvent::Open(target) => Some(target),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    std::thread::sleep(Duration::from_millis(5));
+    cx.run_until_parked();
+}
+
+/// Long enough for the terminals to have done all they were asked.
+fn rest(cx: &mut VisualTestContext) {
+    for _ in 0..10 {
+        settle(cx);
+    }
+}
+
+fn address(text: &str) -> Target {
+    Target::Address(text.into())
+}
+
+#[gpui::test]
+fn a_link_opens_when_the_pointer_moves_a_little(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["see https://a.example/b", ""], cx);
+    let ctrl = Modifiers::control();
+    let (from, to) = (side.cell(6.2, 0.5, cx), side.cell(8.4, 0.6, cx));
+    cx.simulate_mouse_move(from, None, ctrl);
+    side.wait(cx, |view| view.links.is_shown());
+    cx.simulate_mouse_down(from, LEFT, ctrl);
+    cx.simulate_mouse_move(to, LEFT, ctrl);
+    cx.simulate_mouse_up(to, LEFT, ctrl);
+    rest(cx);
+    assert_eq!(side.opened(), [address("https://a.example/b")]);
+
+    // Away from the link, the click is given up.
+    cx.simulate_mouse_move(from, None, ctrl);
+    side.wait(cx, |view| view.links.is_shown());
+    cx.simulate_mouse_down(from, LEFT, ctrl);
+    let away = side.cell(1.0, 0.5, cx);
+    cx.simulate_mouse_move(away, LEFT, ctrl);
+    cx.simulate_mouse_up(away, LEFT, ctrl);
+    rest(cx);
+    assert_eq!(side.opened(), []);
+}
+
+#[gpui::test]
+fn the_menu_knows_its_link(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["see https://a.example/b", ""], cx);
+    let at = side.cell(6.2, 0.5, cx);
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    rest(cx);
+    let target = address("https://a.example/b");
+    let menu = TerminalEvent::Menu {
+        position: at,
+        link: Some(target.clone()),
+    };
+    assert!(side.events.try_iter().any(|event| event == menu));
+    cx.dispatch_action(crate::CopyLink);
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("https://a.example/b"));
+    cx.dispatch_action(crate::OpenLink);
+    assert_eq!(side.opened(), [target]);
+}
+
+#[gpui::test]
+fn a_link_that_moved_away_does_not_open(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["https://a.example", ""], cx);
+    let ctrl = Modifiers::control();
+    let at = side.cell(6.2, 0.5, cx);
+    cx.simulate_mouse_move(at, None, ctrl);
+    side.wait(cx, |view| view.links.is_shown());
+    side.write("\r\x1b[2Khttps://b.example");
+    side.wait(cx, |view| view.frame.lines[0].row.text.contains('b'));
+    rest(cx);
+    cx.simulate_mouse_down(at, LEFT, ctrl);
+    cx.simulate_mouse_up(at, LEFT, ctrl);
+    rest(cx);
+    assert_eq!(side.opened(), [address("https://b.example")]);
+    // Between the press and the release.
+    cx.simulate_mouse_down(at, LEFT, ctrl);
+    side.write("\r\x1b[2Kwords, only words");
+    rest(cx);
+    cx.simulate_mouse_up(at, LEFT, ctrl);
+    rest(cx);
+    assert_eq!(side.opened(), []);
+}
+
+#[gpui::test]
+fn only_the_view_of_the_click_writes_the_primary_selection(cx: &mut TestAppContext) {
+    let ([one, two], cx) = open(["one", "two"], cx);
+    for side in [&one, &two] {
+        cx.update(|_, cx| side.view.read(cx).terminal.select_all());
+        side.wait(cx, |view| view.has_selection());
+    }
+    let mark = ClipboardItem::new_string("mark".into());
+    cx.update(|_, cx| cx.write_to_primary(mark.clone()));
+    let nowhere = side_edge(&one, cx);
+    cx.simulate_mouse_up(nowhere, LEFT, Modifiers::none());
+    rest(cx);
+    assert_eq!(cx.update(|_, cx| cx.read_from_primary()), Some(mark));
+
+    let (from, to) = (one.cell(0.1, 0.5, cx), one.cell(2.9, 0.5, cx));
+    cx.simulate_mouse_down(from, LEFT, Modifiers::none());
+    cx.simulate_mouse_move(to, LEFT, Modifiers::none());
+    cx.simulate_mouse_up(to, LEFT, Modifiers::none());
+    rest(cx);
+    let text = cx.update(|_, cx| cx.read_from_primary()).unwrap().text();
+    assert_eq!(text.as_deref(), Some("one"));
+}
+
+/// In the space around the cells.
+fn side_edge(side: &Side, cx: &mut VisualTestContext) -> Point<Pixels> {
+    side.view.read_with(cx, |view, _| view.mouse.pane.origin)
+}
+
+/// One pixel over 4 columns and 2 rows.
+fn pixel(color: &str) -> String {
+    format!("\x1b[H\x1b_Ga=T,f=32,s=1,v=1,i=7,c=4,r=2,q=2;{color}\x1b\\")
+}
+
+#[gpui::test]
+fn an_image_stays_until_the_next_one_is_ready(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    side.write(&pixel("/wAA/w=="));
+    side.wait(cx, |view| view.images.ready.len() == 1);
+    // Drawn at once, before anything runs in the background.
+    side.write(&pixel("AAD//w=="));
+    std::thread::sleep(Duration::from_millis(50));
+    let textures = cx.update(|window, cx| {
+        side.view.update(cx, |view, cx| {
+            let frame = view.terminal.frame();
+            view.follow(&frame, cx);
+            view.images.textures(&frame, window, cx)
+        })
+    });
+    assert_eq!(
+        side.view
+            .read_with(cx, |view, _| view.frame.images[0].pixels.rgba.clone()),
+        [0, 0, 255, 255]
+    );
+    assert!(textures[0].is_some());
+    side.write("\x1b_Ga=d,q=2\x1b\\");
+    side.wait(cx, |view| view.images.ready.is_empty());
+}
+
+fn text(text: &str) -> Input {
+    Input::Text(text.into())
+}
+
+#[gpui::test]
+fn what_is_typed_after_a_paste_comes_after_it(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    let (other_program, answer) = futures::channel::oneshot::channel();
+    let sent = || -> Vec<Input> { side.inputs.try_iter().collect() };
+    sent();
+    side.view.update(cx, |view, cx| {
+        let slow = cx.background_spawn(async { answer.await.ok() });
+        let primary = ClipboardItem::new_string("two".into());
+        view.type_input(text("a"), cx);
+        view.paste_from(slow, None, cx);
+        view.type_input(text("b"), cx);
+        cx.write_to_primary(primary);
+        view.paste_primary(cx);
+        view.type_input(text("c"), cx);
+    });
+    rest(cx);
+    // The window goes on while the other program is slow.
+    assert_eq!(sent(), [text("a")]);
+    let one = ClipboardItem::new_string("one".into());
+    other_program.send(one).unwrap();
+    rest(cx);
+    let paste = |text: &str| Input::Paste(text.into());
+    assert_eq!(sent(), [paste("one"), text("b"), paste("two"), text("c")]);
+}
+
+#[gpui::test]
+fn what_is_typed_does_not_answer_a_risky_paste(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    let sent = || -> Vec<Input> { side.inputs.try_iter().collect() };
+    sent();
+    let risky = |view: &mut TerminalView, cx: &mut Context<TerminalView>| {
+        let item = ClipboardItem::new_string("rm x\n".into());
+        view.paste_from(gpui::Task::ready(Some(item)), None, cx);
+        view.type_input(text("b"), cx);
+    };
+    side.view.update(cx, risky);
+    rest(cx);
+    assert_eq!(sent(), []);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(sent(), [Input::Paste("rm x\n".into()), text("b")]);
+    side.view.update(cx, risky);
+    rest(cx);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(sent(), [text("b")]);
+}
+
+#[gpui::test]
+fn a_drag_stays_with_the_pane_where_it_began(cx: &mut TestAppContext) {
+    let ([one, two], cx) = open([MOUSE_ON, MOUSE_ON], cx);
+    for side in [&one, &two] {
+        side.wait(cx, |view| view.program_has_mouse());
+        side.mouse();
+    }
+    let none = Modifiers::none();
+    let (from, to) = (one.cell(3.5, 3.5, cx), two.cell(3.5, 3.5, cx));
+    cx.simulate_mouse_down(from, LEFT, none);
+    cx.simulate_mouse_move(to, LEFT, none);
+    cx.simulate_mouse_up(to, LEFT, none);
+    let expected = [
+        MouseAction::Press,
+        MouseAction::Motion,
+        MouseAction::Release,
+    ];
+    assert_eq!(one.mouse(), expected);
+    assert_eq!(two.mouse(), []);
+    // From a place that is not a terminal, such as a divider.
+    let nowhere = side_edge(&two, cx) - gpui::point(gpui::px(0.), gpui::px(5.));
+    cx.simulate_mouse_move(nowhere, LEFT, none);
+    assert_eq!((one.mouse(), two.mouse()), (vec![], vec![]));
+}
+
+#[gpui::test]
+fn a_button_held_in_a_hidden_tab_is_let_go(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open([&format!("text{MOUSE_ON}"), ""], cx);
+    side.wait(cx, |view| view.program_has_mouse());
+    side.mouse();
+    let none = Modifiers::none();
+    let at = side.cell(3.5, 3.5, cx);
+    cx.simulate_mouse_down(at, LEFT, none);
+    for visible in [false, true] {
+        cx.update(|window, cx| {
+            side.view
+                .update(cx, |view, cx| view.set_visible(visible, window, cx))
+        });
+    }
+    assert_eq!(side.mouse(), [MouseAction::Press, MouseAction::Release]);
+    let other = side.cell(5.5, 5.5, cx);
+    cx.simulate_mouse_move(other, None, none);
+    let held = side.inputs.try_iter().any(|input| match input {
+        Input::Mouse(mouse) => mouse.button.is_some(),
+        _ => false,
+    });
+    assert!(!held);
+}

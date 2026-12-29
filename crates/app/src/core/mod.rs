@@ -21,8 +21,8 @@ use crate::failure;
 use dinorex_ui::Settings;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, SharedString};
 use rex_client::{
-    BlockId, BlockSpec, Options, Reopened, Reply, Result, Rex, SessionId, State, Update, Window,
-    WindowId,
+    BlockId, BlockSpec, Made, Options, Reopened, Reply, Result, Rex, SessionId, State, Update,
+    Window, WindowId,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -41,8 +41,9 @@ pub struct Core {
     splits: balance::Splits,
     /// When things were closed, and how many of them each time. For Undo Close.
     closed: Vec<(Instant, usize)>,
-    /// The first id of each window created here, by its pending block, then by its final id.
-    created: HashMap<BlockId, WindowId>,
+    /// The tabs created here that the server has not answered for.
+    created: Vec<WindowId>,
+    /// The first id of each tab created here, by the one of the server.
     first_ids: HashMap<WindowId, WindowId>,
     server_start: ServerStart,
 }
@@ -148,9 +149,7 @@ impl Core {
     ) {
         let spec = self.shell_beside(beside);
         let created = self.act(cx, |rex| rex.new_window(session, &spec, true));
-        if let Some((window, block)) = created {
-            self.created.insert(block, window);
-        }
+        self.created.extend(created.map(|(tab, _)| tab));
     }
 
     /// A shell in the folder of this pane.
@@ -197,7 +196,7 @@ impl Core {
         self.refresh(cx);
         match &update {
             Update::Changed => return,
-            Update::Created { pending, block } => self.name(pending, block),
+            Update::Created { .. } => {}
             Update::Failed { action, error } if failure::matters(action, error) => {
                 failure::tell(error, cx)
             }
@@ -209,6 +208,7 @@ impl Core {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.state, self.rex.state());
+        self.name_tabs();
         self.shell_titles.update(&self.state);
         self.results.update(&self.state);
         self.screens.update(&self.state);
@@ -231,14 +231,14 @@ impl Core {
         self.state = self.rex.state();
     }
 
-    /// Remembers which window a pending one became, so that its tab goes on as the same tab.
-    fn name(&mut self, pending: &BlockId, block: &BlockId) {
-        let Some(first) = self.created.remove(pending) else {
-            return;
-        };
-        let session = self.state.session_of(block);
-        if let Some(window) = session.and_then(|session| session.window_of(block)) {
-            self.first_ids.insert(window.id.clone(), first);
+    /// Remembers what the tabs created here became, so that each one goes on as the same tab.
+    fn name_tabs(&mut self) {
+        for tab in std::mem::take(&mut self.created) {
+            match self.rex.made_window(&tab) {
+                Made::Waiting => self.created.push(tab),
+                Made::As(id) => drop(self.first_ids.insert(id, tab)),
+                Made::Refused => {}
+            }
         }
     }
 

@@ -78,15 +78,21 @@ impl TerminalView {
 
     fn accept_prompt(&mut self, cx: &mut Context<Self>) {
         match self.prompt.take() {
-            Some(Prompt::Paste(text)) => self.type_input(Input::Paste(text), cx),
+            // What was typed since the paste still waits behind it.
+            Some(Prompt::Paste(text)) => {
+                self.before_typing(cx);
+                self.terminal.input(&Input::Paste(text));
+            }
             Some(Prompt::Link(target)) => cx.emit(TerminalEvent::Open(target)),
             None => {}
         }
+        self.go_on(cx);
         cx.notify();
     }
 
     fn cancel_prompt(&mut self, cx: &mut Context<Self>) {
         self.prompt = None;
+        self.go_on(cx);
         cx.notify();
     }
 

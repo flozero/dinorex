@@ -77,3 +77,61 @@ fn wide_characters_keep_the_columns_right() {
     let link = link_at(&screen, 6.0, 0.5).unwrap();
     assert_eq!(link.spans, [span(0, 4..15)]);
 }
+
+/// The link on the first cell, for a shell in `/`.
+fn first_link(text: &str) -> Option<Link> {
+    let spot = screen(text).spot(Position { x: 0.5, y: 0.5 }).unwrap()?;
+    spot.link(Some(std::path::Path::new("/")))
+}
+
+fn marked(address: &str) -> String {
+    format!("\x1b]8;;{address}\x1b\\here\x1b]8;;\x1b\\")
+}
+
+#[test]
+fn a_file_of_another_machine_is_never_a_link() {
+    for address in ["file://evil/tmp", "FILE://evil/tmp"] {
+        for text in [address.to_owned(), marked(address)] {
+            assert_eq!(first_link(&text), None, "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_file_address_of_this_machine_is_a_file() {
+    for address in ["file:///tmp", "FILE://localhost/tmp"] {
+        for text in [address.to_owned(), marked(address)] {
+            let link = first_link(&text).unwrap();
+            let expected = Target::File {
+                path: "/tmp".into(),
+                line: None,
+                column: None,
+            };
+            assert_eq!(link.target, expected, "{text:?}");
+            assert!(!link.is_misleading(), "{text:?}");
+        }
+        // The program shows another machine.
+        assert_eq!(link_at(&screen(address), 0.5, 0.5), None);
+    }
+}
+
+#[test]
+fn only_addresses_that_are_safe_to_open_are_links() {
+    for address in ["https://a.b", "HTTP://a.b", "mailto:me@a.b"] {
+        for text in [address.to_owned(), marked(address)] {
+            let target = first_link(&text).unwrap().target;
+            assert_eq!(target, Target::Address(address.into()), "{text:?}");
+        }
+    }
+    for address in [
+        "ssh://a.b",
+        "javascript:alert(1)",
+        "vscode://a/b",
+        "steam:x",
+        "a",
+    ] {
+        for text in [address.to_owned(), marked(address)] {
+            assert_eq!(first_link(&text), None, "{text:?}");
+        }
+    }
+}

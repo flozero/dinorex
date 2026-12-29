@@ -105,6 +105,10 @@ impl TerminalView {
         if let Some(from_top) = self.scrollbar.held {
             return self.drag_scrollbar(event.position.y - from_top, cx);
         }
+        // The release says if it was a click on the link.
+        if self.links.is_pressed() {
+            return;
+        }
         let Some(at) = self.position(event.position) else {
             return;
         };
@@ -113,7 +117,8 @@ impl TerminalView {
         if inside {
             self.claim_if_lost(cx);
         }
-        if inside || event.pressed_button.is_some() {
+        // A drag that began somewhere else is not for this terminal.
+        if self.terminal.holds_button() || inside && event.pressed_button.is_none() {
             self.terminal.mouse_move(at, mods(event.modifiers));
         }
     }
@@ -122,16 +127,23 @@ impl TerminalView {
         if self.scrollbar.held.take().is_some() {
             return self.show_scrollbar(cx);
         }
+        let (Some(button), Some(at)) = (server_button(event.button), self.position(event.position))
+        else {
+            return;
+        };
         if event.button == MouseButton::Left && self.links.is_pressed() {
-            return self.release_link(cx);
+            return self.release_link(at, cx);
         }
-        let position = self.position(event.position);
-        if let (Some(button), Some(at)) = (server_button(event.button), position) {
-            self.terminal.mouse_up(button, at, mods(event.modifiers));
-            if event.button == MouseButton::Left && !self.program_has_mouse() {
-                self.copy_to_primary(cx);
-            }
+        if self.terminal.mouse_up(button, at, mods(event.modifiers)) {
+            self.copy_to_primary(cx);
         }
+    }
+
+    /// Forgets the buttons that are down: a hidden view does not see their release.
+    pub(crate) fn let_go(&mut self) {
+        self.scrollbar.held = None;
+        self.links.forget();
+        self.terminal.let_go();
     }
 
     fn position(&self, pointer: Point<Pixels>) -> Option<dinorex_term::Position> {
@@ -154,13 +166,10 @@ impl TerminalView {
 
     /// Shows or hides the link under the pointer. `None`: no link is wanted.
     fn point_at_link(&mut self, at: Option<dinorex_term::Position>, cx: &mut Context<Self>) {
-        match self.links.point(at) {
+        match self.links.point(at, &self.frame) {
             Pointed::Same => {}
             Pointed::Nothing => cx.notify(),
-            Pointed::Look(at) => self.find_link(at, cx, move |view, link, cx| {
-                view.links.found(at, link);
-                cx.notify();
-            }),
+            Pointed::Look(at) => self.look_for_link(at, cx),
         }
     }
 

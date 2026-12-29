@@ -13,6 +13,7 @@ use rex_client::{BlockEvent, BlockId, Input, Rex, SessionId};
 
 use crate::actions::*;
 use crate::blink::Blink;
+use crate::clipboard::Steps;
 use crate::grid::{Grid, Padding};
 use crate::images::ImageCache;
 use crate::leader::{leader, set_leader};
@@ -33,7 +34,7 @@ pub enum TerminalEvent {
     /// Open this address or file. The user has already agreed if it is not what the text shows.
     Open(dinorex_term::Target),
     /// The right button was pressed here, in the window, and the program does not use it.
-    /// [`TerminalView::copy_link`] copies the link, if there is one.
+    /// If there is a link, the menu can start with [`OpenLink`] and [`CopyLink`].
     Menu {
         position: Point<Pixels>,
         link: Option<dinorex_term::Target>,
@@ -85,6 +86,7 @@ pub struct TerminalView {
     /// What an input method shows before it sends it.
     pub(crate) preedit: String,
     pub(crate) prompt: Option<Prompt>,
+    pub(crate) steps: Steps,
     pub(crate) copied: Option<Instant>,
 
     _frames: Task<()>,
@@ -113,7 +115,7 @@ impl TerminalView {
         Ok(cx.new(|cx| Self::new(terminal, rex, session, block, window, cx)))
     }
 
-    fn new(
+    pub(crate) fn new(
         terminal: Terminal,
         rex: &Rex,
         session: &SessionId,
@@ -182,6 +184,7 @@ impl TerminalView {
             pressed_keys: Vec::new(),
             preedit: String::new(),
             prompt: None,
+            steps: Steps::default(),
             copied: None,
             _frames: frame_task,
             _subscriptions: subscriptions,
@@ -200,6 +203,7 @@ impl TerminalView {
         self.visible = visible;
         self.terminal.set_visible(visible);
         if !visible {
+            self.let_go();
             self.blink.set_needed(false, cx);
             self.glide.stop();
             self.images.clear(window);
@@ -224,7 +228,10 @@ impl TerminalView {
     }
 
     /// The server gave its id to a block that was opened with a pending one.
-    pub fn set_block(&mut self, block: &BlockId) {
+    pub fn set_block(&mut self, block: &BlockId, cx: &mut Context<Self>) {
+        if leader(&self.block, cx) == Some(cx.entity()) {
+            set_leader(block, cx.weak_entity(), cx);
+        }
         self.block = block.clone();
     }
 
@@ -268,10 +275,12 @@ impl TerminalView {
 impl TerminalView {
     /// Makes the block follow the size and the colors of this window.
     pub(crate) fn claim(&mut self, cx: &mut Context<Self>) {
-        let blocks = std::slice::from_ref(&self.block);
-        self.claimed = Some(Instant::now());
         set_leader(&self.block, cx.weak_entity(), cx);
-        report(self.rex.own_blocks(&self.session, blocks), "own the block");
+        if !self.rex.state().owns(&self.block) {
+            let blocks = std::slice::from_ref(&self.block);
+            self.claimed = Some(Instant::now());
+            report(self.rex.own_blocks(&self.session, blocks), "own the block");
+        }
         self.send_theme(cx);
         self.send_size(cx);
     }
@@ -371,6 +380,8 @@ impl Render for TerminalView {
             .on_action(|_: &Cut, _, _| {})
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(|view, _: &SelectAll, _, _| view.terminal.select_all()))
+            .on_action(cx.listener(|view, _: &OpenLink, _, cx| view.open_link(cx)))
+            .on_action(cx.listener(|view, _: &CopyLink, _, cx| view.copy_link(cx)))
             .on_action(cx.listener(Self::scroll_page_up))
             .on_action(cx.listener(Self::scroll_page_down))
             .on_action(cx.listener(Self::scroll_to_top))

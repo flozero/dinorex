@@ -3,7 +3,7 @@
 use super::Workspace;
 use gpui::{AppContext, Context, Entity, Subscription, Window};
 use gpui_base::input::{InputEvent, InputState};
-use rex_client::{BlockId, SessionId, WindowId};
+use rex_client::{BlockId, Made, Rex, SessionId, WindowId};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Named {
@@ -16,6 +16,30 @@ impl Named {
     pub fn session(&self) -> &SessionId {
         let (Self::Tab(session, _) | Self::Session(session) | Self::Pane(session, _)) = self;
         session
+    }
+
+    /// The same with the id of the server, once it has answered.
+    pub fn known(self, rex: &Rex) -> Self {
+        match self {
+            Self::Tab(session, tab) => Self::Tab(session, known_tab(rex, tab)),
+            Self::Pane(session, pane) => Self::Pane(session, known_pane(rex, pane)),
+            Self::Session(_) => self,
+        }
+    }
+}
+
+/// The id of the server for this tab, once it has answered.
+pub fn known_tab(rex: &Rex, tab: WindowId) -> WindowId {
+    match rex.made_window(&tab) {
+        Made::As(id) => id,
+        Made::Waiting | Made::Refused => tab,
+    }
+}
+
+pub fn known_pane(rex: &Rex, pane: BlockId) -> BlockId {
+    match rex.made_block(&pane) {
+        Made::As(id) => id,
+        Made::Waiting | Made::Refused => pane,
     }
 }
 

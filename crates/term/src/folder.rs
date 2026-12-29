@@ -4,9 +4,10 @@ use std::path::PathBuf;
 
 /// The path in a `file://` address, if it is on this machine. Shells give their folder this way.
 pub(crate) fn on_this_machine(address: &str) -> Option<PathBuf> {
-    let rest = address
-        .strip_prefix("file://")
-        .or(address.strip_prefix("kitty-shell-cwd://"));
+    let rest = match address.split_at_checked("file://".len()) {
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("file://") => Some(rest),
+        _ => address.strip_prefix("kitty-shell-cwd://"),
+    };
     let Some(rest) = rest else {
         // Some programs give the path alone.
         return address.starts_with('/').then(|| address.into());

@@ -15,6 +15,15 @@ impl Selection {
         self.picked.contains(id)
     }
 
+    /// Gives the tabs their new ids.
+    pub fn rename(&mut self, new_id: impl Fn(WindowId) -> WindowId) {
+        self.anchor = self.anchor.take().map(&new_id);
+        self.picked = std::mem::take(&mut self.picked)
+            .into_iter()
+            .map(new_id)
+            .collect();
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }
@@ -97,6 +106,20 @@ mod tests {
         assert_eq!(selection.around(&tabs[1], &tabs), ids("b c d"));
         selection.extend(&tabs[0], Some(&tabs[1]), &tabs);
         assert_eq!(selection.around(&tabs[0], &tabs), ids("a b"));
+    }
+
+    #[test]
+    fn a_picked_tab_stays_picked_with_its_new_id() {
+        let mut selection = Selection::default();
+        let tabs = ids("a pending b");
+        selection.toggle(&tabs[1], Some(&tabs[0]));
+        selection.rename(|id| match id == tabs[1] {
+            true => WindowId::new("real"),
+            false => id,
+        });
+        let tabs = ids("a real b");
+        assert_eq!(selection.around(&tabs[0], &tabs), ids("a real"));
+        assert_eq!(selection.anchor.as_ref(), Some(&tabs[1]));
     }
 
     #[test]

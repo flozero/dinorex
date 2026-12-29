@@ -12,13 +12,27 @@ use gpui::{ClipboardEntry, ClipboardItem, Image, ImageFormat};
 const PASTE_END: &str = "\x1b[201~";
 
 #[derive(Debug, PartialEq)]
-pub enum Pasted<'a> {
+enum Pasted<'a> {
     Text(String),
     Image(&'a Image),
 }
 
-/// `None` when there is nothing a terminal can take.
-pub fn read(item: &ClipboardItem) -> Option<Pasted<'_>> {
+/// What to send. An image is saved to a file: do not call it on the thread that draws. `None` when
+/// there is nothing a terminal can take.
+pub fn text(item: &ClipboardItem) -> Option<String> {
+    match read(item)? {
+        Pasted::Text(text) => Some(text),
+        Pasted::Image(image) => match save_image(image) {
+            Ok(path) => Some(quote(&path)),
+            Err(error) => {
+                log::warn!("the pasted image was not saved: {error}");
+                None
+            }
+        },
+    }
+}
+
+fn read(item: &ClipboardItem) -> Option<Pasted<'_>> {
     let mut image = None;
     for entry in item.entries() {
         match entry {
@@ -86,7 +100,7 @@ fn join<'a>(paths: impl Iterator<Item = &'a Path>) -> String {
 }
 
 /// Writes a path so that a shell reads it as one word.
-pub fn quote(path: &Path) -> String {
+fn quote(path: &Path) -> String {
     let path = path.to_string_lossy();
     let plain = |character: char| character.is_alphanumeric() || "/._-+,:@%".contains(character);
     if path.chars().all(plain) {
@@ -106,7 +120,7 @@ pub fn is_risky(text: &str, bracketed: bool) -> bool {
 }
 
 /// Saves an image where only the user can read it. Programs take its path.
-pub fn save_image(image: &Image) -> std::io::Result<PathBuf> {
+fn save_image(image: &Image) -> std::io::Result<PathBuf> {
     let extension = match image.format {
         ImageFormat::Png => "png",
         ImageFormat::Jpeg => "jpg",

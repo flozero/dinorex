@@ -112,17 +112,32 @@ impl Terminal {
         used
     }
 
-    /// Also call it when the pointer is outside the grid while a button is down.
+    /// True from a press that the terminal used to its release.
+    pub fn holds_button(&self) -> bool {
+        self.router.holds_button()
+    }
+
+    /// Call it when the releases of the buttons will not come, such as when the terminal hides.
+    pub fn let_go(&mut self) {
+        let now = self.shared.situation();
+        let actions = self.router.let_go(&now);
+        self.act(actions);
+    }
+
+    /// Also call it when the pointer is outside the grid, while [`Terminal::holds_button`].
     pub fn mouse_move(&mut self, at: Position, mods: Mods) {
         let now = self.shared.situation();
         let actions = self.router.motion(&now, at, mods);
         self.act(actions);
     }
 
-    pub fn mouse_up(&mut self, button: MouseButton, at: Position, mods: Mods) {
+    /// Returns true when it ends a press of the selection: there can be a text to copy.
+    pub fn mouse_up(&mut self, button: MouseButton, at: Position, mods: Mods) -> bool {
         let now = self.shared.situation();
         let actions = self.router.release(&now, button, at, mods);
+        let selects = matches!(actions[..], [Action::Release(_)]);
         self.act(actions);
+        selects
     }
 
     /// `columns` and `rows` say how far to scroll, up and left if negative. Parts of a row move

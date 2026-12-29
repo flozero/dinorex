@@ -182,3 +182,40 @@ fn two_streams_of_a_terminal_get_the_same_output() {
     run("printf 'c%s' d");
     read_until(&mut second, "cd");
 }
+
+/// The background that the stream tells next.
+pub fn background(terminal: &mut TerminalStream) -> String {
+    loop {
+        if let TerminalOutput::Theme(theme) = next(terminal) {
+            return theme.background.unwrap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn the_theme_comes_back_with_the_block() {
+    let server = Server::start();
+    let one = Client::connect(&server.socket());
+    let two = Client::connect(&server.socket());
+    let (session, block) = one.session("a", &BlockSpec::command(&["cat"]));
+    two.wait("the session", |state| state.session(&session).is_some());
+    let mut terminal = one.rex.open_terminal(&session, &block).unwrap();
+    let take = |client: &Client, background: &str| {
+        let theme = Theme {
+            background: background.into(),
+            ..Theme::default()
+        };
+        let blocks = std::slice::from_ref(&block);
+        client.rex.own_blocks(&session, blocks).unwrap();
+        client.wait("our block", |state| state.owns(&block));
+        client.rex.set_theme(&session, &block, &theme).unwrap();
+    };
+    take(&one, "011627");
+    assert_eq!(background(&mut terminal), "011627");
+    take(&two, "ffffff");
+    assert_eq!(background(&mut terminal), "ffffff");
+    // The client does not send the same theme again: the server still has it.
+    take(&one, "011627");
+    assert_eq!(background(&mut terminal), "011627");
+}

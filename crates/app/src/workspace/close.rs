@@ -1,12 +1,13 @@
 //! Closing panes, tabs and sessions: the question before it, and Undo Close after it.
 
+use super::rename::{known_pane, known_tab};
 use super::{Named, Popup, Workspace};
 use crate::close_card::CloseCard;
 use crate::core::Concern;
 use crate::{failure, windows};
 use dinorex_ui::{ConfirmClose, Notice, NoticeKind, Settings, Target};
 use gpui::{App, AppContext, Context, Window};
-use rex_client::{BlockId, Reopened, Session, SessionId, Window as Tab, WindowId};
+use rex_client::{BlockId, Rex, Session, SessionId, Window as Tab, WindowId};
 
 /// The notice with the Undo button.
 const CLOSED: &str = "closed";
@@ -53,6 +54,21 @@ impl Closing {
             Self::Tabs(session, tabs) => Named::Tab(session.clone(), tabs.first()?.clone()),
             Self::Session(session) => Named::Session(session.clone()),
         })
+    }
+
+    /// The same with the ids of the server, once it has answered.
+    fn known(self, rex: &Rex) -> Self {
+        match self {
+            Self::Panes(session, panes) => {
+                let panes = panes.into_iter().map(|pane| known_pane(rex, pane));
+                Self::Panes(session, panes.collect())
+            }
+            Self::Tabs(session, tabs) => {
+                let tabs = tabs.into_iter().map(|tab| known_tab(rex, tab));
+                Self::Tabs(session, tabs.collect())
+            }
+            Self::Session(_) => self,
+        }
     }
 
     /// Every pane of a tab is the tab.
@@ -113,6 +129,7 @@ impl Workspace {
         if closing.count() == 0 {
             return;
         }
+        let closing = closing.known(self.core.read(cx).rex());
         let closing = closing.or_tab(&session);
         let when = Settings::get(cx).confirm_close;
         if when == ConfirmClose::Never {
@@ -170,6 +187,8 @@ impl Workspace {
         let Some(session) = self.find(closing.session(), cx) else {
             return;
         };
+        // The answer can have come while the question was open.
+        let closing = closing.known(self.core.read(cx).rex());
         let undo = Settings::get(cx).undo_close_limit;
         let name = closing.name();
         let closing = match Settings::get(cx).close_empty_sessions {
@@ -224,7 +243,7 @@ impl Workspace {
             }
             // It fails only when the window has closed.
             let _ = this.update(cx, |this, cx| match last {
-                Some(Ok(Reopened { session, .. })) => this.await_session(session, cx),
+                Some(Ok(reopened)) => this.await_place(reopened.session, reopened.window, cx),
                 Some(Err(error)) if error.code() == Some("not_found") => {
                     let notice = Notice::new(NoticeKind::Info, "Nothing to Reopen").about(CLOSED);
                     this.notify(notice, cx);

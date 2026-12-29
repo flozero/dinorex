@@ -25,8 +25,8 @@ use crate::failure;
 use crate::windows::{self, WindowMemory};
 use dinorex_ui::{Notice, NoticeArea, Settings, Target, ToolbarPlacement};
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Window};
-use rename::Rename;
-use rex_client::{BlockId, BlockSpec, Session, SessionId, Window as Tab, WindowId};
+use rename::{Rename, known_tab};
+use rex_client::{BlockId, BlockSpec, Made, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -38,8 +38,8 @@ pub struct Workspace {
     keyboard: Option<FocusHandle>,
     session: Option<SessionId>,
     tab: Option<WindowId>,
-    /// A session created or reopened here, to show as soon as the state has it.
-    awaited: Option<SessionId>,
+    /// A session created here, or a tab reopened here, to show as soon as the state has it.
+    awaited: Option<(SessionId, Option<WindowId>)>,
     /// The sessions shown before, the last one at the end.
     recent: Vec<SessionId>,
     /// Whether the app had its chance to open a first session by itself.
@@ -222,6 +222,7 @@ impl Workspace {
     /// Follows the server: sessions come and go, and results on screen are no longer news.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.core.read(cx).state().clone();
+        self.take_known_ids(cx);
         self.recent.retain(|id| state.session(id).is_some());
         self.selection.retain(|id| {
             state
@@ -230,8 +231,15 @@ impl Workspace {
                 .any(|session| session.window(id).is_some())
         });
 
-        if let Some(id) = self.awaited.take_if(|id| state.session(id).is_some()) {
-            self.show_session(&id, cx);
+        let has = |(session, tab): &mut (SessionId, Option<WindowId>)| {
+            let session = state.session(session);
+            session
+                .is_some_and(|session| tab.as_ref().is_none_or(|tab| session.window(tab).is_some()))
+        };
+        match self.awaited.take_if(has) {
+            Some((session, Some(tab))) => self.go_to(&session, &tab, cx),
+            Some((session, None)) => self.show_session(&session, cx),
+            None => {}
         }
         let gone = self
             .session
@@ -269,8 +277,24 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Uses the ids of the server for what was created here, once it has answered.
+    fn take_known_ids(&mut self, cx: &App) {
+        let rex = self.core.read(cx).rex();
+        self.tab = self.tab.take().map(|tab| known_tab(rex, tab));
+        self.selection.rename(|tab| known_tab(rex, tab));
+        self.target = self.target.take().map(|named| named.known(rex));
+        if let Some(rename) = &mut self.rename {
+            rename.what = rename.what.clone().known(rex);
+        }
+        if let Some((asked, _)) = &mut self.asked {
+            *asked = asked.clone().known(rex);
+        }
+    }
+
     fn follow_tab(&mut self, session: &Session, cx: &mut Context<Self>) {
-        let is_gone = self.tab(session).is_none();
+        // A tab made here can have its new id in the state before the answer that tells it.
+        let waits = |tab: &WindowId| self.core.read(cx).rex().made_window(tab) == Made::Waiting;
+        let is_gone = self.tab(session).is_none() && !self.tab.as_ref().is_some_and(waits);
         if (is_gone || windows::leads(self.id, &session.id, cx))
             && self.tab != session.active_window
         {
@@ -357,15 +381,15 @@ impl Workspace {
         let created = rex.create_session(name.as_deref(), &BlockSpec::shell());
         cx.spawn(async move |this, cx| match created.await {
             // It fails only when the window has closed.
-            Ok(id) => drop(this.update(cx, |this, cx| this.await_session(id, cx))),
+            Ok(id) => drop(this.update(cx, |this, cx| this.await_place(id, None, cx))),
             Err(error) => cx.update(|cx| failure::tell(&error, cx)),
         })
         .detach();
     }
 
-    /// Shows a session as soon as the state has it.
-    fn await_session(&mut self, id: SessionId, cx: &mut Context<Self>) {
-        self.awaited = Some(id);
+    /// Shows a session, and this tab of it, as soon as the state has them.
+    fn await_place(&mut self, session: SessionId, tab: Option<WindowId>, cx: &mut Context<Self>) {
+        self.awaited = Some((session, tab));
         // Notified by the core, the workspace looks at the state again.
         self.core.update(cx, |_, cx| cx.notify());
     }
