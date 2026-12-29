@@ -32,19 +32,18 @@ pub(crate) async fn run(shared: Arc<Shared>, options: Options, mut closing: watc
         let error = session.serve(&mut closing).await;
         shared.link.send_replace(None);
         session.owned = owned_blocks(&shared);
-        shared.edit(|model| model.disconnected());
         let wait = match error {
             Error::Closed => break,
             Error::Incompatible(_) | Error::WrongUser => {
                 log::warn!("not connected: {error}");
-                set_connection(&shared, ConnectionState::Failed(error));
+                lose_connection(&shared, ConnectionState::Failed(error));
                 Duration::MAX
             }
             error => {
                 let wait = session.backoff.next();
                 log::info!("not connected: {error}. Next attempt in {wait:?}");
                 let attempt = session.backoff.attempts();
-                set_connection(&shared, ConnectionState::Reconnecting { attempt, error });
+                lose_connection(&shared, ConnectionState::Reconnecting { attempt, error });
                 wait
             }
         };
@@ -54,7 +53,16 @@ pub(crate) async fn run(shared: Arc<Shared>, options: Options, mut closing: watc
             _ = closing.changed() => break,
         }
     }
-    set_connection(&shared, ConnectionState::Closed);
+    lose_connection(&shared, ConnectionState::Closed);
+}
+
+/// In one step: nobody must see the changes go away while the state still says connected.
+fn lose_connection(shared: &Shared, state: ConnectionState) {
+    shared.edit(|model| {
+        model.set_connection(state);
+        model.disconnected();
+    });
+    shared.changed();
 }
 
 fn set_connection(shared: &Shared, state: ConnectionState) {

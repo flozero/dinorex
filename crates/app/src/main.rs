@@ -9,6 +9,8 @@ mod drag;
 mod failure;
 mod grid;
 mod instance;
+#[cfg(test)]
+mod live;
 mod menu;
 mod options;
 mod panes;
@@ -76,7 +78,7 @@ fn start(options: Options, open: impl FnOnce(Memory, &mut App) + 'static) {
 fn open(memory: Memory, cx: &mut App) {
     actions::bind_keys(cx);
     drag::init(cx);
-    match Core::start(cx) {
+    match Core::start(rex_client::Options::default(), cx) {
         Ok(core) => windows::restore(core, memory, cx),
         Err(error) => {
             eprintln!("dinorex: {error}");
@@ -87,11 +89,14 @@ fn open(memory: Memory, cx: &mut App) {
 
 /// Launching dinorex again shows the window used last.
 async fn follow_launches(mut launches: Launches, cx: &mut AsyncApp) {
-    while launches.next().await {
+    while let Some(launch) = launches.next().await {
         cx.update(|cx| {
-            if let Some(window) = windows::last(cx) {
-                // It fails only when the window has just closed.
-                let _ = window.update(cx, |_, window, _| window.activate_window());
+            let window = windows::last(cx);
+            let shown =
+                window.map(|window| window.update(cx, |_, window, _| window.activate_window()));
+            // Without a window the app is stopping: the other one takes its place.
+            if let Some(Ok(())) = shown {
+                launch.answer();
             }
         });
     }

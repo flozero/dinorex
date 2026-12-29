@@ -30,7 +30,7 @@ pub(crate) type OnClick = Rc<dyn Fn(&mut Window, &mut App)>;
 #[derive(Clone)]
 pub struct Notice {
     pub kind: NoticeKind,
-    pub(crate) title: SharedString,
+    pub title: SharedString,
     pub(crate) detail: Option<SharedString>,
     pub(crate) button: Option<(SharedString, OnClick)>,
     pub(crate) topic: Option<&'static str>,

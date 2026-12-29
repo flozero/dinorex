@@ -6,6 +6,7 @@ use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::json;
+use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -18,6 +19,7 @@ use super::readers::{Change, Readers};
 use crate::backoff::Backoff;
 use crate::calls::parse;
 use crate::ids::*;
+use crate::outbox::Op;
 use crate::shared::Shared;
 use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
 use crate::{Error, Result};
@@ -41,8 +43,14 @@ pub(super) async fn run(
         waits: Backoff::default(),
         failures: 0,
     };
-    if let End::Finished(error) = stream.read(&mut readers).await {
-        readers.finish(TerminalOutput::Ended(error)).await;
+    while let End::Finished(error) = stream.read(&mut readers).await {
+        // Someone who came too late to see anything of the stream may need another one: the
+        // terminal can be back already.
+        if !readers.let_in() {
+            readers.finish(TerminalOutput::Ended(error)).await;
+            return;
+        }
+        stream.place = None;
     }
 }
 
@@ -199,8 +207,13 @@ impl Stream {
             "data_ref_id": "terminal",
             "subprotocol": TERMINAL_PROTOCOL,
         });
-        let answer = link.control.call(METHOD, &request).await?;
-        let ticket: Ticket = parse(METHOD, answer.payload)?;
+        // In the queue, so that it comes after the move that brings the block to this session.
+        let (sender, answer) = oneshot::channel();
+        let mut op = Op::new(self.shared.next_op(), METHOD, request);
+        op.reply = Some(sender);
+        self.shared.queue(link, op)?;
+        let answer = answer.await.map_err(|_| Error::Closed)??;
+        let ticket: Ticket = parse(METHOD, answer)?;
         frames::hello(&ticket.ticket).ok_or(Error::BadAnswer {
             method: METHOD.into(),
         })

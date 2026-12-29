@@ -25,12 +25,13 @@ use crate::core::Core;
 use crate::failure;
 use crate::windows::{self, WindowMemory};
 use dinorex_ui::{Notice, NoticeArea, Settings, Target, ToolbarPlacement};
-use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Window};
+use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Task, Window};
 use rename::{Rename, known_tab};
-use rex_client::{BlockId, BlockSpec, Made, Session, SessionId, Window as Tab, WindowId};
+use rex_client::{BlockId, BlockSpec, Made, Server, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Instant;
 
 pub struct Workspace {
     core: Entity<Core>,
@@ -41,10 +42,10 @@ pub struct Workspace {
     tab: Option<WindowId>,
     /// A session created here, or a tab reopened here, to show as soon as the state has it.
     awaited: Option<(SessionId, Option<WindowId>)>,
+    /// As the last connection told it. Each connection makes a new one.
+    server: Option<Arc<Server>>,
     /// The sessions shown before, the last one at the end.
     recent: Vec<SessionId>,
-    /// Whether the app had its chance to open a first session by itself.
-    welcomed: bool,
     selection: Selection,
     /// The tab or session the open menu is about. Actions prefer it to the active tab.
     target: Option<Named>,
@@ -52,7 +53,11 @@ pub struct Workspace {
     popup: Option<OpenPopup>,
     /// What the question on screen is about, and where its button is.
     asked: Option<(Named, Target)>,
+    /// Finds out whether a close needs a question.
+    asking: Option<Task<()>>,
     notices: Entity<NoticeArea>,
+    /// What the notice with the Undo button is about. See `Core::last_close`.
+    undoable: Option<Instant>,
     filter: Filter,
     collapsed: BTreeSet<String>,
     folded: bool,
@@ -103,14 +108,16 @@ impl Workspace {
             session: remembered.session.as_deref().map(SessionId::new),
             tab: remembered.tab.as_deref().map(WindowId::new),
             awaited: None,
+            server: None,
             recent: Vec::new(),
-            welcomed: false,
             selection: Selection::default(),
             target: None,
             rename: None,
             popup: None,
             asked: None,
+            asking: None,
             notices: cx.new(|_| NoticeArea::new(shortcut)),
+            undoable: None,
             filter: Filter::new(window, cx),
             collapsed: remembered.collapsed_sessions.clone(),
             folded: remembered.sidebar_folded,
@@ -224,6 +231,7 @@ impl Workspace {
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.core.read(cx).state().clone();
         self.take_known_ids(cx);
+        self.drop_old_undo(cx);
         self.recent.retain(|id| state.session(id).is_some());
         self.selection.retain(|id| {
             state
@@ -249,17 +257,25 @@ impl Workspace {
         if gone && state.is_connected() {
             let next = self.recent.pop();
             self.session = next.or_else(|| Some(state.sessions.first()?.id.clone()));
-            if self.session.is_none() && !self.welcomed {
+            let welcome = self.core.update(cx, |core, _| core.welcome());
+            if self.session.is_none() && welcome {
                 self.new_session(None, cx);
             }
-            self.welcomed = true;
         }
 
         // For the other windows: what this one shows decides who follows the server.
         self.remember(cx);
         let session = self.session.as_ref().and_then(|id| state.session(id));
         if let Some(session) = session.filter(|_| state.is_connected()) {
-            self.follow_tab(session, cx);
+            let before = std::mem::replace(&mut self.server, state.server.clone());
+            let is_same = |before| {
+                state
+                    .server
+                    .as_ref()
+                    .is_some_and(|now| Arc::ptr_eq(now, before))
+            };
+            let is_back = before.as_ref().is_some_and(|before| !is_same(before));
+            self.follow_tab(session, is_back, cx);
             self.core
                 .update(cx, |core, cx| core.balance_new_panes(session, cx));
         }
@@ -292,14 +308,19 @@ impl Workspace {
         }
     }
 
-    fn follow_tab(&mut self, session: &Session, cx: &mut Context<Self>) {
+    /// `is_back`: the connection was lost, and is there again.
+    fn follow_tab(&mut self, session: &Session, is_back: bool, cx: &mut Context<Self>) {
         // A tab made here can have its new id in the state before the answer that tells it.
         let waits = |tab: &WindowId| self.core.read(cx).rex().made_window(tab) == Made::Waiting;
         let is_gone = self.tab(session).is_none() && !self.tab.as_ref().is_some_and(waits);
-        if (is_gone || windows::leads(self.id, &session.id, cx))
-            && self.tab != session.active_window
-        {
-            self.show_tab(session.active_window.clone(), cx);
+        let leads = windows::leads(self.id, &session.id, cx);
+        if self.tab == session.active_window || !(is_gone || leads) {
+            return;
+        }
+        match &self.tab {
+            // The server did not hear of the tabs chosen meanwhile. The keyboard stays here.
+            Some(tab) if is_back && !is_gone => self.focus_tab(&session.id, &tab.clone(), cx),
+            _ => self.show_tab(session.active_window.clone(), cx),
         }
     }
 

@@ -207,6 +207,9 @@ impl TerminalView {
             self.blink.set_needed(false, cx);
             self.glide.stop();
             self.images.clear(window);
+        } else {
+            // Another window can have taken the block meanwhile: the next drawing claims it.
+            self.grid = None;
         }
         cx.notify();
     }

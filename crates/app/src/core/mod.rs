@@ -6,6 +6,7 @@
 
 mod balance;
 mod closing;
+mod emptied;
 mod link;
 mod programs;
 mod screens;
@@ -27,7 +28,10 @@ use rex_client::{
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// The server may still be bringing something back when the time for it is over.
+const LATE_UNDO: Duration = Duration::from_secs(10);
 
 pub struct Core {
     rex: Rex,
@@ -38,14 +42,24 @@ pub struct Core {
     results: tab::Results,
     screens: screens::Screens,
     link: link::Link,
+    emptied: emptied::Emptied,
     splits: balance::Splits,
-    /// When things were closed, and how many of them each time. For Undo Close.
-    closed: Vec<(Instant, usize)>,
+    /// The last ones at the end. For Undo Close.
+    closed: Vec<Closed>,
     /// The tabs created here that the server has not answered for.
     created: Vec<WindowId>,
     /// The first id of each tab created here, by the one of the server.
     first_ids: HashMap<WindowId, WindowId>,
     server_start: ServerStart,
+    /// Whether the app had its chance to open a first session by itself.
+    welcomed: bool,
+}
+
+/// Things that were closed together.
+struct Closed {
+    at: Instant,
+    /// The numbers of the requests that the server has not refused.
+    requests: Vec<u64>,
 }
 
 /// The server that the app starts itself, when the user asks for it.
@@ -61,8 +75,7 @@ pub enum ServerStart {
 impl EventEmitter<Update> for Core {}
 
 impl Core {
-    pub fn start(cx: &mut App) -> Result<Entity<Self>> {
-        let options = Options::default();
+    pub fn start(options: Options, cx: &mut App) -> Result<Entity<Self>> {
         let socket = options.socket.clone();
         let (rex, mut updates) = Rex::start(options)?;
         let core = cx.new(|_| Self {
@@ -74,13 +87,24 @@ impl Core {
             results: Default::default(),
             screens: Default::default(),
             link: Default::default(),
+            emptied: Default::default(),
             splits: Default::default(),
             closed: Default::default(),
             created: Default::default(),
             first_ids: Default::default(),
             server_start: Default::default(),
+            welcomed: false,
         });
-        core.update(cx, |core, cx| core.cut(cx));
+        core.update(cx, |core, cx| {
+            core.cut(cx);
+            // The server forgets what this client closed: no session has to wait any more.
+            let leave = |core: &mut Self, cx: &mut Context<Self>| {
+                core.emptied.let_go();
+                core.refresh(cx);
+                async {}
+            };
+            cx.on_app_quit(leave).detach();
+        });
         let weak = core.downgrade();
         cx.spawn(async move |cx| {
             while let Some(update) = updates.recv().await {
@@ -126,18 +150,46 @@ impl Core {
         result
     }
 
-    /// Notes that these things were closed together, to bring them back together.
-    pub fn note_closed(&mut self, count: usize) {
-        self.closed.push((Instant::now(), count));
+    /// Notes that these things of a session were closed together, to bring them back together.
+    /// `requests` has the numbers that the client gave.
+    pub fn note_closed(&mut self, session: &SessionId, requests: Vec<u64>, cx: &mut Context<Self>) {
+        let at = Instant::now();
+        self.closed.push(Closed { at, requests });
+        cx.notify();
+        let limit = Settings::get(cx).undo_close_limit + LATE_UNDO;
+        let until = cx.background_executor().now() + limit;
+        self.emptied.keep(session.clone(), until);
+        let over = cx.background_executor().timer(limit);
+        cx.spawn(async move |core, cx| {
+            over.await;
+            // It fails only when the app is closing.
+            let _ = core.update(cx, |core, cx| core.refresh(cx));
+        })
+        .detach();
+    }
+
+    /// When what `undo_close` brings back next was closed.
+    pub fn last_close(&self) -> Option<Instant> {
+        Some(self.closed.last()?.at)
     }
 
     /// Brings back what was closed last. One answer for each thing.
-    pub fn undo_close(&mut self, cx: &App) -> Vec<Reply<Reopened>> {
+    pub fn undo_close(&mut self, cx: &mut Context<Self>) -> Vec<Reply<Reopened>> {
         let limit = Settings::get(cx).undo_close_limit;
-        self.closed.retain(|(at, _)| at.elapsed() < limit);
+        self.closed.retain(|closed| closed.at.elapsed() < limit);
         // The server may still have something that was closed without this app noting it.
-        let count = self.closed.pop().map_or(1, |(_, count)| count);
+        let last = self.closed.pop();
+        let count = last.map_or(1, |closed| closed.requests.len());
+        cx.notify();
         (0..count).map(|_| self.rex.undo_close()).collect()
+    }
+
+    /// The server did not close this: undoing would bring back something older instead.
+    fn forget_close(&mut self, request: u64) {
+        for closed in &mut self.closed {
+            closed.requests.retain(|other| *other != request);
+        }
+        self.closed.retain(|closed| !closed.requests.is_empty());
     }
 
     /// Opens a tab at the end of the session, in the folder of this pane.
@@ -184,6 +236,11 @@ impl Core {
         }
     }
 
+    /// True the first time only, whatever window asks.
+    pub fn welcome(&mut self) -> bool {
+        !std::mem::replace(&mut self.welcomed, true)
+    }
+
     pub fn server_start(&self) -> &ServerStart {
         &self.server_start
     }
@@ -209,11 +266,14 @@ impl Core {
     }
 
     fn receive(&mut self, update: Update, cx: &mut Context<Self>) {
+        if let Update::Failed { id, .. } = update {
+            self.forget_close(id);
+        }
         self.refresh(cx);
         match &update {
             Update::Changed => return,
             Update::Created { .. } => {}
-            Update::Failed { action, error } if failure::matters(action, error) => {
+            Update::Failed { action, error, .. } if failure::matters(action, error) => {
                 failure::tell(error, cx)
             }
             Update::Failed { .. } => {}
@@ -229,11 +289,12 @@ impl Core {
         self.results.update(&self.state);
         self.screens.update(&self.state);
         self.follow_link(cx);
-        if self.state.is_connected() && !before.is_connected() {
+        if self.screens.starts_over(&self.state) {
             self.saw_everything(cx);
         }
         if Settings::get(cx).close_empty_sessions {
-            for session in link::emptied(&before, &self.state) {
+            let now = cx.background_executor().now();
+            for session in self.emptied.update(&before, &self.state, now) {
                 self.close_empty(&session);
             }
         }

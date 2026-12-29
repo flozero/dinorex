@@ -27,7 +27,12 @@ pub enum Update {
     /// The pending id still works, but the state now shows the real one.
     Created { pending: BlockId, block: BlockId },
     /// The server refused an action, or did not answer. What it changed on screen is undone.
-    Failed { action: String, error: Error },
+    /// `id` is the number that a function such as `Rex::close_block` gave.
+    Failed {
+        id: u64,
+        action: String,
+        error: Error,
+    },
     Block {
         session: SessionId,
         block: BlockId,
@@ -173,6 +178,7 @@ impl Shared {
         log::warn!("{action} failed: {error}");
         self.edit(|model| model.cancel(op));
         self.update(Update::Failed {
+            id: op,
             action: action.to_owned(),
             error,
         });

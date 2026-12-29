@@ -64,7 +64,7 @@ pub fn notify(notice: Notice, cx: &mut App) {
 }
 
 pub struct Shell {
-    workspace: Entity<Workspace>,
+    pub workspace: Entity<Workspace>,
     bar: Entity<TabBar>,
     sidebar: Entity<Sidebar>,
     panes: Entity<PaneArea>,

@@ -20,11 +20,19 @@ pub struct Action {
     pub run: Handler,
     /// A key held down runs it only one time.
     pub once: bool,
+    /// It can ask before it closes something. Run again, it answers. The others cancel the
+    /// question.
+    pub asks: bool,
 }
 
 impl Action {
     const fn once(mut self) -> Self {
         self.once = true;
+        self
+    }
+
+    const fn asks(mut self) -> Self {
+        self.asks = true;
         self
     }
 }
@@ -41,6 +49,7 @@ const fn action(
         keys,
         run,
         once: false,
+        asks: false,
     }
 }
 
@@ -62,7 +71,7 @@ pub const ACTIONS: &[Action] = &[
     action("session.collapse_others", "Collapse Other Sessions", &[], |w, _, cx| w.collapse_others(true, cx)),
     action("session.expand_all", "Expand All Sessions", &[], |w, _, cx| w.collapse_others(false, cx)),
     action("session.refresh", "Refresh Sessions", &["alt-r"], |w, _, cx| w.core().read(cx).rex().retry_now()),
-    action("session.close", "Close Session", &[], |w, window, cx| w.close_current_session(window, cx)),
+    action("session.close", "Close Session", &[], |w, window, cx| w.close_current_session(window, cx)).asks(),
     action("session.undo_close", "Undo Close", &["ctrl-shift-t"], |w, _, cx| w.undo_close(cx)),
 
     action("tab.new", "New Tab", &["alt-t"], new_tab),
@@ -75,8 +84,8 @@ pub const ACTIONS: &[Action] = &[
     action("tab.to_new_window", "Move Tab to New Window", &[], |w, _, cx| w.tabs_to_new_window(cx)),
     action("tab.merge", "Move into Current Tab", &[], |w, _, cx| w.merge_tabs(cx)),
     action("tab.rename", "Rename Tab", &[], rename_tab),
-    action("tab.close", "Close Tab", &["ctrl-alt-w"], |w, window, cx| w.close_current_tabs(window, cx)).once(),
-    action("tab.close_others", "Close Other Tabs", &[], |w, window, cx| w.close_other_tabs(window, cx)),
+    action("tab.close", "Close Tab", &["ctrl-alt-w"], |w, window, cx| w.close_current_tabs(window, cx)).asks().once(),
+    action("tab.close_others", "Close Other Tabs", &[], |w, window, cx| w.close_other_tabs(window, cx)).asks(),
     action("tab.filter", "Filter Tabs", &["ctrl-alt-f"], |w, window, cx| w.focus_filter(window, cx)),
 
     action("pane.split.right", "Split Right", &["alt-d", "alt-shift-right"], |w, _, cx| split(w, Right, cx)).once(),
@@ -112,8 +121,8 @@ pub const ACTIONS: &[Action] = &[
     action("pane.rename", "Rename Pane", &[], rename_pane),
     action("pane.reset", "Reset Terminal", &[], |w, _, cx| w.with_pane(cx, Workspace::reset_pane)),
     action("pane.copy_id", "Copy Block ID", &[], |w, _, cx| w.with_pane(cx, |w, _, block, cx| w.copy_pane_id(block, cx))),
-    action("pane.close", "Close Pane", &["alt-w"], |w, window, cx| w.close_current_pane(window, cx)).once(),
-    action("pane.close_others", "Close Other Panes", &[], |w, window, cx| w.close_other_panes(window, cx)),
+    action("pane.close", "Close Pane", &["alt-w"], |w, window, cx| w.close_current_pane(window, cx)).asks().once(),
+    action("pane.close_others", "Close Other Panes", &[], |w, window, cx| w.close_other_panes(window, cx)).asks(),
 
     // Their shortcuts are in the terminal view, which gets the key first.
     action("terminal.copy", "Copy", &[], |w, window, cx| to_terminal(w, &Copy, window, cx)),
@@ -223,6 +232,9 @@ pub fn handle_actions<E: InteractiveElement>(element: E, cx: &mut Context<Worksp
             if action.once && this.hold_key() {
                 return;
             }
+            if !action.asks {
+                this.cancel_question(window, cx);
+            }
             (action.run)(this, window, cx)
         }))
         .capture_key_up(cx.listener(|this, _, _, _| this.release_key()))
@@ -233,6 +245,7 @@ pub fn handle_actions<E: InteractiveElement>(element: E, cx: &mut Context<Worksp
             if this.sessions_are_open() {
                 session_popup::choose(this, place, window, cx);
             } else if window.modifiers().shift {
+                this.cancel_question(window, cx);
                 this.go_to_place(place, cx);
             } else {
                 return;

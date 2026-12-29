@@ -50,6 +50,11 @@ impl NoticeArea {
         }
     }
 
+    /// The notice in front.
+    pub fn front(&self) -> Option<&Notice> {
+        Some(&self.queue.front()?.notice)
+    }
+
     pub fn show(&mut self, notice: Notice, cx: &mut Context<Self>) {
         let duration = duration(notice.kind, Settings::get(cx));
         self.queue.push(notice, duration, Instant::now());

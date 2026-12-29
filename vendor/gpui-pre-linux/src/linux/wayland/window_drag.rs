@@ -10,6 +10,7 @@ use gpui::{
     DragPicture, MouseButton, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput,
     Point,
 };
+use wayland_client::Proxy as _;
 use wayland_client::protocol::{
     wl_data_device_manager::DndAction, wl_data_offer::WlDataOffer, wl_data_source::WlDataSource,
     wl_shm, wl_surface::WlSurface,
@@ -46,7 +47,7 @@ impl WaylandClientStatePtr {
     pub fn start_window_drag(&self, surface: &WlSurface, picture: Option<DragPicture>) -> bool {
         let client = self.get_client();
         let mut state = client.borrow_mut();
-        let Some(from) = get_window(&mut state, &wayland_client::Proxy::id(surface)) else {
+        let Some(from) = get_window(&mut state, &surface.id()) else {
             return false;
         };
         let globals = &state.globals;
@@ -170,7 +171,13 @@ impl Icon {
         }
         let origin = picture.bounds.origin;
         let (x, y) = (origin.x.as_f32() as i32, origin.y.as_f32() as i32);
-        self.surface.attach(Some(&buffer), x, y);
+        // Version 5 of the surface refuses a place in `attach`.
+        if self.surface.version() >= 5 {
+            self.surface.attach(Some(&buffer), 0, 0);
+            self.surface.offset(x, y);
+        } else {
+            self.surface.attach(Some(&buffer), x, y);
+        }
         self.surface.damage_buffer(0, 0, width, height);
         self.surface.commit();
         Ok(())

@@ -200,7 +200,7 @@ impl Rex {
         } else {
             self.anyway()
         };
-        rex.close_block(session, block, Duration::ZERO)
+        rex.close_block(session, block, Duration::ZERO).map(drop)
     }
 
     /// Undoes a `transfer_window`. The state may show that window no more: only the server knows.
