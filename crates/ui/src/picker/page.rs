@@ -34,6 +34,13 @@ pub struct Item {
 }
 
 impl Item {
+    /// About how much its row has to show.
+    pub(super) fn length(&self) -> usize {
+        let length = |text: &Option<SharedString>| text.as_ref().map_or(0, |text| text.len());
+        let texts = self.title.len().max(length(&self.subtitle));
+        texts + length(&self.detail) + length(&self.shortcut)
+    }
+
     pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),

@@ -13,6 +13,10 @@ use gpui::{
     Context, Div, IntoElement, MouseButton, MouseMoveEvent, Pixels, Render, SharedString, Size,
     Window, div, point, prelude::*, px,
 };
+use std::cmp::Reverse;
+
+/// How many rows are measured to find the width of a list.
+const MEASURED: usize = 32;
 
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -91,15 +95,16 @@ impl Picker {
         viewport
     }
 
-    /// As wide as the widest row.
+    /// As wide as the widest row. Measuring thousands of names would take longer than a frame: the
+    /// widest one is among the longest ones.
     fn natural_width(&self, window: &Window) -> Pixels {
-        let state = self.current();
-        let items = state
-            .page
-            .sections
-            .iter()
-            .flat_map(|section| &section.items);
-        let widths = items.map(|item| self.row_width(item, window));
+        let sections = &self.current().page.sections;
+        let mut items: Vec<_> = sections.iter().flat_map(|section| &section.items).collect();
+        if items.len() > MEASURED {
+            items.select_nth_unstable_by_key(MEASURED, |item| Reverse(item.length()));
+            items.truncate(MEASURED);
+        }
+        let widths = items.iter().map(|item| self.row_width(item, window));
         widths.fold(px(0.), Pixels::max) + self.sizes().inset * 2.
     }
 
