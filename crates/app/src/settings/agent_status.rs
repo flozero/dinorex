@@ -29,7 +29,7 @@ impl AgentStatus {
         self.answer = None;
         self.asking = socket.map(|socket| {
             let count = cx.background_spawn(async move {
-                agent::count_keys(&socket).map_err(|error| crate::failure::sentence(error))
+                agent::count_keys(&socket).map_err(crate::failure::sentence)
             });
             cx.spawn(async move |this, cx| {
                 let answer = count.await;

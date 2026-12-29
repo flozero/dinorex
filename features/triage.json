@@ -157,7 +157,7 @@
  "action:action-client-pair-device": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-palette-toggle": {
   "lot": 2,
@@ -1176,7 +1176,7 @@
  "action:action-session-new-on-host": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-session-next": {
   "lot": 1,
@@ -1283,7 +1283,7 @@
  "log:mac:010da145d9": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:011bde0f1c": {
   "lot": 3,
@@ -1480,7 +1480,8 @@
  "log:mac:0b85c79dda": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server pairs only through the socket of its own computer"
  },
  "log:mac:0b86b64cfc": {
   "lot": 2,
@@ -1576,7 +1577,8 @@
  "log:mac:10922269b8": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the documentation of Rex has it"
  },
  "log:mac:10aec99ac2": {
   "lot": 1,
@@ -1604,7 +1606,8 @@
  "log:mac:13577eba62": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the state is a text here, not a dot"
  },
  "log:mac:13c9227dd1": {
   "lot": 3,
@@ -1740,7 +1743,8 @@
  "log:mac:1afb0d14f0": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "dinorex writes nothing in the list of the rex command: it offers the hosts of that list"
  },
  "log:mac:1b13ab09fc": {
   "lot": 2,
@@ -1807,7 +1811,7 @@
  "log:mac:1e5c94b0d2": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:1e5cb54c01": {
   "lot": 1,
@@ -1871,7 +1875,7 @@
  "log:mac:20b4b703e3": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:20d813dace": {
   "lot": "skip",
@@ -2368,7 +2372,7 @@
  "log:mac:3e56b3918e": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:3e66dcbd8a": {
   "lot": "server",
@@ -2404,7 +2408,8 @@
  "log:mac:40512eab7b": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a link of another computer waits for a click, and its files are refused: remote control stays off for it"
  },
  "log:mac:409ae0e9b0": {
   "lot": 1,
@@ -2463,7 +2468,7 @@
  "log:mac:4315337b55": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:43b73c191b": {
   "lot": 1,
@@ -2506,7 +2511,8 @@
  "log:mac:453eda01a7": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "looks only: the code is square, without a picture"
  },
  "log:mac:453fdc321c": {
   "lot": "skip",
@@ -2539,7 +2545,8 @@
  "log:mac:45fdc6aeef": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "where rex is inside that app is not documented; rex on the PATH, or a socket in the address, works"
  },
  "log:mac:462589292f": {
   "lot": 4,
@@ -2602,7 +2609,8 @@
   "lot": 5,
   "same_as": "setting:setting-experimental-features-use-superlogical-networking",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "experimental, and its network is not documented"
  },
  "log:mac:49cac7ecbb": {
   "lot": 4,
@@ -2933,7 +2941,8 @@
   "lot": 5,
   "same_as": "log:mac:10922269b8",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the documentation of Rex has it"
  },
  "log:mac:5fb98ad1bf": {
   "lot": "skip",
@@ -3187,7 +3196,8 @@
   "lot": 5,
   "same_as": "log:mac:1afb0d14f0",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "dinorex writes nothing in the list of the rex command: it offers the hosts of that list"
  },
  "log:mac:6b091acc66": {
   "lot": 1,
@@ -3239,7 +3249,8 @@
   "lot": 5,
   "same_as": "setting:setting-web-client-origins-allowed-origins",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server takes the origins only as an option of its start"
  },
  "log:mac:6e2bfd74ca": {
   "lot": 5,
@@ -3287,7 +3298,7 @@
   "lot": 5,
   "same_as": "log:mac:9a947aecfb",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:7177255717": {
   "lot": 1,
@@ -3334,7 +3345,8 @@
  "log:mac:7297905944": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server pairs only through the socket of its own computer"
  },
  "log:mac:729d1bcc87": {
   "lot": 1,
@@ -3562,7 +3574,8 @@
  "log:mac:80b4be79a9": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the reason is there; nothing says that a host needs no sign-in"
  },
  "log:mac:80df30efef": {
   "lot": "server",
@@ -3607,7 +3620,7 @@
  "log:mac:8429b49bf4": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:846f083055": {
   "lot": "skip",
@@ -3907,7 +3920,8 @@
  "log:mac:95f40e2ca3": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "straight only to a host that the user has added: else through the server of the session"
  },
  "log:mac:960ce068d5": {
   "lot": "skip",
@@ -3975,7 +3989,7 @@
  "log:mac:9a947aecfb": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:9aa85da995": {
   "lot": 1,
@@ -4145,7 +4159,7 @@
  "log:mac:a07dc9584d": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:a0bbd9ddf7": {
   "lot": 4,
@@ -4727,7 +4741,8 @@
  "log:mac:c83c3a0352": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "pairing works without Tailscale here: the two are cards of one page"
  },
  "log:mac:c8445baada": {
   "lot": "skip",
@@ -4792,7 +4807,8 @@
  "log:mac:c99f9c1b06": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "dinorex writes nothing in the list of the rex command: it offers the hosts of that list"
  },
  "log:mac:c9a5a239a7": {
   "lot": 1,
@@ -4980,7 +4996,7 @@
  "log:mac:d6697ccb9d": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:d67e9a5fda": {
   "lot": "skip",
@@ -5193,7 +5209,7 @@
  "log:mac:e2dcff8187": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:e2feda2eee": {
   "lot": "skip",
@@ -5346,7 +5362,8 @@
  "log:mac:eb7eb3e86d": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server pairs only through the socket of its own computer"
  },
  "log:mac:eb8557d337": {
   "lot": "server",
@@ -5536,7 +5553,8 @@
  "log:mac:f67da01c5d": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "not measured: a terminal connects when it is shown"
  },
  "log:mac:f6c2178315": {
   "lot": 1,
@@ -6247,7 +6265,7 @@
  "log:server:497a3ff374": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:server:49a8e9b0ce": {
   "lot": "server",
@@ -6581,7 +6599,7 @@
   "lot": 5,
   "same_as": "log:mac:95f40e2ca3",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:server:6cbdc5bd32": {
   "lot": "server",
@@ -6607,7 +6625,8 @@
   "lot": 5,
   "same_as": "log:mac:40512eab7b",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a link of another computer waits for a click, and its files are refused: remote control stays off for it"
  },
  "log:server:716165c6e6": {
   "lot": "server",
@@ -7598,7 +7617,7 @@
   "lot": 5,
   "same_as": "log:mac:8429b49bf4",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:server:e869ced27b": {
   "lot": "server",
@@ -7757,7 +7776,7 @@
   "lot": 5,
   "same_as": "setting:setting-system-notifications-tailscale-failures",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:04c04a76fc": {
   "lot": 3,
@@ -7943,7 +7962,7 @@
  "log:windows:22e1a88eab": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:22e645bba9": {
   "lot": "skip",
@@ -8081,7 +8100,7 @@
  "log:windows:37eb18628f": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:384a450113": {
   "lot": 1,
@@ -8149,7 +8168,8 @@
   "lot": 5,
   "same_as": "log:mac:c83c3a0352",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "pairing works without Tailscale here: the two are cards of one page"
  },
  "log:windows:424a09c25d": {
   "lot": 1,
@@ -8461,7 +8481,7 @@
   "lot": 5,
   "same_as": "action:action-session-new-on-host",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:6deb886f56": {
   "lot": 4,
@@ -8524,7 +8544,7 @@
   "lot": 5,
   "same_as": "log:mac:e2dcff8187",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:7862414286": {
   "lot": "skip",
@@ -8602,7 +8622,7 @@
   "lot": 5,
   "same_as": "log:mac:010da145d9",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:81e7fdea7a": {
   "lot": 2,
@@ -8975,13 +8995,15 @@
   "lot": 5,
   "same_as": "log:mac:453eda01a7",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "looks only: the code is square, without a picture"
  },
  "log:windows:b65b2c5dde": {
   "lot": 5,
   "same_as": "setting:setting-web-client-origins-allowed-origins",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server takes the origins only as an option of its start"
  },
  "log:windows:b6898df089": {
   "lot": 4,
@@ -9268,7 +9290,7 @@
  "log:windows:dacb0bccbd": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:ded1a26280": {
   "lot": 5,
@@ -9769,7 +9791,8 @@
  "setting:setting-experimental-features-use-superlogical-networking": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "experimental, and its network is not documented"
  },
  "setting:setting-floating-windows-minimized-floating-windows": {
   "lot": 5,
@@ -9794,12 +9817,14 @@
  "setting:setting-install-rex-on-other-devices-set-up-a-new-server": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the documentation of Rex has it"
  },
  "setting:setting-install-rex-on-other-devices-use-on-ios-and-ipados": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the documentation of Rex has it"
  },
  "setting:setting-integrated-path-browser-show-recently-used-paths": {
   "lot": 4,
@@ -9905,7 +9930,7 @@
  "setting:setting-paired-devices-paired-devices": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-panes-pane-header-behavior": {
   "lot": 4,
@@ -9996,7 +10021,7 @@
  "setting:setting-quick-terminal-host": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-quick-terminal-shortcut": {
   "lot": 5,
@@ -10131,7 +10156,7 @@
  "setting:setting-ssh-ssh-agent-status": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-startup-open-rex-at-login": {
   "lot": 4,
@@ -10146,17 +10171,17 @@
  "setting:setting-system-notifications-tailscale-device-approval": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-system-notifications-tailscale-failures": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-system-notifications-tailscale-sign-in": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-system-notifications-terminal-notifications": {
   "lot": 4,
@@ -10256,12 +10281,14 @@
  "setting:setting-web-client-origins-allowed-origins": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server takes the origins only as an option of its start"
  },
  "setting:setting-web-client-origins-origin-pattern": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server takes the origins only as an option of its start"
  },
  "setting:setting-window-preserve-width-when-resizing-sidebar": {
   "lot": "skip",

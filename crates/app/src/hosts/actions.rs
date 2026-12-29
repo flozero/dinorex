@@ -80,6 +80,27 @@ actions! {
     remove, cannot_remove => Remove;
 }
 
+/// Where New Session makes one: on this computer while the host of the window is away.
+fn near(w: &Workspace, cx: &App) -> Option<HostId> {
+    let is_connected = |id: &HostId| {
+        let core = get(id, cx).and_then(|host| host.core.as_ref());
+        core.is_some_and(|core| core.read(cx).state().is_connected())
+    };
+    [w.host(cx).clone(), HERE].into_iter().find(is_connected)
+}
+
+pub fn cannot_make_one(_: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    near(w, cx)
+        .is_none()
+        .then_some("The Rex server is not connected.")
+}
+
+pub fn new_session_near(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    if let Some(host) = near(w, cx) {
+        w.on_host(&host, window, cx, |w, _, cx| w.new_session(None, cx));
+    }
+}
+
 pub fn add(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
     w.open_page(AddHost::default(), window, cx);
 }

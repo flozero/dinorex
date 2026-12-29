@@ -76,7 +76,6 @@ fn of_host(core: &Core, workspace: &Workspace, cx: &App) -> Section {
 
 impl Content for Sessions {
     fn page(&self, workspace: &Workspace, cx: &App) -> Page {
-        let state = workspace.core().read(cx).state();
         let mut sections: Vec<_> = hosts::cores(cx)
             .map(|core| of_host(core.read(cx), workspace, cx))
             .collect();
@@ -87,9 +86,9 @@ impl Content for Sessions {
                 Some(keys) => new.shortcut(keys),
                 None => new,
             };
-            let new = match state.is_connected() {
-                true => new,
-                false => new.disabled("The Rex server is not connected."),
+            let new = match actions::why_not(&"session.new".into(), workspace, cx) {
+                None => new,
+                Some(why) => new.disabled(why),
             };
             let mut items = vec![new];
             if hosts::has_remote(cx) {
@@ -131,7 +130,9 @@ impl Content for Sessions {
 
     fn choose(&mut self, choice: Choice, _: &mut Workspace, cx: &mut Context<Workspace>) -> Then {
         match choice {
-            Choice::Item(item) if item == NEW => Then::act(|w, _, cx| w.new_session(None, cx)),
+            Choice::Item(item) if item == NEW => Then::act(|w, window, cx| {
+                drop(actions::perform(w, &"session.new".into(), window, cx));
+            }),
             Choice::Item(item) if item == ON_HOST => {
                 Then::Open(Box::new(HostList::for_session(&self.typed)))
             }

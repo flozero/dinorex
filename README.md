@@ -25,11 +25,13 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Files: drop them on a terminal, a file browser or a viewer, drag them out, open, upload and download them
 - Quick Look: pictures, text and folders, without leaving the terminal
 - Servers on other computers, several at once: over `ssh`, HTTPS or a socket. Their sessions are in the sidebar and in the list of sessions, and come back by themselves after a cut.
+- Each host with its color and its icon, in your order: drag them. The sidebar shows all of them, the online ones, or the ones that you tick.
+- A pane that runs on another computer, in the session on screen: `New Pane on Host…`
 - The questions of `ssh` (password, passphrase, key of the host) in the palette
 - The ports, the microphone and the speaker of another computer, and your ports for its server. The microphone opens only when you say yes.
 - Your sessions on a phone: `Pair Device with QR Code…` in the palette shows a code for the Rex app of the phone. No account is needed.
 - A terminal open on two devices has the size of the one in use. The panes of a tab fit this window again when you move the pointer over it or type.
-- Tailscale, in the settings of the server. Not tried yet with a real account.
+- Tailscale, in the settings of the server, with a notification when it stops, or needs you to sign in or to have the computer approved. Not tried yet with a real account.
 - Questions from your scripts, with `rex.ui.input` and `rex.ui.pick`
 - The keys that can come next, when a shortcut has several
 - Your windows come back at the next start, and the screen stays when the server restarts
@@ -46,11 +48,8 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 
 ## Not there yet
 
-- Icons for the hosts
-- The list of hosts of the `rex` command: dinorex has its own
-- A choice of several hosts in the filter of the sidebar: it is one, or all
-- Notifications when Tailscale stops or needs you
-- The web addresses that may use the server: `rex` can set them
+- The web addresses that may use the server: it takes them only when it starts, from `rex server start --websocket-origin-pattern`
+- A pairing code for a server on another computer: a server gives its code only to its own computer
 - Touch screens
 
 ## Install
@@ -170,7 +169,7 @@ With Remote control on, in the settings, scripts can use the app. `rex client ls
 
 ### Other computers
 
-`Add Remote Host…` in the palette takes an address. The page Remote Hosts of the settings changes, tests, orders and removes them.
+`Add Remote Host…` in the palette takes an address. The page Remote Hosts of the settings changes, tests, orders and removes them. It also says whether your SSH agent answers, and how many keys it has.
 
 | Address | |
 | --- | --- |
@@ -180,13 +179,15 @@ With Remote control on, in the settings, scripts can use the app. `rex client ls
 | `/path/to/rex.sock` | A socket, such as one that `ssh -L` forwards |
 | `foo://studio` | A network plugin of the `rex` command |
 
-The list is in `~/.config/dinorex/hosts.json`, without any password: dinorex never keeps one, and asks again.
+The hosts of `rex hosts` and of `init.lua` are offered there too, to add with a click. dinorex writes nothing in that list. `New Pane on Host…` uses the hosts that the server of the session knows.
+
+The list of dinorex is in `~/.config/dinorex/hosts.json`, without any password: dinorex never keeps one, and asks again.
 
 A server on another computer cannot control dinorex, whatever Remote control says. It opens no file here, and a link or a look at your clipboard needs your click.
 
 dinorex remembers which server each host is. When another one answers at the address, or when two hosts are the same server, or a host has terminals on another one, it asks you before anything goes there. Until you answer, such terminals go through the host that has them. A window stays on its host when the host is disconnected.
 
-`Show Only This Host`, in the menu of a host in the sidebar, leaves out the others.
+`Show Only This Host`, in the menu of a host in the sidebar, leaves out the others. To choose several, use the button in the filter of the sidebar. New Session makes one on this computer while the host of the window is away.
 
 ### Settings
 

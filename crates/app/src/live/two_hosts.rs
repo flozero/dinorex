@@ -138,7 +138,7 @@ fn the_hosts_of_the_rex_command_are_one_click_away(cx: &mut TestAppContext) {
     // Studio is there already, by the same address.
     put("Bench", &lab.far);
     put("Studio", &third);
-    let found = |app: &mut TestApp| app.cx.read(|cx| hosts::found(cx));
+    let found = |app: &mut TestApp| app.cx.read(hosts::found);
     let end = Instant::now() + PATIENCE;
     while found(&mut app).is_empty() {
         assert!(Instant::now() < end);
@@ -656,6 +656,25 @@ fn a_sign_in_of_a_host_opens_a_port_for_a_moment(cx: &mut TestAppContext) {
     sign_in(&mut app);
     pass(&mut app, 601);
     assert_eq!(count(&mut app), 0);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_new_session_is_on_this_computer_while_the_host_is_away(cx: &mut TestAppContext) {
+    let (lab, mut app, host) = Lab::open(cx);
+    app.run(0, "session.new");
+    let count = |rex: &Rex| rex.state().sessions.len();
+    app.wait("a session there", |_| count(&lab.rex_far) == 2);
+    assert_eq!(app.place().0, host);
+
+    let here = count(&lab.rex_here);
+    app.change_hosts(|hosts, cx| hosts.disconnect(&host, cx));
+    app.rest();
+    assert_eq!(app.place().0, host, "the window stays on its host");
+    app.run(0, "session.new");
+    app.wait("a session here", |_| count(&lab.rex_here) == here + 1);
+    app.rest();
+    assert_eq!(app.place().0, HERE);
 }
 
 #[gpui::test]

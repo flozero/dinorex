@@ -146,7 +146,7 @@ pub const ACTIONS: &[Action] = &[
     action("client.appearance.switch_mode", "Switch between Light and Dark", Category::Settings, "appearance night day scheme", switch_mode).takes(&[may_have("mode", Kind::OneOf(&["light", "dark", "toggle"]))]),
 
     // Session
-    action("session.new", "New Session", Category::Session, "create add", |w, _, _, cx| w.new_session(None, cx)).needs(&[Server, AllTabs]),
+    action("session.new", "New Session", Category::Session, "create add", hosts::new_session_near).needs(&[AllTabs]).only_if(hosts::cannot_make_one),
     action("session.switch", "Change Session…", Category::Session, "go switch jump list choose", |w, _, window, cx| w.toggle_sessions(window, cx)).needs(&[AllTabs]).opens_page(),
     action("session.select", "Go to Session", Category::Session, "show jump id", select_session).takes(&[needs("session_id", Kind::Text), may_have("window_id", Kind::Text)]).needs(&[AllTabs]).only_if(no_such_session),
     action("session.next", "Next Session", Category::Session, "cycle forward down", |w, _, _, cx| w.step_session(true, cx)).needs(&[AllTabs, Sessions]).repeats(),
