@@ -194,3 +194,30 @@ fn a_named_session_is_the_one_that_acts(cx: &mut TestAppContext) {
     assert_eq!(TestApp::server_tabs(&test.rex, &other), None);
     assert_eq!(test.panes().0.len(), 1);
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn only_the_user_answers_a_question(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 2, cx);
+    test.app
+        .change_settings(|settings| settings.confirm_close = ConfirmClose::Always);
+    let none = json!({});
+    ask(&mut test, "client.tab.close", none.clone(), None).unwrap();
+    test.app.animate(0);
+    let question = Some(Closing::Tabs(
+        test.session.clone(),
+        vec![test.tabs[0].clone()],
+    ));
+    for action in ["client.tab.close", "client.tab.next", "pane.close"] {
+        let why = ask(&mut test, action, none.clone(), None).unwrap_err();
+        assert!(why.contains("question"), "{action}: {why}");
+        assert_eq!(test.app.asked(0), question, "{action}");
+    }
+    let tabs = |test: &mut Keyboard| TestApp::server_tabs(&test.rex, &test.session).unwrap();
+    assert_eq!(tabs(&mut test).len(), 2);
+    test.app.run(0, "client.tab.close");
+    test.app.rest();
+    assert_eq!(tabs(&mut test).len(), 1);
+    ask(&mut test, "client.tab.new", none, None).unwrap();
+    assert_eq!(tabs(&mut test).len(), 2);
+}

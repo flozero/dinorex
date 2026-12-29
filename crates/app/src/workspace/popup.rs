@@ -126,6 +126,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), NotDone> {
+        // Only the user answers a question, or goes on to something else.
+        if self.is_asking() {
+            return Err(NotDone::Unavailable("A question waits for the user."));
+        }
         let about = about.map(|named| named.known(self.core.read(cx).rex()));
         if let Some(why) = about.as_ref().and_then(|named| self.missing(named, cx)) {
             return Err(NotDone::Unavailable(why));

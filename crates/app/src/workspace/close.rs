@@ -160,11 +160,19 @@ impl Workspace {
         self.asking = Some(cx.spawn(async move |this, cx| {
             let concerns = unseen.await;
             // It fails only when the window has closed.
-            let _ = this.update(cx, |this, cx| match concerns.is_empty() {
-                true => this.close(closing, cx),
-                false => this.open_question(closing, concerns, cx),
+            let _ = this.update(cx, |this, cx| {
+                this.asking = None;
+                match concerns.is_empty() {
+                    true => this.close(closing, cx),
+                    false => this.open_question(closing, concerns, cx),
+                }
             });
         }));
+    }
+
+    /// Whether a question before closing is on screen, or may come in a moment.
+    pub fn is_asking(&self) -> bool {
+        self.asking.is_some() || self.close_card().is_some()
     }
 
     /// The user has gone on to something else.
