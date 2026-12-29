@@ -29,6 +29,10 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Light and dark, as the desktop
 - Settings over the window, with a search, and every one of them in the palette and for `rex do`
 - 30 themes, yours from Ghostty or iTerm2, an editor of colors, and the theme of Omarchy
+- The themes, the fonts and the text size of your Ghostty, brought over with one button
+- Rex set up for your coding agents, or removed, one by one. The page says first which files change.
+- Links such as `rex://settings/terminal/cursor`, to a setting, a session or a tab
+- Diagnostics with live figures: processor, graphics card, network, requests to the server
 - Every shortcut on one page: find one by its name or its keys, change it, add one, reset
 - A toolbar and pane headers that hide until the pointer comes
 
@@ -56,7 +60,9 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | `--remote` | The server of `REX_SOCK` is on another computer: files are copied, and ports forwarded |
 | `--quick-terminal` | Shows the Quick Terminal, or hides it |
 | `--toggle` | Shows dinorex, or hides it when it is in front |
+| `--new-window` | Opens another window |
 | `FOLDER` | Opens a new tab there, also when dinorex is already running |
+| `LINK` | Shows what a `rex://` link points to |
 
 ## Shortcuts
 
@@ -153,9 +159,13 @@ They are in `~/.config/dinorex/settings.json`, and your themes in `~/.config/din
 rex -C <name> do client.setting.interface.panes.density value=compact
 ```
 
+### Links
+
+`rex://settings/<page or setting>`, `rex://session/<id>` and `rex://tab/<id>` open from the browser, from a terminal and from `dinorex <link>`. A link only shows a place: it never runs a command and never changes a setting. The menu of a tab and of a session copies its link.
+
 ### Status of your programs
 
-Coding agents that Rex knows show theirs by themselves. Any program can, with the escape sequence OSC 7501:
+Coding agents that Rex knows show theirs by themselves, once they are set up on the page Integrations of the settings. Any program can, with the escape sequence OSC 7501:
 
 ```sh
 status() { printf '\e]7501;state=%s:msg=%s\e\\' "$1" "$(printf %s "$2" | base64 | tr -d '\n')"; }
