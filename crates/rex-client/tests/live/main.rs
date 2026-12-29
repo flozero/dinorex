@@ -2,6 +2,7 @@
 //!
 //! `cargo test -p rex-client --test live -- --ignored`
 
+mod carry;
 mod client;
 mod input;
 mod panes;

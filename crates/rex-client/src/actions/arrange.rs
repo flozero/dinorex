@@ -1,14 +1,11 @@
 //! Moving and resizing panes, windows and sessions.
 
-use std::time::Duration;
-
 use serde_json::json;
 
 use crate::change::Change;
 use crate::ids::*;
 use crate::layout::{Anchor, Place};
 use crate::rex::Rex;
-use crate::spec::BlockSpec;
 use crate::view::{Content, Direction, Node, Side};
 use crate::{Error, Result};
 
@@ -51,60 +48,43 @@ impl Rex {
         direction: Direction,
         side: Side,
     ) -> Result<()> {
-        const RATIO: f64 = 0.5;
+        self.move_block_sharing(session, block, beside, direction, side, 0.5)
+    }
+
+    /// The same, with the share of the left or top part.
+    pub(super) fn move_block_sharing(
+        &self,
+        session: &SessionId,
+        block: &BlockId,
+        beside: &BlockId,
+        direction: Direction,
+        side: Side,
+        ratio: f64,
+    ) -> Result<()> {
         let payload = json!({
             "session_id": session,
             "block_id": block,
             "anchor_block_id": beside,
             "direction": direction,
             "side": side,
-            "ratio": RATIO,
+            "ratio": ratio,
         });
         let mut op = self.op("session.move_block", payload);
-        // The server closes and moves whole windows out of this order.
+        // The server does not keep the moves in order with everything else.
         op.hold = true;
+        let split = SplitId(pending("split", op.id));
+        op.splits = Some(split.clone());
         let change = Change::MoveBlock {
             block: block.clone(),
             place: Place {
                 anchor: Anchor::Block(beside.clone()),
                 direction,
                 side,
-                ratio: RATIO,
+                ratio,
             },
-            split: SplitId(pending("split", op.id)),
+            split,
         };
         self.act_op(session, Some(change), op)
-    }
-
-    /// Moves a block to a new window of its session, just before another window or to the end.
-    /// Its program goes on running. Returns the pending id of the window.
-    ///
-    /// The server only makes windows around new blocks: a stand-in opens the window, and closes
-    /// for good once the block is there.
-    pub fn move_block_to_new_window(
-        &self,
-        session: &SessionId,
-        block: &BlockId,
-        before: Option<&WindowId>,
-        focus: bool,
-    ) -> Result<WindowId> {
-        let view = self.session(session)?;
-        view.block(&self.known(block))
-            .ok_or(Error::Unknown("block"))?;
-        let nothing = BlockSpec::command(&["true"]);
-        let (window, stand_in) = self.new_window(session, &nothing, focus)?;
-        self.move_block(
-            session,
-            block,
-            &stand_in,
-            Direction::Horizontal,
-            Side::After,
-        )?;
-        self.close_block(session, &stand_in, Duration::ZERO)?;
-        if before.is_some() {
-            self.move_window(session, &window, before)?;
-        }
-        Ok(window)
     }
 
     pub fn swap_blocks(&self, session: &SessionId, one: &BlockId, two: &BlockId) -> Result<()> {
@@ -167,7 +147,11 @@ impl Rex {
             focus,
         };
         let removed = Change::CloseWindow(window.clone());
+        let shows = op.shows();
         self.shared.act(from, op, |model, id| {
+            if !shows {
+                return;
+            }
             model.change(from, id, removed);
             model.change(to, id, added);
         })

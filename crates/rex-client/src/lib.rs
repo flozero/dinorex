@@ -66,6 +66,7 @@
 mod actions;
 mod backoff;
 mod calls;
+mod chain;
 mod change;
 mod connection;
 mod control;
@@ -96,7 +97,7 @@ pub use error::{Error, Result};
 pub use events::BlockEvent;
 pub use ids::*;
 pub use input::{Input, Key, KeyAction, Mods, Mouse, MouseAction, MouseButton, Pixel, Wheel};
-pub use layout::{Anchor, Toward};
+pub use layout::{Anchor, Place, Toward};
 pub use rex::{API_REVISION, Options, Reply, Rex, Updates};
 pub use shared::Update;
 pub use socket::default_socket;

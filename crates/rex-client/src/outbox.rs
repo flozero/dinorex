@@ -10,6 +10,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
+use crate::chain;
 use crate::control::{Answer, CALL_TIMEOUT, Pending};
 use crate::ids::*;
 use crate::model::OpId;
@@ -34,6 +35,10 @@ pub(crate) struct Op {
     pub to_session: Option<SessionId>,
     /// Holds the next requests until the answer, for a method the server does not run in order.
     pub hold: bool,
+    /// The split that a moved block makes. Its pending id gets the real one from the answer.
+    pub splits: Option<SplitId>,
+    /// The other requests it goes with.
+    pub chain: Option<chain::Step>,
     /// Who waits for the answer. Without one, a failure is an update.
     pub reply: Option<oneshot::Sender<Result<Value>>>,
 }
@@ -41,6 +46,8 @@ pub(crate) struct Op {
 /// What goes through the queue.
 pub(crate) enum Task {
     Send(Box<Op>),
+    /// Say when everything that holds the queue before it was answered.
+    Mark(oneshot::Sender<()>),
     /// Close the client, after everything before it was answered.
     Close,
 }
@@ -64,8 +71,15 @@ impl Op {
             creates: None,
             to_session: None,
             hold: false,
+            splits: None,
+            chain: None,
             reply: None,
         }
+    }
+
+    /// Whether its result shows before the answer.
+    pub fn shows(&self) -> bool {
+        !self.chain.as_ref().is_some_and(chain::Step::is_repair)
     }
 }
 
@@ -76,13 +90,25 @@ pub(crate) async fn run(shared: Arc<Shared>, mut tasks: mpsc::UnboundedReceiver<
     while let Some(task) = tasks.recv().await {
         // Forgets the ones that are done.
         while answers.try_join_next().is_some() {}
-        let Task::Send(mut op) = task else {
-            // The server drops what it is still doing for a client that leaves.
-            answers.join_all().await;
-            shared.closing.send_replace(true);
-            return;
+        let mut op = match task {
+            Task::Send(op) => op,
+            Task::Mark(reached) => {
+                let _ = reached.send(());
+                continue;
+            }
+            Task::Close => {
+                // The server drops what it is still doing for a client that leaves.
+                answers.join_all().await;
+                shared.closing.send_replace(true);
+                return;
+            }
         };
+        if !op.chain.as_ref().is_none_or(chain::Step::leaves) {
+            forget(&shared, &op);
+            continue;
+        }
         if fill_ids(&shared, &mut op.payload).await.is_err() {
+            op.chain.iter().for_each(chain::Step::cut);
             forget(&shared, &op);
             continue;
         }
@@ -102,6 +128,7 @@ pub(crate) async fn run(shared: Arc<Shared>, mut tasks: mpsc::UnboundedReceiver<
 /// this only follows from it. What the request was to create will not come either.
 fn forget(shared: &Shared, op: &Op) {
     shared.edit(|model| model.cancel(op.id));
+    name_split(shared, op, None);
     if let Some(creates) = &op.creates {
         name_created(shared, creates, None);
     }
@@ -210,6 +237,7 @@ struct Done {
     block_ids: Vec<BlockId>,
     #[serde(default, deserialize_with = "or_default")]
     split_ids: Vec<SplitId>,
+    created_split_id: Option<SplitId>,
 }
 
 fn finish(shared: &Arc<Shared>, mut op: Op, result: Result<Answer>) {
@@ -220,7 +248,13 @@ fn finish(shared: &Arc<Shared>, mut op: Op, result: Result<Answer>) {
     let answer = match result {
         Ok(answer) => answer,
         Err(error) => {
-            shared.fail(op.id, op.method, error);
+            op.chain.iter().for_each(chain::Step::cut);
+            match op.shows() {
+                true => shared.fail(op.id, op.method, error),
+                // The refusal it follows was already told.
+                false => log::warn!("{} failed after another refusal: {error}", op.method),
+            }
+            name_split(shared, &op, None);
             if let Some(creates) = &op.creates {
                 name_created(shared, creates, None);
             }
@@ -230,6 +264,7 @@ fn finish(shared: &Arc<Shared>, mut op: Op, result: Result<Answer>) {
     };
     // Some answers are empty, or have other fields.
     let done = Done::deserialize(&answer.payload).unwrap_or_default();
+    name_split(shared, &op, done.created_split_id.as_ref());
     if let Some(creates) = &op.creates {
         name_created(shared, creates, Some(&done));
     }
@@ -249,6 +284,12 @@ fn finish(shared: &Arc<Shared>, mut op: Op, result: Result<Answer>) {
 fn refresh_after(shared: &Arc<Shared>, session: Option<SessionId>) {
     if let Some(session) = session {
         crate::sync::refresh(shared, &session);
+    }
+}
+
+fn name_split(shared: &Shared, op: &Op, real: Option<&SplitId>) {
+    if let Some(split) = &op.splits {
+        shared.name(split.as_str(), real.map(SplitId::as_str));
     }
 }
 
@@ -294,6 +335,10 @@ impl Latest {
         shared.runtime.clone().spawn(async move {
             let mut next = Some(op);
             while let Some(mut op) = next {
+                // It can be about panes that a request before it moves.
+                let (mark, reached) = oneshot::channel();
+                let _ = shared.outbox.send(Task::Mark(mark));
+                let _ = reached.await;
                 if fill_ids(&shared, &mut op.payload).await.is_ok() {
                     let result = shared.call(op.method, &op.payload).await;
                     finish(&shared, op, result);

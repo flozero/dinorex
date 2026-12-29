@@ -12,6 +12,7 @@ use std::time::Duration;
 use tokio::runtime::Runtime;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::chain::Step;
 use crate::outbox::Task;
 use crate::shared::{Shared, Update};
 use crate::state::State;
@@ -47,6 +48,8 @@ impl Default for Options {
 #[derive(Clone)]
 pub struct Rex {
     pub(crate) shared: Arc<Shared>,
+    /// What the requests of this handle belong to.
+    pub(crate) chain: Option<Step>,
     client: Arc<Client>,
 }
 
@@ -92,7 +95,12 @@ impl Rex {
             ended: ended.into(),
         };
         let client = Arc::new(client);
-        Ok((Rex { shared, client }, updates))
+        let rex = Rex {
+            shared,
+            chain: None,
+            client,
+        };
+        Ok((rex, updates))
     }
 
     /// What the server has, with our changes already in it. Takes no time: call it at each draw.

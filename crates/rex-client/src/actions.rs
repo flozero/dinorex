@@ -2,6 +2,7 @@
 //! server. If the server refuses, the change goes away and `Update::Failed` says why.
 
 mod arrange;
+mod carry;
 mod close;
 mod create;
 mod focus;
@@ -21,7 +22,10 @@ use crate::{Error, Result};
 
 impl Rex {
     fn op(&self, method: &'static str, payload: Value) -> Op {
-        Op::new(self.shared.next_op(), method, payload)
+        let mut op = Op::new(self.shared.next_op(), method, payload);
+        op.hold = self.chain.is_some();
+        op.chain = self.chain.clone();
+        op
     }
 
     fn act(
@@ -48,6 +52,7 @@ impl Rex {
     }
 
     fn act_op(&self, session: &SessionId, change: Option<Change>, op: Op) -> Result<()> {
+        let change = change.filter(|_| op.shows());
         self.shared.act(session, op, |model, id| {
             if let Some(change) = change {
                 model.change(session, id, change);

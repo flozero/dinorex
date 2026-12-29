@@ -14,7 +14,7 @@ pub enum Toward {
 
 /// Where a pane goes: beside `anchor`, which is a block or a split.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Place {
+pub struct Place {
     pub anchor: Anchor,
     pub direction: Direction,
     pub side: Side,
