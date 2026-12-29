@@ -8,7 +8,11 @@ use dinorex_ui::{TextRole, Theme, Themes, Typography, can_reset};
 use gpui::{AnyElement, App, Context, IntoElement, Styled, Window, div, prelude::*, px};
 
 /// The pages that are more than their settings, and the words that find them.
-const PAGES: [(Page, &str); 4] = [
+const PAGES: [(Page, &str); 5] = [
+    (
+        Page::Integrations,
+        "integrations coding agents ai claude code codex opencode pi antigravity skill hooks name sessions",
+    ),
     (
         Page::Server,
         "server restart version logs uptime socket diagnostics debug",

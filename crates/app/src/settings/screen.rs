@@ -10,7 +10,7 @@ use crate::agents;
 use crate::core::Core;
 use crate::window_frame::content_size;
 use crate::workspace::Workspace;
-use dinorex_ui::controls::{button, card, move_focus, search_box, setting_row, sheet};
+use dinorex_ui::controls::{button, card, move_focus, search_box, sheet};
 use dinorex_ui::settings::list::Page;
 use dinorex_ui::{
     Elevation, Fonts, Icon, PillKind, Settings, Store, Target, TextRole, Theme, Themes, Tooltip,
@@ -291,7 +291,8 @@ impl Screen {
                 }
             }
         };
-        let text = card().child(setting_row(question.text.clone()));
+        // It can be a few lines, unlike the title of a row.
+        let text = card().child(div().px(px(10.)).py(px(9.)).child(question.text.clone()));
         Some(
             sheet(question.title.clone(), &self.question_focus)
                 .on_cancel(answer(None, cx))

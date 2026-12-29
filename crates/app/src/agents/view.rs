@@ -72,13 +72,14 @@ fn row(agent: &Agent, agents: &Agents, on_remove: Option<AskToRemove>, cx: &App)
             Setup::Old => "Update",
             _ => "Set Up",
         };
-        button(format!("set-up-{id}"), label, PillKind::Main)
+        button(format!("set-up-{id}"), label, PillKind::Tinted)
             .disabled(agents.is_changing())
             .on_click(move |_, _, cx| change(Change::SetUp, vec![id.clone()], cx))
     });
     let has_rex = matches!(setup, Setup::Done | Setup::Old);
     // What an agent that is gone shares with another one is for that one.
-    let can_remove = has_rex && (agent.is_here || agent.has_its_own(agents.all()));
+    let has_own = agent.is_here || agent.has_its_own(agents.all());
+    let can_remove = has_rex && has_own;
     let remove = on_remove.filter(|_| can_remove).map(|ask| {
         let id = agent.id.clone();
         button(format!("remove-{id}"), "Remove…", PillKind::Quiet)
@@ -97,7 +98,7 @@ fn row(agent: &Agent, agents: &Agents, on_remove: Option<AskToRemove>, cx: &App)
         .children(set_up)
         .children(remove);
     let row = setting_row(name(&agent.id).to_owned())
-        .about(about(agent, setup))
+        .about(about(agent, setup, has_own))
         .control(control);
     match notes(agent, agents, cx) {
         Some(notes) => row.below(notes),
@@ -105,9 +106,10 @@ fn row(agent: &Agent, agents: &Agents, on_remove: Option<AskToRemove>, cx: &App)
     }
 }
 
-fn about(agent: &Agent, setup: Setup) -> String {
+/// The files, when they matter.
+fn about(agent: &Agent, setup: Setup, has_own: bool) -> String {
     match setup {
-        _ if !agent.is_here && setup == Setup::None => String::new(),
+        _ if !has_own => String::new(),
         Setup::Done => format!("In {}", files(agent)),
         Setup::Broken => files(agent),
         Setup::None | Setup::Old => format!("Changes {}", files(agent)),
