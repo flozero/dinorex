@@ -103,7 +103,9 @@ mod terminal;
 #[cfg(test)]
 mod testing;
 mod transfer;
+mod tunnel;
 mod view;
+mod watchers;
 
 pub use calls::{BlockDetails, CurrentSize, Reopened};
 pub use error::{Error, Result};
@@ -124,6 +126,7 @@ pub use state::{ConnectionState, Server, State};
 pub use status::{BlockStatus, Process, Processes, Program, ProgramState, Progress};
 pub use terminal::{StreamSize, StreamTheme, TerminalOutput, TerminalStream};
 pub use transfer::{CopyProgress, Transfer, TransferControl};
+pub use tunnel::{Listen, Route, Target, Tunnel, TunnelFollower, TunnelPhase, TunnelState};
 pub use view::{
     Availability, Block, Content, Direction, Layer, Node, Rect, SHELL_FLAVOR, Session, Side, Split,
     TERMINAL_CREATOR, Window,

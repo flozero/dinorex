@@ -54,6 +54,7 @@ fn handle_event(shared: &Arc<Shared>, seq: u64, event: Event) {
         Event::BlockClosed(block) => {
             shared.model().remove_block(&block);
             lock(&shared.wishes).remove(&block);
+            lock(&shared.watchers).closed(&block);
         }
         Event::Block {
             session,
@@ -61,6 +62,10 @@ fn handle_event(shared: &Arc<Shared>, seq: u64, event: Event) {
             name,
             payload,
         } => {
+            let news = lock(&shared.watchers).send(&block, name, payload);
+            let Some((name, payload)) = news else {
+                return;
+            };
             let status = shared.model().status_event(&block, &name, seq, &payload);
             match status {
                 Some(true) => shared.changed(),

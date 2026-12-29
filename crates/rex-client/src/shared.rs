@@ -18,6 +18,7 @@ use crate::model::{Model, OpId};
 use crate::outbox::{Latest, Op, Task};
 use crate::requests::{Perform, Prompt};
 use crate::spec::{TermSize, Theme};
+use crate::watchers::Watchers;
 use crate::{Error, Result};
 
 /// News for the app.
@@ -81,6 +82,7 @@ pub(crate) struct Shared {
     pub tickets: Mutex<crate::terminal::ticket::Tickets>,
     /// Our blocks without a window, to close before the client leaves.
     pub helpers: Mutex<HashMap<BlockId, SessionId>>,
+    pub watchers: Mutex<Watchers>,
     /// How many copies came, for each kind of event.
     copies: Mutex<HashMap<String, u64>>,
     next_op: AtomicU64,
@@ -117,6 +119,7 @@ impl Shared {
             streams: Mutex::default(),
             tickets: Mutex::default(),
             helpers: Mutex::default(),
+            watchers: Mutex::default(),
             copies: Mutex::default(),
             next_op: AtomicU64::new(1),
         }
