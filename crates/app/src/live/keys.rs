@@ -30,7 +30,16 @@ impl<'a> Keyboard<'a> {
         same_computer: bool,
         cx: &'a mut TestAppContext,
     ) -> Self {
-        let server = Server::start();
+        Self::start_on(Server::start(), init_lua, tabs, same_computer, cx)
+    }
+
+    pub fn start_on(
+        server: Server,
+        init_lua: &str,
+        tabs: usize,
+        same_computer: bool,
+        cx: &'a mut TestAppContext,
+    ) -> Self {
         std::fs::write(server.folder.join("init.lua"), init_lua).unwrap();
         let rex = TestApp::other(&server);
         reload(&rex);

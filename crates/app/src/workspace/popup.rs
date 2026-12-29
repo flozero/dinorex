@@ -1,10 +1,11 @@
-//! The popup of the window: a menu, the question before closing, or Quick Look.
+//! The popup of the window: a menu, a question, or Quick Look.
 
 use super::{Named, Workspace};
 use crate::actions::{self, Call, NotDone};
 use crate::close_card::CloseCard;
 use crate::look::QuickLook;
 use crate::menu::{Item, Menu};
+use crate::sound::MicrophoneCard;
 use dinorex_term_view::Target;
 use gpui::{AppContext, Context, Entity, Pixels, Point, Window};
 use rex_client::Origin;
@@ -22,6 +23,7 @@ pub enum Popup {
     Menu(Entity<Menu>),
     Close(Entity<CloseCard>),
     Look(Entity<QuickLook>),
+    Microphone(Entity<MicrophoneCard>),
 }
 
 impl Workspace {
@@ -46,6 +48,12 @@ impl Workspace {
             } => Some(card.clone()),
             _ => None,
         }
+    }
+
+    /// The question about the microphone is on screen.
+    pub fn is_asking_microphone(&self) -> bool {
+        let popup = self.popup.as_ref().filter(|open| !open.closing);
+        popup.is_some_and(|open| matches!(open.popup, Popup::Microphone(_)))
     }
 
     /// Opens the menu of a tab, of a session or of a pane.
@@ -142,7 +150,7 @@ impl Workspace {
         }
         open.closing = true;
         self.asked = None;
-        if matches!(open.popup, Popup::Close(_)) {
+        if matches!(open.popup, Popup::Close(_) | Popup::Microphone(_)) {
             self.show_questions(cx);
         }
         // The action of a menu can open a page.

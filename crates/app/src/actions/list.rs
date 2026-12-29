@@ -9,6 +9,7 @@ use crate::blocks::{self, NewBlock};
 use crate::files;
 use crate::look;
 use crate::palette::{ActionList, BlockActions, GoTo, InsertPath};
+use crate::sound;
 use crate::tunnels;
 use crate::workspace::Workspace;
 use dinorex_term_view::{self as term, TerminalView};
@@ -174,9 +175,13 @@ pub const ACTIONS: &[Action] = &[
     action("pane.go_to_directory", "Go to Directory…", Category::Pane, "cd folder new tab open path", go_to_directory).needs(&[Server, Pane]).opens_page(),
     action("pane.insert_path", "Insert Path…", Category::Pane, "file folder name write", InsertPath::open).needs(&[Server, Terminal]).opens_page(),
     action("pane.insert_file", "Insert File…", Category::Pane, "path choose attach upload", insert_file).needs(&[Terminal]),
-    action("client.quick_look", "Quick Look", Category::Pane, "preview show file image link", look::toggle).needs(&[Terminal]),
+    action("client.quick_look", "Quick Look", Category::Pane, "preview show file image link", look::toggle).needs(&[Terminal]).asks(),
     action("client.host.forward_port", "Forward Port…", Category::App, "tunnel localhost open web browser ssh", tunnels::forward).needs(&[Server, Pane]).only_if(tunnels::same_computer).opens_page(),
     action("client.host.close_port_forward", "Close Port Forward…", Category::App, "tunnel stop", tunnels::close).only_if(tunnels::none_open).opens_page(),
+    action("dinorex.microphone.open", "Open Microphone…", Category::App, "sound audio record voice", sound::ask_microphone).needs(&[Server, Session]).only_if(sound::no_microphone),
+    action("dinorex.microphone.close", "Close Microphone", Category::App, "sound audio mute stop", sound::close_microphone).only_if(sound::microphone_closed),
+    action("dinorex.speaker.open", "Open Speaker", Category::App, "sound audio play listen", sound::open_speaker).needs(&[Server, Session]).only_if(sound::no_speaker),
+    action("dinorex.speaker.close", "Close Speaker", Category::App, "sound audio mute stop", sound::close_speaker).only_if(sound::speaker_closed),
     action("dinorex.file.open", "Open File…", Category::Pane, "folder viewer browser path show", files::open).needs(&[Server, Pane]).opens_page(),
     action("dinorex.file.download", "Download File…", Category::Pane, "copy save folder", files::download).needs(&[Server, Pane]).only_if(files::same_computer).opens_page(),
     action("dinorex.file.upload", "Upload Files…", Category::Pane, "copy send folder", files::upload).needs(&[Server, Pane]).only_if(files::same_computer),

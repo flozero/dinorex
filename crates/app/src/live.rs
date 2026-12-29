@@ -17,6 +17,7 @@ mod hints;
 mod keys;
 mod palette;
 mod remote;
+mod sound;
 mod tunnels;
 
 use crate::actions;
@@ -73,6 +74,7 @@ impl<'a> TestApp<'a> {
             };
             crate::files::init(places, cx);
             crate::tunnels::init(cx);
+            crate::sound::init(cx);
             let core = Core::start(options, cx).unwrap();
             crate::keymap::start(&core, file, cx);
             crate::remote::start(&core, cx);

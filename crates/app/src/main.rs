@@ -25,6 +25,7 @@ mod reorder;
 mod server_view;
 mod shell;
 mod sidebar;
+mod sound;
 mod tab_parts;
 mod tunnels;
 mod window_frame;
@@ -86,6 +87,7 @@ fn open(memory: Memory, server: rex_client::Options, folder: Option<PathBuf>, cx
     drag::init(cx);
     files::init(files::Places::of_the_user(), cx);
     tunnels::init(cx);
+    sound::init(cx);
     match Core::start(server, cx) {
         Ok(core) => {
             core.update(cx, |core, _| core.folder_to_open = folder);
