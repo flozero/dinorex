@@ -338,6 +338,7 @@ fn item(handle: &Handle, row: usize, is_open: bool, is_chosen: bool, cx: &App) -
     let (chosen, tried) = (handle.clone(), handle.clone());
     div()
         .id(row)
+        .w_full()
         .flex()
         .flex_none()
         .items_center()

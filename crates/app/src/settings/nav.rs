@@ -4,7 +4,9 @@ use super::screen::Screen;
 use dinorex_ui::Glyph;
 use dinorex_ui::controls::nav_row;
 use dinorex_ui::settings::list::Page;
-use gpui::{Context, IntoElement, ParentElement, Pixels, Styled, div, prelude::*, px};
+use gpui::{
+    Context, IntoElement, KeyDownEvent, ParentElement, Pixels, Styled, div, prelude::*, px,
+};
 
 /// The icon of a page, and the color of its tile.
 fn look(page: Page) -> (Glyph, u32) {
@@ -81,6 +83,13 @@ impl Screen {
             .m(-RING)
             .p(RING)
             .overflow_y_scroll()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let keys = &event.keystroke;
+                if !keys.modifiers.modified() && ["up", "down"].contains(&keys.key.as_str()) {
+                    this.walk(keys.key == "down", window, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .children(groups)
     }
 }

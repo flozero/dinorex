@@ -78,8 +78,11 @@ impl RenderOnce for NavRow {
             .rounded(px(8.))
             .text_role(TextRole::Row)
             .text_color(text)
-            .tab_index(0)
-            .focus_visible(|row| row.shadow(focus_ring(cx)))
+            // Tab stops once in the list, and the arrows go through it.
+            .when(self.selected, |row| {
+                row.tab_index(0)
+                    .focus_visible(|row| row.shadow(focus_ring(cx)))
+            })
             .map(|row| match self.selected {
                 true => row.bg(text.opacity(0.08)).font_weight(FontWeight::SEMIBOLD),
                 false => row.hover(|row| row.bg(text.opacity(0.04))),

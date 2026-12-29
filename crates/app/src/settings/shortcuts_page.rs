@@ -87,6 +87,8 @@ impl ShortcutsPage {
 
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.filter.focus_handle(cx).focus(window, cx);
+        self.filter
+            .update(cx, |filter, cx| filter.select_all(window, cx));
     }
 
     /// The settings close.
@@ -213,14 +215,13 @@ impl ShortcutsPage {
         self.select(1, true);
     }
 
-    /// What is over the whole panel: the shortcuts of an action, and the recorder.
-    pub fn over(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let sheet = self
-            .opened
-            .as_ref()
-            .map(|call| self.sheet(call, cx).into_any_element());
-        let recorder = self.recorder(window, cx).map(IntoElement::into_any_element);
-        sheet.into_iter().chain(recorder).collect()
+    /// What is over the whole panel: the recorder, or the shortcuts of an action.
+    pub fn over(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if let Some(recorder) = self.recorder(window, cx) {
+            return Some(recorder.into_any_element());
+        }
+        let call = self.opened.as_ref()?;
+        Some(self.sheet(call, cx).into_any_element())
     }
 
     fn recorder(
@@ -234,6 +235,7 @@ impl ShortcutsPage {
             .absolute()
             .inset_0()
             .flex()
+            .items_start()
             .justify_center()
             .occlude()
             .bg(gpui::black().opacity(0.3))
@@ -479,8 +481,7 @@ impl ShortcutsPage {
             let _ = page.update(cx, |page, cx| page.close(window, cx));
         };
         sheet(actions::title(call, cx), &self.sheet_focus)
-            .on_cancel(close.clone())
-            .main("Done", close)
+            .done(close)
             .child(card)
             .children(note)
             .child(div().flex().gap(px(8.)).pt(px(12.)).child(add).child(reset))

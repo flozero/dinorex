@@ -64,7 +64,7 @@ fn sorted(all: Vec<String>, listed: &str) -> Vec<String> {
     };
     let mut names: Vec<_> = all
         .into_iter()
-        .filter(|name| !name.starts_with('.'))
+        .filter(|name| !name.starts_with('.') && !name.ends_with("Emoji"))
         .collect();
     names.sort_by_cached_key(|name| (!is_fixed(name), name.to_lowercase()));
     names.dedup();
@@ -84,6 +84,7 @@ mod tests {
             "Arial",
             "Arial",
             ".hidden",
+            "Noto Color Emoji",
             "Noto Sans Mono CJK",
             "Nerd Mono Propo",
         ];

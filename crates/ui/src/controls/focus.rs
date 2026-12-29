@@ -2,6 +2,7 @@
 
 use gpui::{App, Window};
 use gpui_base::active_focus_trap;
+use gpui_base::input::SelectAll;
 
 /// Goes to the next control, or to the one before. It stays in the innermost focus trap that has
 /// the focus, and goes around at its end.
@@ -17,7 +18,8 @@ pub fn move_focus(forward: bool, window: &mut Window, cx: &mut App) {
     loop {
         step(window, cx);
         if trap.contains_focused(window, cx) {
-            return;
+            // In a field, what is typed takes the place of the value. Others ignore it.
+            return window.dispatch_action(Box::new(SelectAll), cx);
         }
         // Once around the window: nothing else in the trap takes the focus.
         if window.focused(cx) == first {

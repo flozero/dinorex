@@ -5,7 +5,7 @@ use super::*;
 use crate::actions::Call;
 use crate::settings::Screen;
 use dinorex_ui::settings::ShownWhen;
-use dinorex_ui::settings::list::Page;
+use dinorex_ui::settings::list::{self, Page, Setting};
 use dinorex_ui::{ColorScheme, Density, Theme};
 
 impl Keyboard<'_> {
@@ -231,4 +231,63 @@ fn a_hidden_toolbar_gives_its_room_to_the_panes(cx: &mut TestAppContext) {
     assert_eq!(area(&mut test), hidden, "the bar is over the panes");
     test.app.cx.executor().advance_clock(Duration::from_secs(4));
     assert!(!is_on(&mut test));
+}
+
+/// A value that is not the one of now.
+fn another(setting: &Setting, now: &Settings) -> serde_json::Value {
+    use dinorex_ui::settings::list::Control;
+    let now = setting.value(now).unwrap();
+    match setting.control {
+        Control::Switch => (now != true).into(),
+        Control::Choices(choices) | Control::Colors(choices) => {
+            let other = choices.iter().find(|choice| now != choice.name);
+            other.unwrap().name.into()
+        }
+        Control::Number(range) if now == range.max => range.min.into(),
+        Control::Number(range) => range.max.into(),
+        Control::Share if now == 0.5 => 0.6.into(),
+        Control::Share => 0.5.into(),
+        Control::Theme { dark: true } => "Nord".into(),
+        Control::Theme { dark: false } => "Solarized Light".into(),
+        Control::Text | Control::Font => "true".into(),
+    }
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn every_setting_changes_and_comes_back(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.press("alt-d");
+    // Nothing waits for the server: the other tests do.
+    let run = |test: &mut Keyboard, call: Call| {
+        let done = test.app.workspace(0, |workspace, window, cx| {
+            actions::perform(workspace, &call, window, cx).is_ok()
+        });
+        assert!(done, "{call:?}");
+        test.app.animate(0);
+    };
+    for setting in list::settings().filter(|setting| setting.is_ready()) {
+        let name = setting.name;
+        let change = Call {
+            name: format!("client.setting.{name}").into(),
+            args: Default::default(),
+        };
+        let value = match (setting.control, another(setting, &test.settings())) {
+            (list::Control::Number(_), value) => dinorex_ui::number(value.as_f64().unwrap()),
+            (_, value) => value,
+        };
+        run(&mut test, Call::from("client.settings").with("page", name));
+        run(&mut test, change.clone().with("value", value.clone()));
+        assert_eq!(setting.value(&test.settings()), Some(value), "{name}");
+        run(&mut test, "client.settings".into());
+        test.app
+            .cx
+            .update(|cx| dinorex_ui::reset_setting(name, cx))
+            .unwrap();
+        let default = setting.value(&Settings::default());
+        assert_eq!(setting.value(&test.settings()), default, "{name}");
+        test.app.animate(0);
+    }
+    test.app.rest();
+    test.types_in_the_terminal("ok");
 }

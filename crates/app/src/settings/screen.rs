@@ -227,7 +227,11 @@ impl Screen {
             Page::Shortcuts if !self.is_searching(cx) => {
                 self.shortcuts.update(cx, |page, cx| page.find(window, cx))
             }
-            _ => self.search.focus_handle(cx).focus(window, cx),
+            _ => {
+                self.search.focus_handle(cx).focus(window, cx);
+                self.search
+                    .update(cx, |search, cx| search.select_all(window, cx));
+            }
         }
     }
 
@@ -308,7 +312,7 @@ impl Screen {
     }
 
     /// To the next result, or to the next page.
-    fn walk(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn walk(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         match self.is_searching(cx) {
             true => self.next_result(forward, window, cx),
             false => self.go(beside(self.page(), forward).into(), window, cx),

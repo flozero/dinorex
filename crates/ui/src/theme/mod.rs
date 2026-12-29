@@ -67,7 +67,11 @@ impl Theme {
         };
         let mut surfaces = match (dark, tinted) {
             (true, true) => Surfaces::dark(&palette),
-            (false, true) => Surfaces::light(&palette),
+            (false, true) => Surfaces {
+                // The usual white has no tint.
+                page_side: palette.canvas.blend(palette.content.opacity(0.05)),
+                ..Surfaces::light(&palette)
+            },
             (true, false) => Surfaces::dark_neutral(&neutral).with_pane(palette.surface),
             (false, false) => Surfaces::light(&neutral).with_pane(palette.surface),
         };
