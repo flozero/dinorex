@@ -28,6 +28,8 @@ pub struct NoticeArea {
     visit: usize,
     /// Closes the front notice when its time is over.
     timer: Option<Task<()>>,
+    /// The width of the area. Set it before each drawing.
+    pub width: Pixels,
 }
 
 /// The notice on screen. It stays a little after it is closed, to fade out.
@@ -47,6 +49,7 @@ impl NoticeArea {
             turn: 0,
             visit: 0,
             timer: None,
+            width: WIDEST,
         }
     }
 
@@ -155,7 +158,7 @@ impl Render for NoticeArea {
         let Some(shown) = &self.shown else {
             return area;
         };
-        let widest = WIDEST.min(window.viewport_size().width - MARGIN * 4.);
+        let widest = WIDEST.min(self.width - MARGIN * 2.);
         let wanted = shown.notice.size(widest, window);
         let policy = Motion::NoticeReplace.transition(Settings::get(cx).animation);
         let mut side = |name: &str, target: Pixels| {
