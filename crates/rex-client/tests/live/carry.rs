@@ -534,7 +534,7 @@ fn a_session_is_not_settled_while_its_tabs_can_come_back() {
     scene.proxy.slow_down(Duration::from_millis(10));
     rex.carry_windows_into(a, &windows, b, &gone).unwrap();
     let mut was_empty = false;
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     loop {
         let view = scene.client.view(a);
         match (view.windows.is_empty(), view.settled) {

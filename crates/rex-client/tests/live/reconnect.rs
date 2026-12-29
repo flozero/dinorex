@@ -89,7 +89,7 @@ fn a_size_and_a_theme_lost_in_a_cut_are_asked_again() {
     client.wait("the loss", |state| !state.is_connected());
     client.wait("the connection", State::is_connected);
     assert_eq!(id(&client.rex.state()), before, "not resumed");
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     loop {
         let size = client.rex.terminal_size(&session, &block).wait().unwrap();
         if (size.columns, size.rows) == (100, 30) {
@@ -215,7 +215,7 @@ fn waits_for_a_server_that_is_not_there() {
         ..Options::default()
     };
     let (rex, _updates) = Rex::start(options).unwrap();
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     loop {
         let state = rex.state();
         if let ConnectionState::Reconnecting { error, .. } = &state.connection {

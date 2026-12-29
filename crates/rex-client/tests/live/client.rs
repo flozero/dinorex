@@ -124,7 +124,7 @@ pub fn printing(text: &str) -> BlockSpec {
     BlockSpec::command(&["sh", "-c", &format!("sleep 0.3; printf '{text}'; exec cat")])
 }
 
-/// Reads a stream until its text contains `needle`. Gives what came before the text and the text.
+/// Reads a stream until its text contains `needle`, which can be in the snapshot already. Gives what came before the text and the text.
 #[track_caller]
 pub fn read_until(stream: &mut TerminalStream, needle: &str) -> (Vec<TerminalOutput>, String) {
     let mut others = Vec::new();
@@ -132,7 +132,14 @@ pub fn read_until(stream: &mut TerminalStream, needle: &str) -> (Vec<TerminalOut
     loop {
         match next(stream) {
             TerminalOutput::Bytes(bytes) => text.extend_from_slice(&bytes),
-            other => others.push(other),
+            other => {
+                let is_there = matches!(&other, TerminalOutput::Snapshot(bytes)
+                    if memchr::memmem::find(bytes, needle.as_bytes()).is_some());
+                others.push(other);
+                if is_there {
+                    return (others, String::new());
+                }
+            }
         }
         if memchr::memmem::find(&text, needle.as_bytes()).is_some() {
             return (others, String::from_utf8_lossy(&text).into_owned());

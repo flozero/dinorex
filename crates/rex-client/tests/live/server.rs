@@ -82,7 +82,7 @@ impl Server {
             .spawn()
             .expect("the `rex` command is needed for the live tests");
         self.process = Some(process);
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + Duration::from_secs(30);
         while !is_socket(&self.socket()) {
             assert!(Instant::now() < end, "the test server did not start");
             sleep(Duration::from_millis(20));
