@@ -68,10 +68,12 @@ impl TerminalView {
         if moves || scene.flash.is_some() {
             window.request_animation_frame();
         }
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        self.mouse.hitbox = Some(hitbox.clone());
         Prepared {
             scrollbar: self.scrollbar(bounds, now, cx),
             pointer: self.pointer(),
-            hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            hitbox,
             scene,
         }
     }

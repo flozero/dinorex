@@ -66,16 +66,21 @@ pub fn desktop_shortcuts() -> AnyElement {
     card_section(title, card().children(rows)).into_any_element()
 }
 
-/// The desktop may look for programs in fewer folders than a shell: the whole path is safer.
 fn program() -> String {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut found = std::env::split_paths(&path).map(|folder| folder.join("dinorex"));
-    let installed = found.find(|program| program.is_file());
-    let program: Option<PathBuf> = installed.or_else(|| std::env::current_exe().ok());
-    match program {
+    match program_path() {
         Some(program) if is_plain(&program) => program.display().to_string(),
         _ => "dinorex".to_owned(),
     }
+}
+
+/// The desktop may look for programs in fewer folders than a shell: the whole path is safer.
+pub fn program_path() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut found = std::env::split_paths(&path).map(|folder| folder.join("dinorex"));
+    let installed = found.find(|program| program.is_file());
+    // An update can have taken the program away.
+    let own = || std::env::current_exe().ok().filter(|own| own.is_file());
+    installed.or_else(own)
 }
 
 /// Whether it needs no quotes in a configuration, nor in the shell that runs the line.

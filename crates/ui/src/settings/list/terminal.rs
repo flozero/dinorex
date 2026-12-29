@@ -260,8 +260,10 @@ pub const SECTIONS: &[Section] = &[
             "terminal.titles.prefer_generated",
             "Name tabs after programs",
         )
-        .words("title generated")
-        .feature("titles-prefer-generated-titles")],
+        .about("With the folder. A title that the shell sets does not show.")
+        .words("title generated prompt")
+        .feature("titles-prefer-generated-titles")
+        .ready(field!(generated_titles))],
         more: None,
     },
     Section {

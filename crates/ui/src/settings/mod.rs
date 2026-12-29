@@ -32,8 +32,8 @@ pub use choices::*;
 pub use list::{Checked, Control, Field, Page, Section, Setting};
 pub use store::{
     Store, can_reset, cancel_preview, change_setting, follow_settings_file, force_settings,
-    keep_preview, preview_settings, reset_setting, reset_settings, settings_file, settings_problem,
-    update_settings,
+    is_setting_unsure, keep_preview, preview_settings, reset_setting, reset_settings,
+    settings_file, settings_problem, update_settings,
 };
 pub use value::{Choice, Stored, number};
 
@@ -68,7 +68,8 @@ pub struct QuickTerminal {
     pub width: f32,
     pub height: f32,
     pub close_unfocused: bool,
-    pub toolbar: bool,
+    /// The tabs, when there are several.
+    pub toolbar: ShownWhen,
 }
 
 impl Default for QuickTerminal {
@@ -79,7 +80,7 @@ impl Default for QuickTerminal {
             width: 0.6,
             height: 0.5,
             close_unfocused: true,
-            toolbar: true,
+            toolbar: ShownWhen::Always,
         }
     }
 }
@@ -110,15 +111,22 @@ pub struct Settings {
     pub toolbar_placement: ToolbarPlacement,
     /// The bar, or the first line of the sidebar.
     pub toolbar_shown: ShownWhen,
+    /// Names of [`BarButton`], with commas.
+    pub hidden_bar_buttons: SharedString,
+    /// Names of [`PaneButton`], with commas.
+    pub hidden_pane_buttons: SharedString,
     /// Buttons for the panes that had the focus before.
     pub back_forward_buttons: bool,
     /// Tabs share the whole bar instead of stopping at their largest width.
     pub tabs_fill_space: bool,
     /// Pane icons shown by one tab, 0 to 5.
     pub tab_icon_count: usize,
+    pub tab_icon_colors: IconColors,
+    pub shell_icon: ShellIcon,
     pub scroll_blocked_message: bool,
     pub sidebar_width: Pixels,
     pub sidebar_text_size: Pixels,
+    pub sidebar_swipe: SidebarSwipe,
 
     pub pane_headers: ShownWhen,
     pub pane_highlight: bool,
@@ -139,6 +147,10 @@ pub struct Settings {
     /// Closes a session with its last tab, instead of keeping it empty.
     pub close_empty_sessions: bool,
 
+    /// The desktop starts dinorex.
+    pub open_at_login: bool,
+    /// It then shows a window, instead of waiting for the Quick Terminal or another launch.
+    pub window_at_login: bool,
     /// Lets `rex do` and scripts run the actions of the app.
     pub allow_remote_control: bool,
 
@@ -237,6 +249,8 @@ pub struct Settings {
     /// The kinds of links that open without a question, with commas: `ssh, vscode`.
     pub trusted_links: SharedString,
 
+    /// The name of the program and its folder, instead of the title that a shell sets.
+    pub generated_titles: bool,
     /// Where the shell of a new session starts. Empty: where the server wants.
     pub new_session_folder: SharedString,
     /// Runs in new terminals instead of the shell of the user. Empty: the shell.
@@ -272,12 +286,17 @@ impl Default for Settings {
 
             toolbar_placement: ToolbarPlacement::default(),
             toolbar_shown: ShownWhen::default(),
+            hidden_bar_buttons: SharedString::default(),
+            hidden_pane_buttons: SharedString::default(),
             back_forward_buttons: false,
             tabs_fill_space: false,
             tab_icon_count: 5,
+            tab_icon_colors: IconColors::default(),
+            shell_icon: ShellIcon::default(),
             scroll_blocked_message: true,
             sidebar_width: px(240.),
             sidebar_text_size: px(13.),
+            sidebar_swipe: SidebarSwipe::default(),
 
             pane_headers: ShownWhen::default(),
             pane_highlight: false,
@@ -295,6 +314,8 @@ impl Default for Settings {
             undo_close_limit: Duration::from_secs(60),
             close_empty_sessions: true,
 
+            open_at_login: false,
+            window_at_login: true,
             allow_remote_control: false,
 
             notice_position: NoticePosition::default(),
@@ -365,6 +386,7 @@ impl Default for Settings {
             app_links: Access::default(),
             trusted_links: SharedString::default(),
 
+            generated_titles: true,
             new_session_folder: SharedString::default(),
             shell_command: SharedString::default(),
 
@@ -380,15 +402,36 @@ impl Default for Settings {
 
 impl Global for Settings {}
 
+/// The names of a text such as `zoom, close`.
+pub fn listed(text: &str) -> impl Iterator<Item = &str> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
+/// The same text with this name, or without it when it is there.
+pub fn toggle_listed(text: &str, name: &str) -> String {
+    let others = listed(text).filter(|other| *other != name);
+    let added = listed(text).all(|other| other != name).then_some(name);
+    others.chain(added).collect::<Vec<_>>().join(", ")
+}
+
 impl Settings {
     /// Whether the user has chosen to always open links of this kind.
     pub fn trusts_links(&self, scheme: &str) -> bool {
-        let mut trusted = self.trusted_links.split(',').map(str::trim);
-        trusted.any(|trusted| trusted.eq_ignore_ascii_case(scheme))
+        listed(&self.trusted_links).any(|trusted| trusted.eq_ignore_ascii_case(scheme))
     }
 
     pub fn get(cx: &App) -> &Self {
         cx.global::<Self>()
+    }
+
+    pub fn shows_bar_button(&self, button: BarButton) -> bool {
+        listed(&self.hidden_bar_buttons).all(|name| name != button.name())
+    }
+
+    pub fn shows_pane_button(&self, button: PaneButton) -> bool {
+        listed(&self.hidden_pane_buttons).all(|name| name != button.name())
     }
 
     /// How long the cursor stays shown, then hidden. `None`: it does not blink.
@@ -400,5 +443,17 @@ impl Settings {
             CursorBlink::Fast => Some(Duration::from_millis(350)),
             CursorBlink::Custom => Some(self.cursor_blink_interval),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_goes_in_a_list_and_out_of_it() {
+        assert_eq!(toggle_listed("", "zoom"), "zoom");
+        assert_eq!(toggle_listed("zoom,close", "float"), "zoom, close, float");
+        assert_eq!(toggle_listed("zoom, close", "zoom"), "close");
     }
 }

@@ -9,11 +9,11 @@ use crate::palette::{Commands, GoToFolder, PaneToTab, SettingPage, TabToSession}
 use crate::panes::split_around;
 use crate::remote;
 use crate::rex_link::RexLink;
-use crate::settings::{self, Route, theme_setting};
+use crate::settings::{self, Route, Screen, theme_setting};
 use crate::workspace::{Named, Workspace, side};
 use dinorex_term_view::TerminalView;
 use dinorex_ui::settings::{ShownWhen, list};
-use dinorex_ui::themes::has_ghostty_config;
+use dinorex_ui::themes::{ThemeFile, has_ghostty_config};
 use dinorex_ui::{ColorScheme, Notice, NoticeKind, Settings, Theme, Themes, update_settings};
 use gpui::{App, ClipboardItem, Context, Focusable, Window};
 use rex_client::{BlockId, SessionId, Toward, WindowId};
@@ -41,6 +41,19 @@ pub fn restart_server(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
         .about("restart");
     w.notify(notice, cx);
 }
+
+/// Nothing starts it again by itself.
+pub fn stop_server(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    let core = w.core().clone();
+    let stop = move |_: &mut Window, cx: &mut App| core.update(cx, Core::stop_server);
+    let notice = Notice::new(NoticeKind::Warning, "Stop the Rex Server?")
+        .detail("Every program running in your sessions will stop.")
+        .button("Stop", stop)
+        .about("restart");
+    w.notify(notice, cx);
+}
+
+pub const DOCUMENTATION: &str = "https://www.superlogical.com/rex/docs";
 
 /// The system opens it: a file or a program must not start that way.
 pub fn no_address(args: &Args, _: &Workspace, _: &App) -> WhyNot {
@@ -73,6 +86,11 @@ pub fn copy_tab_link(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
     if let Some((_, tab)) = w.current_tab(cx) {
         copy_link(RexLink::Tab(tab), cx);
     }
+}
+
+pub fn copy_settings_link(_: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    let name = args.text("page").unwrap_or_default();
+    copy_link(RexLink::Settings(name.to_owned()), cx);
 }
 
 fn copy_link(link: RexLink, cx: &mut App) {
@@ -117,9 +135,23 @@ pub fn no_such_theme(args: &Args, _: &Workspace, cx: &App) -> WhyNot {
     is_wrong.then_some("There is no such theme.")
 }
 
+/// For the menu of a theme, on the page of the settings.
+pub fn with_theme(
+    w: &mut Workspace,
+    args: &Args,
+    cx: Cx,
+    act: impl FnOnce(&mut Screen, ThemeFile, &mut Context<Screen>),
+) {
+    let name = args.text("name").unwrap_or_default();
+    let theme = Themes::get(cx).find(name).cloned();
+    if let (Some(screen), Some(theme)) = (w.settings().cloned(), theme) {
+        screen.update(cx, |screen, cx| act(screen, theme, cx));
+    }
+}
+
 /// What is always on screen has nothing to reveal.
-pub fn no_hidden_toolbar(_: &Args, _: &Workspace, cx: &App) -> WhyNot {
-    let is_shown = Settings::get(cx).toolbar_shown == ShownWhen::Always;
+pub fn no_hidden_toolbar(_: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    let is_shown = w.toolbar_shown(cx) == ShownWhen::Always;
     is_shown.then_some("The toolbar is always shown.")
 }
 

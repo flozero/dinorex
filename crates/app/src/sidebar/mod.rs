@@ -14,9 +14,12 @@ use crate::bar::{navigate_buttons, palette_button};
 use crate::drag::{drag, zone};
 use crate::reorder::Reorder;
 use crate::reveal::{calls_toolbar, toolbar_share};
+use crate::tab_parts::hideable;
 use crate::window_mover::moves_window;
 use crate::workspace::{Named, Workspace};
-use dinorex_ui::{Icon, IconButton, Metrics, Motion, Settings, Tooltip, fading_edges, icon_button};
+use dinorex_ui::{
+    BarButton, Icon, IconButton, Metrics, Motion, Settings, Tooltip, fading_edges, icon_button,
+};
 use gpui::{
     AnyElement, Context, Edges, Entity, Pixels, ScrollHandle, SharedString, Window, div,
     prelude::*, px,
@@ -86,14 +89,25 @@ impl Sidebar {
                     .flex()
                     .gap(px(2.))
                     .children(navigate.map(IconButton::sidebar))
-                    .child(activity_button(&self.workspace, cx))
-                    .child(
-                        div()
-                            .relative()
-                            .child(palette_button(cx).sidebar())
-                            .child(self.workspace.read(cx).openers.commands.mark()),
+                    .children(hideable(
+                        BarButton::Activity,
+                        activity_button(&self.workspace, cx),
+                        &self.workspace,
+                        cx,
+                    ))
+                    .children(
+                        hideable(
+                            BarButton::Palette,
+                            palette_button(cx).sidebar(),
+                            &self.workspace,
+                            cx,
+                        )
+                        .map(|button| {
+                            button.child(self.workspace.read(cx).openers.commands.mark())
+                        }),
                     )
-                    .child(
+                    .children(hideable(
+                        BarButton::NewTab,
                         icon_button("new-tab", Icon::Plus)
                             .sidebar()
                             .disabled(!connected)
@@ -101,7 +115,9 @@ impl Sidebar {
                                 Tooltip::new("New Tab").shortcut(shortcut("client.tab.new", cx)),
                             )
                             .on_click(run("client.tab.new")),
-                    ),
+                        &self.workspace,
+                        cx,
+                    )),
             )
     }
 }

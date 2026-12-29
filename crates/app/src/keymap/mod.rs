@@ -63,6 +63,8 @@ const PAUSES: [Duration; 3] = [
 pub struct Shortcuts {
     core: Entity<Core>,
     keymap: Arc<Keymap>,
+    /// The defaults and `init.lua`, as they are without the changes of the user.
+    unchanged: Keymap,
     server_actions: Vec<ServerAction>,
     /// Where the titles of the actions of blocks are from.
     catalog: Arc<Catalog>,
@@ -200,6 +202,7 @@ impl Shortcuts {
         let mut this = Self {
             core,
             keymap: Arc::new(Keymap::defaults()),
+            unchanged: Keymap::defaults(),
             server_actions: Vec::new(),
             catalog: Arc::default(),
             diagnostics: Vec::new(),
@@ -306,10 +309,28 @@ impl Shortcuts {
         self.asking = Some(cx.spawn(async move |this, cx| {
             let mut pauses = PAUSES.into_iter();
             // It ends early when the app is closing.
-            while let Ok(answer) = this.update(cx, |this, cx| this.question(cx)) {
+            while let Ok(unchanged) = this.update(cx, |this, cx| {
+                let is_changed = !this.own.is_empty();
+                is_changed.then(|| this.question(&Own::default(), cx))
+            }) {
+                let unchanged = match unchanged {
+                    Some(answer) => answer.await.ok().map(|answer| answer.merged.into()),
+                    None => None,
+                };
+                // This one comes last: it is the one to keep for the server.
+                let Ok(answer) = this.update(cx, |this, cx| this.question(&this.own, cx)) else {
+                    return;
+                };
                 let error = match answer.await {
                     Ok(answer) => {
-                        let _ = this.update(cx, |this, cx| this.take(answer, cx));
+                        let _ = this.update(cx, |this, cx| {
+                            this.take(answer, cx);
+                            if this.own.is_empty() {
+                                this.unchanged = Keymap::clone(&this.keymap);
+                            } else if let Some(unchanged) = unchanged {
+                                this.unchanged = unchanged;
+                            }
+                        });
                         return;
                     }
                     // The next connection asks again.
@@ -327,9 +348,10 @@ impl Shortcuts {
         }));
     }
 
-    fn question(&self, cx: &App) -> impl Future<Output = Result<Answer, Error>> + use<> {
+    /// With these changes of the user.
+    fn question(&self, own: &Own, cx: &App) -> impl Future<Output = Result<Answer, Error>> + use<> {
         const METHOD: &str = "client.keymap";
-        let answer = self.core.read(cx).rex().call(METHOD, self.offer());
+        let answer = self.core.read(cx).rex().call(METHOD, Self::offer(own));
         async move {
             serde_json::from_value(answer.await?).map_err(|_| Error::BadAnswer {
                 method: METHOD.to_owned(),
@@ -350,6 +372,7 @@ impl Shortcuts {
     /// For a server from before `client.keymap`.
     fn do_without_server(&mut self, cx: &mut Context<Self>) {
         self.keymap = Arc::new(Merged::without_server(&self.own).into());
+        self.unchanged = Keymap::defaults();
         self.changed(cx);
     }
 
@@ -361,7 +384,7 @@ impl Shortcuts {
     }
 
     /// Our actions, our default shortcuts and the ones of our file.
-    fn offer(&self) -> Value {
+    fn offer(own: &Own) -> Value {
         let layer = |name: &str, key: fn(&defaults::Default) -> Option<&str>| {
             let binding = |row: &defaults::Default| {
                 let Call { name, args } = &row.call;
@@ -377,7 +400,7 @@ impl Shortcuts {
             "actions": actions::offered(),
             "server_actions": "all",
             "defaults": [layer(MAC, |row| row.mac.as_deref()), layer(DEFAULT, |row| Some(&row.keys))],
-            "overrides": [self.own.layer()],
+            "overrides": [own.layer()],
         })
     }
 
@@ -473,6 +496,35 @@ impl Shortcuts {
     /// Forgets what the user has changed for this action.
     pub fn reset(&mut self, action: &str, cx: &mut Context<Self>) -> Result<(), String> {
         self.change_own(|own| own.reset(action), cx)
+    }
+
+    /// The shortcuts of the user on keys that a reset would give back to this action. The other
+    /// ones share their keys with it from the start.
+    pub fn in_the_way(&self, action: &str) -> Vec<Binding> {
+        let now = &self.keymap.bindings;
+        let others = now.iter().filter(|other| {
+            let has_key = |bindings: &[Binding]| {
+                let mut own = bindings.iter().filter(|it| it.action == action);
+                own.any(|it| it.keys == other.keys && it.mode == other.mode)
+            };
+            let is_other = other.source == SETTINGS && other.action != action;
+            is_other && has_key(&self.unchanged.bindings) && !has_key(now)
+        });
+        others.cloned().collect()
+    }
+
+    /// Resets the action, and removes these others.
+    pub fn take_back(
+        &mut self,
+        action: &str,
+        others: &[Binding],
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let change = |own: &mut Own| {
+            others.iter().for_each(|other| own.remove(other));
+            own.reset(action);
+        };
+        self.change_own(change, cx)
     }
 
     /// Forgets everything that the user has changed.

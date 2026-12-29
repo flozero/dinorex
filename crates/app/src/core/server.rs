@@ -8,9 +8,14 @@ pub fn start(socket: &Path) -> Result<(), String> {
     run(socket, "start")
 }
 
+/// Every program of the server ends.
+pub fn stop(socket: &Path) -> Result<(), String> {
+    run(socket, "stop")
+}
+
 /// Every program of the server ends. Its sessions come back, with new shells.
 pub fn restart(socket: &Path) -> Result<(), String> {
-    run(socket, "stop")?;
+    stop(socket)?;
     run(socket, "start")
 }
 

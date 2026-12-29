@@ -72,6 +72,12 @@ impl<'a> Keyboard<'a> {
         &self.server.folder
     }
 
+    /// The sessions come back, with new programs.
+    pub fn restart_server(&mut self) {
+        self.server.stop();
+        self.server.run();
+    }
+
     pub fn socket(&self) -> PathBuf {
         self.server.socket()
     }
@@ -747,4 +753,85 @@ fn a_letter_with_shift_does_not_run_the_shortcut_without(cx: &mut TestAppContext
         test.app
             .workspace(0, |workspace, _, cx| copying(workspace, cx))
     );
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_reset_takes_the_keys_back(cx: &mut TestAppContext) {
+    let init = r#"rex.bind("ctrl+alt+y", "client.tab.new")"#;
+    let mut test = Keyboard::start(init, 1, cx);
+    let action = "client.tab.new";
+    let in_the_way = |test: &mut Keyboard| {
+        test.app.cx.update(|cx| {
+            let others = keymap::get(cx).in_the_way(action);
+            let text = crate::settings::what_ends(&others, cx);
+            (others, text)
+        })
+    };
+    assert!(in_the_way(&mut test).0.is_empty());
+    let has = |test: &mut Keyboard, keys: &str| {
+        let keys = Key::parse_all(keys).unwrap();
+        test.app.cx.update(|cx| {
+            let mut bindings = keymap::get(cx).keymap().bindings.iter();
+            bindings.any(|it| it.keys == keys && it.action == action)
+        })
+    };
+    assert!(has(&mut test, "alt+t") && has(&mut test, "ctrl+alt+y"));
+    // As the recorder does when the user gives the keys to other actions: a default one, and one
+    // of `init.lua`.
+    for (keys, other) in [("alt+t", "pane.zoom"), ("ctrl+alt+y", "pane.close")] {
+        let keys = Key::parse_all(keys).unwrap();
+        let given = test.change_shortcuts(|shortcuts, cx| {
+            let mut bindings = shortcuts.keymap().bindings.iter();
+            let old = bindings.find(|it| it.keys == keys && it.action == action);
+            let old = old.cloned().unwrap();
+            shortcuts.remove(&old, cx)?;
+            shortcuts.set(&keys, &Call::from(other), None, cx)
+        });
+        assert_eq!(given, Ok(()));
+    }
+    let (others, text) = in_the_way(&mut test);
+    assert_eq!(others.len(), 2, "{text}");
+    for part in ["Alt+T runs", "Ctrl+Alt+Y runs", "They will no longer."] {
+        assert!(text.contains(part), "{text}");
+    }
+
+    let back = test.change_shortcuts(|shortcuts, cx| shortcuts.take_back(action, &others, cx));
+    assert_eq!(back, Ok(()));
+    assert!(in_the_way(&mut test).0.is_empty());
+    assert!(has(&mut test, "alt+t") && has(&mut test, "ctrl+alt+y"));
+    for (count, keys) in [(2, "alt-t"), (3, "ctrl-alt-y")] {
+        test.press(keys);
+        let tabs = TestApp::server_tabs(&test.rex, &test.session).unwrap();
+        assert_eq!(tabs.len(), count, "{keys}");
+    }
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn back_and_forward_go_through_the_zoom_and_activity(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let left = dinorex_ui::ToolbarPlacement::Left;
+    test.app
+        .change_settings(|settings| settings.toolbar_placement = left);
+    test.press("alt-d");
+    test.perform(Call::from("pane.zoom"));
+    test.app.rest();
+    test.perform(Call::from("client.sidebar.activity.toggle"));
+    test.app.rest();
+    let mut now = |step: &'static str| {
+        if !step.is_empty() {
+            test.perform(Call::from(step));
+            test.app.rest();
+        }
+        let shows_activity = |workspace: &mut Workspace, cx: &App| workspace.shows_activity(cx);
+        let activity = (test.app).workspace(0, |workspace, _, cx| shows_activity(workspace, cx));
+        (test.is_zoomed(), activity)
+    };
+    let (back, forward) = ("client.navigate.back", "client.navigate.forward");
+    assert_eq!(now(""), (true, true));
+    assert_eq!(now(back), (true, false));
+    assert_eq!(now(back), (false, false));
+    assert_eq!(now(forward), (true, false));
+    assert_eq!(now(forward), (true, true));
 }

@@ -71,10 +71,17 @@ impl Screen {
             .search(search.to_owned())
             .highlighted(is_marked)
             .control(div().children(mark).children(control));
+        let workspace = self.workspace.clone();
+        let row = row.on_menu(move |event, window, cx| {
+            // It fails when the window has closed.
+            let _ = workspace.update(cx, |workspace, cx| {
+                workspace.open_setting_menu(setting.name, event.position, window, cx)
+            });
+        });
         let row = match setting.control {
             _ if is_pictured => row.below(pictures(setting, cx)),
             Control::Theme { dark } if search.is_empty() => {
-                row.below(themes::gallery(setting, dark, cx))
+                row.below(themes::gallery(setting, dark, &self.workspace, cx))
             }
             Control::Fonts | Control::Words => match rows(setting, cx) {
                 Some(rows) => row.below(rows),

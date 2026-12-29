@@ -5,6 +5,7 @@ use crate::core;
 use crate::quick_terminal::LABEL;
 use crate::shell::Shell;
 use crate::windows;
+use dinorex_ui::settings::ShownWhen;
 use dinorex_ui::{Settings, ToolbarPlacement};
 use gpui::{App, Context};
 use rex_client::SessionId;
@@ -61,7 +62,16 @@ impl Workspace {
             return !self.only_tab;
         }
         let tabs = self.session(cx).map_or(0, |session| session.windows.len());
-        tabs > 1 && Settings::get(cx).quick_terminal.toolbar
+        tabs > 1 && self.toolbar_shown(cx) != ShownWhen::Hidden
+    }
+
+    /// When the bar of the tabs is on screen.
+    pub fn toolbar_shown(&self, cx: &App) -> ShownWhen {
+        let settings = Settings::get(cx);
+        match self.quick {
+            Some(_) => settings.quick_terminal.toolbar,
+            None => settings.toolbar_shown,
+        }
     }
 
     /// The panel has no room for a sidebar.

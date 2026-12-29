@@ -1,6 +1,7 @@
 //! The small colored tiles that stand for programs, alone or fanned out like cards.
 
-use crate::{Glyph, Theme};
+use crate::color::hex;
+use crate::{Glyph, Settings, ShellIcon, Theme};
 use gpui::{
     App, Div, Hsla, ParentElement, Pixels, SharedString, Styled, Transformation, black, div,
     prelude::*, px, radians, rgb, svg, white,
@@ -16,6 +17,8 @@ pub struct Tile {
 }
 
 impl Tile {
+    pub const SHELL: Self = Self::new(Glyph::Terminal, 0x24282e);
+
     /// A white glyph on a color.
     pub const fn new(glyph: Glyph, fill: u32) -> Self {
         Self {
@@ -28,6 +31,29 @@ impl Tile {
     pub const fn ink(mut self, ink: u32) -> Self {
         self.ink = ink;
         self
+    }
+
+    /// The same drawing in grey.
+    pub fn grey(self, theme: &Theme) -> Self {
+        Self {
+            fill: hex(theme.palette.content_tertiary),
+            ink: hex(theme.palette.surface),
+            ..self
+        }
+    }
+
+    /// A shell takes the colors that the user chose for it.
+    fn chosen(self, settings: &Settings, theme: &Theme) -> Self {
+        let (fill, ink) = match settings.shell_icon {
+            _ if self != Self::SHELL => return self,
+            ShellIcon::Own => return self,
+            ShellIcon::Theme => (theme.terminal.background, theme.terminal.foreground),
+            ShellIcon::Accent => (
+                hex(theme.palette.accent_solid),
+                hex(theme.palette.accent_on_solid),
+            ),
+        };
+        Self { fill, ink, ..self }
     }
 }
 
@@ -111,10 +137,11 @@ pub fn deck_width(count: usize, size: Pixels) -> Pixels {
 /// The tiles of a tab, the first in front. `badge` is the color of the dot on it.
 pub fn tile_deck(tiles: &[Tile], size: Pixels, badge: Option<Hsla>, cx: &App) -> Div {
     let theme = Theme::get(cx);
+    let settings = Settings::get(cx);
     let (width, height) = (card_width(size), size + px(2.));
     let cards = tiles.iter().enumerate().rev().map(|(index, tile)| {
         let pose = pose(index, tiles.len(), size);
-        card(*tile, size, pose, theme.dark)
+        card(tile.chosen(settings, theme), size, pose, theme.dark)
             .absolute()
             .left(pose.x)
             .w(width)
@@ -185,6 +212,18 @@ fn card(tile: Tile, size: Pixels, pose: Pose, dark: bool) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_shell_takes_the_colors_of_the_theme() {
+        let mut settings = Settings::default();
+        let theme = Theme::new(&settings, gpui::WindowAppearance::Dark, &Default::default());
+        let other = Tile::new(Glyph::Files, 0x112233);
+        assert_eq!(Tile::SHELL.chosen(&settings, &theme), Tile::SHELL);
+        settings.shell_icon = ShellIcon::Theme;
+        let shell = Tile::SHELL.chosen(&settings, &theme);
+        assert_eq!(shell.fill, theme.terminal.background);
+        assert_eq!(other.chosen(&settings, &theme), other);
+    }
 
     #[test]
     fn one_tile_stays_straight() {

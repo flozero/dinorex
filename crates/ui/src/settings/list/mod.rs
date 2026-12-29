@@ -172,6 +172,8 @@ pub enum Control {
     Fonts,
     /// Words with commas that something else adds. The user only removes them.
     Words,
+    /// The names of the buttons that are hidden, with commas.
+    Buttons(&'static [Choice]),
     /// The name of a theme.
     Theme {
         dark: bool,
@@ -381,6 +383,7 @@ impl Control {
             Self::FontStyle => "the name of a style, such as Light".to_owned(),
             Self::Fonts => "names of fonts with commas".to_owned(),
             Self::Words => "words with commas".to_owned(),
+            Self::Buttons(_) => "names of buttons with commas".to_owned(),
             Self::Theme { .. } => "the name of a theme".to_owned(),
         }
     }
@@ -426,6 +429,7 @@ pub fn find(name: &str) -> Option<&'static Setting> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::ShownWhen;
     use serde_json::json;
     use std::collections::HashSet;
 
@@ -449,6 +453,20 @@ mod tests {
             let mut settings = Settings::default();
             assert_eq!(setting.set(&mut settings, &default), Ok(()));
             assert_eq!(settings, Settings::default(), "{}", setting.name);
+        }
+    }
+
+    #[test]
+    fn the_tabs_of_the_quick_terminal_were_a_switch() {
+        let setting = find("quick_terminal.toolbar").unwrap();
+        let mut settings = Settings::default();
+        for (value, shown) in [
+            (json!(false), ShownWhen::Hidden),
+            (json!("on_hover"), ShownWhen::OnHover),
+            (json!(true), ShownWhen::Always),
+        ] {
+            assert_eq!(setting.set(&mut settings, &value), Ok(()));
+            assert_eq!(settings.quick_terminal.toolbar, shown);
         }
     }
 

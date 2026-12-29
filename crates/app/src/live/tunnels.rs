@@ -108,3 +108,52 @@ fn the_same_computer_needs_no_tunnel(cx: &mut TestAppContext) {
     });
     assert!(why_not.is_some());
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_port_of_this_computer_is_shared_with_the_server(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    let port = greeter();
+    let type_port = |test: &mut Keyboard| {
+        test.perform(Call::from("dinorex.port.share"));
+        test.write(&port.to_string());
+        test.press("enter");
+    };
+    let wait_for = |test: &mut Keyboard, title: &str| {
+        let end = Instant::now() + PATIENCE;
+        while test.app.notice(0).as_deref() != Some(title) {
+            assert!(Instant::now() < end, "never told: {title}");
+            test.app.rest();
+        }
+    };
+    let addresses = |test: &mut Keyboard| {
+        test.app.cx.update(|cx| {
+            let ports = crate::tunnels::shared(cx).read(cx).shared().iter();
+            ports.filter_map(|port| port.address()).collect::<Vec<_>>()
+        })
+    };
+    type_port(&mut test);
+    wait_for(&mut test, &format!("Port {port} Is Open on the Server"));
+    let before = addresses(&mut test);
+    assert_eq!(heard(&format!("http://{}", before[0])), "hello");
+
+    // The server takes another port when it starts again.
+    test.restart_server();
+    let title = format!("Port {port} Has a New Address on the Server");
+    wait_for(&mut test, &title);
+    let after = addresses(&mut test);
+    assert_ne!(before, after);
+    assert_eq!(heard(&format!("http://{}", after[0])), "hello");
+
+    // The same number closes it.
+    type_port(&mut test);
+    assert!(addresses(&mut test).is_empty());
+    test.press("escape");
+
+    // And so does the page that closes the others.
+    type_port(&mut test);
+    wait_for(&mut test, &format!("Port {port} Is Open on the Server"));
+    test.perform(Call::from("client.host.close_port_forward"));
+    test.press("enter escape");
+    assert!(addresses(&mut test).is_empty());
+}

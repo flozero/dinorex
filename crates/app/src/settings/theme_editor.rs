@@ -9,12 +9,16 @@ use dinorex_ui::controls::{
 };
 use dinorex_ui::settings::list;
 use dinorex_ui::themes::{ThemeFile, save_theme, show_draft, themes_folder};
-use dinorex_ui::{PillKind, ShowBar, TerminalColors, TextRole, Theme, Typography, scroll_bar};
+use dinorex_ui::{
+    Icon, PillKind, ShowBar, TerminalColors, TextRole, Theme, Tooltip, Typography, icon_button,
+    scroll_bar,
+};
 use gpui::{
     App, AppContext, Context, Entity, IntoElement, ParentElement, Pixels, Render, ScrollHandle,
     SharedString, Styled, WeakEntity, Window, div, prelude::*, px, rgb, transparent_black,
 };
 use gpui_base::input::InputState;
+use std::hash::{BuildHasher, RandomState};
 use std::time::{Duration, Instant};
 
 /// Changes of the same color closer than this are one step for Undo: a slider that moves.
@@ -103,6 +107,20 @@ impl Steps {
 /// A color from 16 to 255, as the windows show it.
 fn shown(index: u8, cx: &App) -> u32 {
     Theme::get(cx).terminal.numbered(index).unwrap_or_default()
+}
+
+/// Two words, such as `Quiet Harbor`.
+fn made_up_name(random: u64) -> String {
+    const FIRST: [&str; 16] = [
+        "Amber", "Bright", "Calm", "Copper", "Distant", "Early", "Frosted", "Golden", "Hidden",
+        "Late", "Mossy", "Pale", "Quiet", "Silver", "Velvet", "Wild",
+    ];
+    const SECOND: [&str; 16] = [
+        "Beacon", "Canyon", "Dusk", "Ember", "Forest", "Garden", "Harbor", "Island", "Lagoon",
+        "Meadow", "Orchard", "Prairie", "Reef", "Summit", "Tide", "Winter",
+    ];
+    let word = |words: [&'static str; 16], bits: u64| words[(bits % 16) as usize];
+    format!("{} {}", word(FIRST, random), word(SECOND, random >> 4))
 }
 
 pub struct ThemeEditor {
@@ -209,6 +227,15 @@ impl ThemeEditor {
             let color = shown(*index, cx);
             field.update(cx, |field, cx| field.set_color(color, window, cx));
         }
+    }
+
+    fn make_up_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Its keys are chosen at random.
+        let random = RandomState::new().hash_one(());
+        let name = made_up_name(random);
+        self.name
+            .update(cx, |field, cx| field.set_value(name, window, cx));
+        cx.notify();
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -349,6 +376,11 @@ impl ThemeEditor {
 impl Render for ThemeEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let name = text_box(&self.name, px(220.), window, cx);
+        let dice = icon_button("dice", Icon::Dice)
+            .page()
+            .tooltip(Tooltip::new("Make Up a Name"))
+            .on_click(cx.listener(|this, _, window, cx| this.make_up_name(window, cx)));
+        let name = div().flex().gap(px(6.)).child(dice).child(name);
         let sample = sample(cx);
         let first = card()
             .child(setting_row("Name").control(name))
@@ -394,6 +426,12 @@ impl Render for ThemeEditor {
 mod tests {
     use super::*;
     use dinorex_ui::Themes;
+
+    #[test]
+    fn a_made_up_name_has_two_words() {
+        assert_eq!(made_up_name(0), "Amber Beacon");
+        assert_eq!(made_up_name(u64::MAX), "Wild Winter");
+    }
 
     #[test]
     fn a_slider_is_one_step_to_undo() {

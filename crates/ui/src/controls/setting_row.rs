@@ -3,11 +3,12 @@
 use super::marked_text;
 use crate::{Icon, TextRole, Theme, Tooltip, Typography};
 use gpui::{
-    AnyElement, App, ClickEvent, IntoElement, ParentElement, RenderOnce, SharedString, Styled,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, IntoElement, MouseButton, MouseDownEvent, ParentElement,
+    RenderOnce, SharedString, Styled, Window, div, prelude::*, px,
 };
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type OnMenu = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
 
 pub fn setting_row(title: impl Into<SharedString>) -> SettingRow {
     SettingRow {
@@ -19,6 +20,7 @@ pub fn setting_row(title: impl Into<SharedString>) -> SettingRow {
         on_reset: None,
         is_highlighted: false,
         on_open: None,
+        on_menu: None,
     }
 }
 
@@ -32,6 +34,7 @@ pub struct SettingRow {
     on_reset: Option<OnClick>,
     is_highlighted: bool,
     on_open: Option<OnClick>,
+    on_menu: Option<OnMenu>,
 }
 
 impl SettingRow {
@@ -73,6 +76,12 @@ impl SettingRow {
     /// The whole row opens another page.
     pub fn on_open(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_open = Some(Box::new(f));
+        self
+    }
+
+    /// A right click.
+    pub fn on_menu(mut self, f: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_menu = Some(Box::new(f));
         self
     }
 }
@@ -154,6 +163,9 @@ impl RenderOnce for SettingRow {
                     .tab_index(0)
                     .focus_visible(|row| row.shadow(ring))
                     .on_click(on_open)
+            })
+            .when_some(self.on_menu, |row, on_menu| {
+                row.on_mouse_down(MouseButton::Right, on_menu)
             })
             .child(row)
             .children(below)

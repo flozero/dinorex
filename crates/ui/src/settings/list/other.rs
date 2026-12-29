@@ -1,7 +1,9 @@
 //! The other pages. Most of them come later.
 
-use super::{Control, Page, Section, choice, choices, field, setting, switch};
-use crate::settings::{ActivityGrouping, Density, NoticePosition, QuickEdge, QuickScreen, Sound};
+use super::{Control, Field, Page, Section, choice, choices, field, setting, switch};
+use crate::settings::{
+    ActivityGrouping, Density, NoticePosition, QuickEdge, QuickScreen, ShownWhen, Sound, Stored,
+};
 
 pub const SECTIONS: &[Section] = &[
     Section {
@@ -20,10 +22,13 @@ pub const SECTIONS: &[Section] = &[
             switch("interface.launch.login", "Open at login")
                 .words("startup autostart")
                 .feature("startup-open-rex-at-login")
-                .later(4),
-            switch("interface.launch.show_window", "Show a window at start")
-                .words("startup launch hidden")
-                .feature("startup-show-a-window-when-rex-opens"),
+                .ready(field!(open_at_login)),
+            switch("interface.launch.show_window", "Show a window at login")
+                .about("Without it, dinorex waits for the Quick Terminal or for the launcher.")
+                .words("startup launch hidden background")
+                .feature("startup-show-a-window-when-rex-opens")
+                .ready(field!(window_at_login))
+                .only_if(|settings| settings.open_at_login),
         ],
         more: None,
     },
@@ -301,11 +306,30 @@ pub const SECTIONS: &[Section] = &[
             .words("close focus lost")
             .feature("quick-terminal-close-when-focus-is-lost")
             .ready(field!(quick_terminal.close_unfocused)),
-            switch("quick_terminal.toolbar", "Show the tabs")
-                .about("When it has more than one.")
-                .words("toolbar bar")
-                .feature("quick-terminal-window-toolbar")
-                .ready(field!(quick_terminal.toolbar)),
+            choices(
+                "quick_terminal.toolbar",
+                "Show the tabs",
+                ShownWhen::CHOICES,
+            )
+            .about("When it has more than one.")
+            .words("toolbar bar hover")
+            .feature("quick-terminal-window-toolbar")
+            .ready(Field::Ready {
+                get: |settings| settings.quick_terminal.toolbar.write(),
+                set: |settings, value| {
+                    // It was a switch before.
+                    let before = value.as_bool().map(|is_shown| match is_shown {
+                        true => ShownWhen::Always,
+                        false => ShownWhen::Hidden,
+                    });
+                    let wanted = before.or_else(|| ShownWhen::read(value));
+                    let Some(wanted) = wanted else {
+                        return false;
+                    };
+                    settings.quick_terminal.toolbar = wanted;
+                    true
+                },
+            }),
             switch(
                 "quick_terminal.hide_when_shared",
                 "Hide it when the screen is shared",

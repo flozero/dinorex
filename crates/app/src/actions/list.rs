@@ -123,6 +123,8 @@ pub const ACTIONS: &[Action] = &[
     action("client.palette.toggle", "Command Palette", Category::App, "commands actions", toggle_palette).keys_only(),
     action("client.notice.dismiss", "Dismiss Notice", Category::App, "hide close message alert", |w, _, _, cx| w.notices().update(cx, |notices, cx| notices.dismiss(cx))).needs(&[Notice]),
     action("client.server.restart", "Restart Server…", Category::App, "stop start daemon reboot", restart_server),
+    action("dinorex.server.stop", "Stop Server…", Category::App, "end kill daemon shut down", stop_server).needs(&[Server]),
+    action("dinorex.help", "Open the Documentation of Rex", Category::App, "help guide manual web docs", |_, _, _, cx| cx.open_url(DOCUMENTATION)),
     action("client.onboarding", "Open Onboarding Session…", Category::App, "welcome start help theme tour", welcome::open).needs(&[Server, AllTabs]).only_if(welcome::cannot_open),
     action("client.url.open", "Open URL", Category::App, "link web address", open_url).takes(&[needs("url", Kind::Text)]).only_if(no_address),
     action("client.version.copy", "Copy Version Info", Category::App, "about build number release", copy_version),
@@ -135,6 +137,10 @@ pub const ACTIONS: &[Action] = &[
     action("client.theme.change", "Change Theme…", Category::Settings, "colors palette choose", change_theme).takes(&[may_have("name", Kind::Text)]).only_if(no_such_theme).opens_page(),
     action("dinorex.ghostty.import", "Bring Over Ghostty Settings…", Category::Settings, "import migrate theme font terminal", bring_ghostty).only_if(|_, _, _| no_ghostty()).asks(),
     action("client.theme.import", "Import Theme", Category::Settings, "ghostty iterm file colors", import_theme).takes(&[needs("path", Kind::Text)]),
+    action("dinorex.settings.copy_link", "Copy Link", Category::Settings, "", copy_settings_link).takes(&[needs("page", Kind::Text)]).only_if(no_such_page).menu_only(),
+    action("dinorex.theme.edit", "Edit Theme…", Category::Settings, "", |w, args, window, cx| with_theme(w, args, cx, |screen, theme, cx| screen.edit_theme(theme, window, cx))).takes(&[needs("name", Kind::Text)]).only_if(no_such_theme).menu_only(),
+    action("dinorex.theme.copy", "Edit a Copy…", Category::Settings, "", |w, args, window, cx| with_theme(w, args, cx, |screen, theme, cx| screen.edit_copy(&theme, window, cx))).takes(&[needs("name", Kind::Text)]).only_if(no_such_theme).menu_only(),
+    action("dinorex.theme.remove", "Remove Theme…", Category::Settings, "", |w, args, window, cx| with_theme(w, args, cx, |screen, theme, cx| screen.ask_to_remove(theme, window, cx))).takes(&[needs("name", Kind::Text)]).only_if(no_such_theme).menu_only(),
     action("client.appearance.switch_mode", "Switch between Light and Dark", Category::Settings, "appearance night day scheme", switch_mode).takes(&[may_have("mode", Kind::OneOf(&["light", "dark", "toggle"]))]),
 
     // Session
@@ -214,6 +220,7 @@ pub const ACTIONS: &[Action] = &[
     action("pane.insert_file", "Insert File…", Category::Pane, "path choose attach upload", insert_file).needs(&[Terminal]),
     action("client.quick_look", "Quick Look", Category::Pane, "preview show file image link", look::toggle).needs(&[Terminal]).asks(),
     action("client.host.forward_port", "Forward Port…", Category::App, "tunnel localhost open web browser ssh", tunnels::forward).needs(&[Server, Pane]).only_if(tunnels::same_computer).opens_page(),
+    action("dinorex.port.share", "Share Port with Server…", Category::App, "tunnel reverse localhost listen ssh", tunnels::share).needs(&[Server, Pane]).only_if(tunnels::same_computer).opens_page(),
     action("client.host.close_port_forward", "Close Port Forward…", Category::App, "tunnel stop", tunnels::close).only_if(tunnels::none_open).opens_page(),
     action("dinorex.microphone.open", "Open Microphone…", Category::App, "sound audio record voice", sound::ask_microphone).needs(&[Server, Session]).only_if(sound::no_microphone),
     action("dinorex.microphone.close", "Close Microphone", Category::App, "sound audio mute stop", sound::close_microphone).only_if(sound::microphone_closed),

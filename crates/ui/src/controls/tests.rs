@@ -135,3 +135,46 @@ fn the_mouse_drags_a_slider(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(point(px(300.), px(9.)), MouseButton::Left, none);
     page.read_with(cx, |page, _| assert!((page.share - 1.).abs() < 0.001));
 }
+
+#[gpui::test]
+fn the_mouse_drags_a_number(cx: &mut TestAppContext) {
+    struct Number(gpui::Entity<NumberField>, Vec<f64>);
+    impl Render for Number {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.0.clone())
+        }
+    }
+    cx.update(|cx| init(Settings::default(), cx));
+    let range = crate::settings::list::Range {
+        min: 6.,
+        max: 20.,
+        step: 1.,
+        unit: "pt",
+    };
+    let (root, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| {
+            let field = cx.new(|cx| NumberField::new(12., range, window, cx));
+            cx.subscribe(&field, |this: &mut Number, _, NumberChanged(value), _| {
+                this.1.push(*value)
+            })
+            .detach();
+            Number(field, Vec::new())
+        });
+        Root::new(view, window, cx)
+    });
+    let view = root.read_with(cx, |root, _| root.view().clone());
+    let view = view.downcast::<Number>().unwrap();
+    let at = |y: f32| point(px(76.), px(y));
+    let none = Modifiers::default();
+    cx.simulate_mouse_down(at(5.), MouseButton::Left, none);
+    // Out of the buttons, and of the window.
+    for y in [4., -8., -200., 1.] {
+        cx.simulate_mouse_move(at(y), MouseButton::Left, none);
+    }
+    cx.simulate_mouse_up(at(1.), MouseButton::Left, none);
+    cx.simulate_mouse_move(at(90.), None, none);
+    let told = |cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.1.clone());
+    assert_eq!(told(cx), [15., 20., 13.]);
+    cx.simulate_click(at(5.), none);
+    assert_eq!(told(cx).last(), Some(&14.));
+}

@@ -102,6 +102,44 @@ impl Workspace {
         self.open_items(items, position, window, cx);
     }
 
+    pub fn open_setting_menu(
+        &mut self,
+        setting: &'static str,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.target = None;
+        let items = crate::menu::setting_items(setting, self, cx);
+        self.open_items(items, position, window, cx);
+    }
+
+    pub fn open_theme_menu(
+        &mut self,
+        theme: &str,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.target = None;
+        let items = crate::menu::theme_items(theme, self, cx);
+        self.open_items(items, position, window, cx);
+    }
+
+    /// The menu of a button that the user can hide. `setting`: the one that has the hidden ones.
+    pub fn open_button_menu(
+        &mut self,
+        setting: &'static str,
+        button: &'static str,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.target = None;
+        let items = crate::menu::button_items(setting, button, self, cx);
+        self.open_items(items, position, window, cx);
+    }
+
     fn open_items(
         &mut self,
         items: Vec<Item>,

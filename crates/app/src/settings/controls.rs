@@ -8,8 +8,8 @@ use dinorex_ui::controls::{
 };
 use dinorex_ui::settings::list::{Control, Range, Setting};
 use dinorex_ui::{
-    Choice, Fonts, HighlightColor, Settings, Theme, Themes, cancel_preview, change_setting,
-    preview_settings, try_theme,
+    Choice, Fonts, HighlightColor, Icon, Settings, Theme, Themes, Tooltip, cancel_preview,
+    change_setting, icon_button, listed, preview_settings, toggle_listed, try_theme,
 };
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, IntoElement, ParentElement, SharedString, Styled,
@@ -129,6 +129,7 @@ impl Fields {
                 self.text(setting, &value, window, cx),
             ),
             Control::Words => div().into_any_element(),
+            Control::Buttons(choices) => buttons(setting, choices, &value),
             Control::Fonts => font_menu(setting, cx).into_any_element(),
             Control::Font | Control::FontStyle | Control::Theme { .. } => list(setting, &value, cx),
         }
@@ -171,6 +172,39 @@ impl Fields {
         });
         field.update(cx, |field, cx| field.set_value(&value, window, cx));
         field.clone()
+    }
+}
+
+/// The buttons as they are in the window. A click hides one, or shows it again.
+fn buttons(setting: &'static Setting, choices: &'static [Choice], value: &Value) -> AnyElement {
+    let hidden = value.as_str().unwrap_or_default().to_owned();
+    let buttons = choices.iter().map(|choice| {
+        let is_shown = listed(&hidden).all(|name| name != choice.name);
+        let toggled = toggle_listed(&hidden, choice.name);
+        let tooltip = Tooltip::new(match is_shown {
+            true => format!("Hide {}", choice.label),
+            false => format!("Show {}", choice.label),
+        });
+        icon_button(choice.name, button_icon(choice.name))
+            .page()
+            .active(is_shown)
+            .tooltip(tooltip)
+            .on_click(move |_, _, cx| change(setting, toggled.as_str(), cx))
+    });
+    let row = div().flex().gap(px(4.)).children(buttons);
+    row.into_any_element()
+}
+
+fn button_icon(name: &str) -> Icon {
+    match name {
+        "activity" => Icon::Activity,
+        "palette" => Icon::Command,
+        "new_tab" => Icon::Plus,
+        "split_right" => Icon::SplitRight,
+        "split_down" => Icon::SplitDown,
+        "float" => Icon::Float,
+        "zoom" => Icon::Zoom,
+        _ => Icon::Close,
     }
 }
 
