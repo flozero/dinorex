@@ -9,7 +9,7 @@ use crate::blocks::{self, NewBlock};
 use crate::files;
 use crate::look;
 use crate::palette::{ActionList, BlockActions, GoTo, InsertPath, Scope};
-use crate::settings::{Route, copy_debug_info};
+use crate::settings::{Route, copy_as_lua, copy_debug_info};
 use crate::sound;
 use crate::tunnels;
 use crate::welcome;
@@ -266,6 +266,7 @@ pub const ACTIONS: &[Action] = &[
     action("client.list.next", "Select Next Item", Category::Keys, "list down", |w, _, _, cx| w.step_list(true, cx)).needs(&[List]).repeats().keys_only(),
     action("client.list.previous", "Select Previous Item", Category::Keys, "list up", |w, _, _, cx| w.step_list(false, cx)).needs(&[List]).repeats().keys_only(),
     action("client.key_hints.show", "Show Key Hints", Category::Keys, "which key sequence prefix cheat sheet", |w, _, _, cx| w.show_hints(cx)).needs(&[Hints]).keys_only(),
+    action("client.shortcuts.copy_lua", "Copy Shortcuts as Lua", Category::Keys, "init.lua export bind config clipboard", |_, _, _, cx| copy_as_lua(cx)),
     action("client.mode.enter", "Enter Mode", Category::Keys, "shortcuts table modal", enter_mode).takes(&[needs("name", Kind::Text), may_have("once", Kind::Yes)]).only_if(no_such_mode),
     action("client.mode.exit", "Exit Mode", Category::Keys, "shortcuts leave", |w, _, _, cx| w.change_keys(cx, |keys| keys.exit())).needs(&[Mode]),
     action("client.mode.exit_all", "Exit All Modes", Category::Keys, "shortcuts leave", |w, _, _, cx| w.change_keys(cx, |keys| keys.exit_all())).needs(&[Mode]),

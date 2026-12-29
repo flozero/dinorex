@@ -5,20 +5,23 @@ use super::controls::{change, theme_setting};
 use super::screen::{INSET, Screen};
 use super::themes::preview;
 use dinorex_ui::controls::{
-    ColorField, ColorPicked, button, card, card_section, setting_row, text_box,
+    Card, ColorField, ColorPicked, button, card, card_section, setting_row, text_box,
 };
 use dinorex_ui::settings::list;
 use dinorex_ui::themes::{ThemeFile, save_theme, show_draft, themes_folder};
 use dinorex_ui::{PillKind, ShowBar, TerminalColors, TextRole, Theme, Typography, scroll_bar};
 use gpui::{
-    AppContext, Context, Entity, IntoElement, ParentElement, Render, ScrollHandle, SharedString,
-    Styled, WeakEntity, Window, div, prelude::*, px,
+    App, AppContext, Context, Entity, IntoElement, ParentElement, Pixels, Render, ScrollHandle,
+    SharedString, Styled, WeakEntity, Window, div, prelude::*, px, rgb, transparent_black,
 };
 use gpui_base::input::InputState;
 use std::time::{Duration, Instant};
 
 /// Changes of the same color closer than this are one step for Undo: a slider that moves.
 const ONE_STEP: Duration = Duration::from_millis(700);
+
+/// 24 of them on a line of the card.
+const SQUARE: Pixels = px(16.);
 
 /// A color of the theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,6 +34,8 @@ enum Part {
     SelectedText,
     /// One of the 16 numbered ones.
     Ansi(usize),
+    /// One of the others, up to 255.
+    Other(u8),
 }
 
 impl Part {
@@ -47,8 +52,9 @@ impl Part {
         "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White",
     ];
 
-    fn of(self, colors: &mut TerminalColors) -> &mut u32 {
-        match self {
+    /// `None` for one that the theme may not have.
+    fn of(self, colors: &mut TerminalColors) -> Option<&mut u32> {
+        let color = match self {
             Self::Background => &mut colors.background,
             Self::Text => &mut colors.foreground,
             Self::Cursor => &mut colors.cursor,
@@ -56,19 +62,29 @@ impl Part {
             Self::Selection => &mut colors.selection,
             Self::SelectedText => &mut colors.selection_text,
             Self::Ansi(index) => &mut colors.ansi[index],
+            Self::Other(_) => return None,
+        };
+        Some(color)
+    }
+
+    fn set(self, theme: &mut ThemeFile, color: u32) {
+        if let Self::Other(index) = self {
+            theme.set_numbered(index, Some(color));
+        } else if let Some(place) = self.of(&mut theme.colors) {
+            *place = color;
         }
     }
 }
 
-/// The colors before each change.
+/// The theme before each change.
 #[derive(Default)]
 struct Steps {
-    before: Vec<TerminalColors>,
+    before: Vec<ThemeFile>,
     last: Option<(Part, Instant)>,
 }
 
 impl Steps {
-    fn note(&mut self, part: Part, before: &TerminalColors, now: Instant) {
+    fn note(&mut self, part: Part, before: &ThemeFile, now: Instant) {
         let is_same = self
             .last
             .is_some_and(|(last, at)| last == part && now.duration_since(at) < ONE_STEP);
@@ -78,19 +94,27 @@ impl Steps {
         self.last = Some((part, now));
     }
 
-    fn undo(&mut self) -> Option<TerminalColors> {
+    fn undo(&mut self) -> Option<ThemeFile> {
         self.last = None;
         self.before.pop()
     }
 }
 
+/// A color from 16 to 255, as the windows show it.
+fn shown(index: u8, cx: &App) -> u32 {
+    Theme::get(cx).terminal.numbered(index).unwrap_or_default()
+}
+
 pub struct ThemeEditor {
     screen: WeakEntity<Screen>,
+    /// As it is saved.
     theme: ThemeFile,
-    colors: TerminalColors,
+    changed: ThemeFile,
     steps: Steps,
     name: Entity<InputState>,
     fields: Vec<(Part, Entity<ColorField>)>,
+    /// The color from 16 to 255 that can be changed now.
+    other: Option<(u8, Entity<ColorField>)>,
     problem: Option<SharedString>,
     scroll: ScrollHandle,
 }
@@ -106,33 +130,43 @@ impl ThemeEditor {
         let mut colors = theme.colors.clone();
         let base = Part::BASE.into_iter().flat_map(|(_, parts)| parts);
         let parts = base.chain((0..16).map(Part::Ansi));
-        let fields = parts.map(|part| {
-            let color = *part.of(&mut colors);
-            let field = cx.new(|cx| ColorField::new(color, window, cx));
-            cx.subscribe(&field, move |this, _, ColorPicked(color), cx| {
-                this.set(part, *color, cx)
-            })
-            .detach();
-            (part, field)
+        let fields = parts.filter_map(|part| {
+            let color = *part.of(&mut colors)?;
+            Some((part, Self::color_field(part, color, window, cx)))
         });
         let fields = fields.collect();
         let name = theme.name.clone();
-        show_draft(Some(colors.clone()), cx);
+        show_draft(Some(theme.clone()), cx);
         Self {
             screen,
+            changed: theme.clone(),
             theme,
-            colors,
             steps: Steps::default(),
             name: cx.new(|cx| InputState::new(window, cx).default_value(name)),
             fields,
+            other: None,
             problem: None,
             scroll: ScrollHandle::new(),
         }
     }
 
+    fn color_field(
+        part: Part,
+        color: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<ColorField> {
+        let field = cx.new(|cx| ColorField::new(color, window, cx));
+        cx.subscribe(&field, move |this, _, ColorPicked(color), cx| {
+            this.set(part, *color, cx)
+        })
+        .detach();
+        field
+    }
+
     fn set(&mut self, part: Part, color: u32, cx: &mut Context<Self>) {
-        self.steps.note(part, &self.colors, Instant::now());
-        *part.of(&mut self.colors) = color;
+        self.steps.note(part, &self.changed, Instant::now());
+        part.set(&mut self.changed, color);
         self.show(cx);
         cx.notify();
     }
@@ -141,19 +175,46 @@ impl ThemeEditor {
         let Some(before) = self.steps.undo() else {
             return;
         };
-        self.colors = before;
+        self.changed = before;
         for (part, field) in &self.fields {
-            let color = *part.of(&mut self.colors);
-            field.update(cx, |field, cx| field.set_color(color, window, cx));
+            if let Some(color) = part.of(&mut self.changed.colors) {
+                field.update(cx, |field, cx| field.set_color(*color, window, cx));
+            }
         }
         self.show(cx);
+        self.show_other(window, cx);
         cx.notify();
+    }
+
+    /// The user wants to change this one, from 16 to 255.
+    fn choose_other(&mut self, index: u8, window: &mut Window, cx: &mut Context<Self>) {
+        let color = shown(index, cx);
+        let field = Self::color_field(Part::Other(index), color, window, cx);
+        self.other = Some((index, field));
+        cx.notify();
+    }
+
+    /// The color follows the first 16 again.
+    fn give_back(&mut self, index: u8, window: &mut Window, cx: &mut Context<Self>) {
+        self.steps.before.push(self.changed.clone());
+        self.steps.last = None;
+        self.changed.set_numbered(index, None);
+        self.show(cx);
+        self.show_other(window, cx);
+        cx.notify();
+    }
+
+    fn show_other(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((index, field)) = &self.other {
+            let color = shown(*index, cx);
+            field.update(cx, |field, cx| field.set_color(color, window, cx));
+        }
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.name.read(cx).value().trim().to_owned();
         let saved = match themes_folder() {
-            Some(folder) => save_theme(&self.theme, &name, self.colors.clone(), &folder, cx),
+            Some(folder) => save_theme(&self.theme, &name, self.changed.clone(), &folder, cx),
             None => Err("There is no folder for themes.".to_owned()),
         };
         if let Err(problem) = saved {
@@ -180,7 +241,7 @@ impl ThemeEditor {
 
     /// The window has these colors.
     pub fn show(&self, cx: &mut Context<Self>) {
-        show_draft(Some(self.colors.clone()), cx);
+        show_draft(Some(self.changed.clone()), cx);
     }
 
     /// The window has its own theme again.
@@ -202,6 +263,58 @@ impl ThemeEditor {
         let fields = parts.into_iter().filter_map(|part| self.field(part));
         let fields: Vec<_> = fields.collect();
         setting_row(title).control(div().flex().gap(px(12.)).children(fields))
+    }
+
+    /// A square for each color from 16 to 255, and the one that the user chose.
+    fn others(&self, cx: &mut Context<Self>) -> Card {
+        let text = Theme::get(cx).surfaces.text;
+        let chosen = self.other.as_ref().map(|(index, _)| *index);
+        let square = |index: u8| {
+            let edge = match chosen == Some(index) {
+                true => text,
+                false => transparent_black(),
+            };
+            div()
+                .id(usize::from(index))
+                .size(SQUARE)
+                .rounded(px(3.))
+                .border_2()
+                .border_color(edge)
+                .bg(rgb(shown(index, cx)))
+                .when(self.changed.chooses(index), |square| {
+                    square
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(div().size(px(4.)).rounded(px(2.)).bg(text))
+                })
+        };
+        let squares: Vec<_> = (16..=255).map(square).collect();
+        let squares = (16..=255).zip(squares).map(|(index, square)| {
+            square.on_click(
+                cx.listener(move |this, _, window, cx| this.choose_other(index, window, cx)),
+            )
+        });
+        let squares: Vec<_> = squares.collect();
+        let grid = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(2.6))
+            .p(px(10.))
+            .children(squares);
+        let row = self.other.as_ref().map(|(index, field)| {
+            let index = *index;
+            let row = setting_row(format!("Color {index}")).control(field.clone());
+            match self.changed.chooses(index) {
+                true => row.on_reset(
+                    cx.listener(move |this, _, window, cx| this.give_back(index, window, cx)),
+                ),
+                false => row.about("It follows the first 16 until you change it."),
+            }
+        });
+        let hint = "The others follow the first 16. A dot is on the ones that do not.";
+        let row = row.unwrap_or_else(|| setting_row("Choose one to change it").about(hint));
+        card().child(row).child(grid)
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -236,7 +349,7 @@ impl ThemeEditor {
 impl Render for ThemeEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let name = text_box(&self.name, px(220.), window, cx);
-        let sample = preview(&self.colors).h(px(64.));
+        let sample = preview(&self.changed.colors).h(px(64.));
         let first = card()
             .child(setting_row("Name").control(name))
             .child(div().p(px(10.)).child(sample));
@@ -256,7 +369,8 @@ impl Render for ThemeEditor {
             .child(card_section(
                 "Numbered colors, normal and bright",
                 card().children(numbered),
-            ));
+            ))
+            .child(card_section("Colors 16 to 255", self.others(cx)));
         let page = div()
             .id("editor")
             .size_full()
@@ -284,20 +398,26 @@ mod tests {
     #[test]
     fn a_slider_is_one_step_to_undo() {
         let themes = Themes::default();
-        let mut colors = themes.find("Nord").expect("a theme").colors.clone();
-        let first = colors.clone();
+        let mut theme = themes.find("Nord").expect("a theme").clone();
+        let first = theme.clone();
         let (mut steps, start) = (Steps::default(), Instant::now());
         let mut set = |part: Part, color: u32, after: u64| {
             let now = start + Duration::from_millis(after);
-            steps.note(part, &colors, now);
-            *part.of(&mut colors) = color;
+            steps.note(part, &theme, now);
+            part.set(&mut theme, color);
         };
         set(Part::Text, 1, 0);
         set(Part::Text, 2, 100);
         set(Part::Text, 3, 200);
         set(Part::Ansi(3), 4, 300);
+        set(Part::Other(99), 5, 400);
         let before = steps.undo().expect("a step");
-        assert_eq!((before.foreground, before.ansi[3]), (3, first.ansi[3]));
+        assert_eq!((before.colors.ansi[3], before.chooses(99)), (4, false));
+        let before = steps.undo().expect("a step");
+        assert_eq!(
+            (before.colors.foreground, before.colors.ansi[3]),
+            (3, first.colors.ansi[3])
+        );
         assert_eq!(steps.undo(), Some(first));
         assert_eq!(steps.undo(), None);
     }

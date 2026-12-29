@@ -61,6 +61,7 @@ Pristine import commit: `chore(vendor): import gpui-pre 0.3.14`
 | G20 | `feat(vendor): say whether a font family is there` *(dinorex)* | Adds `TextSystem::has_family`. |
 | G21 | `feat(vendor): show what a parsed SVG holds` *(dinorex)* | Adds `ParsedSvg::tree`. | A small SVG can ask for a huge pattern or for many layers, and an allocation that fails stops the app: `dinorex` counts them before it draws. | **Missing** (the field is private). | `dinorex` `look::svg` tests. | Upstream limits the memory of a drawing. |
 | G22 | `test(vendor): let tests open files` *(dinorex)* | `TestPlatform::open_with_system` does nothing instead of `unimplemented!()`. | A test of what the app says after it opened a file. | **Missing**. | `dinorex` `live::files` tests. | Upstream implements it. |
+| G24 | `feat(vendor): limit the frames per second` *(dinorex)* | Adds `App::set_least_frame_interval`, one more minimum for the `FramePacer` of every window. | A setting of the user, to save power. | **Missing**. | `dinorex-ui` applies the setting `interface.rendering.most_frames`. | Upstream adds a limit for the whole app. |
 
 ---
 

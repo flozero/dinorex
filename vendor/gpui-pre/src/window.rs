@@ -1975,7 +1975,10 @@ impl Window {
                     mem::take(&mut deferred_force_render) || request_frame_options.force_render;
 
                 let power_state = handle
-                    .update(&mut cx, |_, _, cx| (cx.thermal_state(), cx.power_mode()))
+                    .update(&mut cx, |_, _, cx| {
+                        let limit = cx.least_frame_interval();
+                        (cx.thermal_state(), cx.power_mode(), limit)
+                    })
                     .with_context(|| {
                         format!(
                             "reading power state for frame request for window {:?}",
@@ -2000,8 +2003,8 @@ impl Window {
                 let should_throttle = !request_frame_options.require_presentation;
                 let inactive_without_high_rate_input =
                     should_throttle && !active.get() && !high_rate_input;
-                let (thermal_state, power_mode) =
-                    power_state.unwrap_or((ThermalState::Nominal, crate::PowerMode::Unknown));
+                let (thermal_state, power_mode, limit) =
+                    power_state.unwrap_or((ThermalState::Nominal, crate::PowerMode::Unknown, None));
                 let min_frame_interval = minimum_frame_interval(
                     should_throttle,
                     inactive_without_high_rate_input,
@@ -2011,6 +2014,8 @@ impl Window {
                     thermal_state,
                     power_mode,
                 );
+                // DINOREX: see `App::set_least_frame_interval`.
+                let min_frame_interval = min_frame_interval.max(limit.filter(|_| should_throttle));
                 let animation_frame_interval = scene_animation_interval
                     .get()
                     .filter(|interval| !has_demand_besides_animation && !interval.is_zero());

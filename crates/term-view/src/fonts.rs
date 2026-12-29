@@ -16,6 +16,9 @@ use crate::styles::Style;
 const MADE_BOLD: &str = "~bold";
 const MADE_ITALIC: &str = "~ital";
 
+/// How much heavier than the rest bold text is.
+const BOLDER: f32 = 300.0;
+
 /// Comes with dinorex.
 const BUNDLED: &str = "JetBrains Mono";
 /// Where the characters come from that no font of the user has.
@@ -49,7 +52,11 @@ impl Fonts {
             let bold = bold && styles.bold();
             let italic = italic && styles.italic() || regular.is_italic;
             let weight = regular.weight;
-            let weight = if bold { weight.max(700.0) } else { weight };
+            let weight = if bold {
+                (weight + BOLDER).min(900.0)
+            } else {
+                weight
+            };
             let mut font = Font {
                 family: family.clone(),
                 features: FontFeatures::default(),

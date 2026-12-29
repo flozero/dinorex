@@ -113,7 +113,12 @@ pub fn rewrite(text: &str, before: &ThemeFile, after: &ThemeFile) -> Result<Stri
     let mut changed = lines(after);
     let mut kept = changed.clone();
     changed.retain(|line| !old.contains(line));
-    let text = put(text, &changed);
+    let gone = before.given.iter().map(|(index, _)| *index);
+    let gone = gone.filter(|index| *index >= 16 && !after.chooses(*index));
+    let gone: Vec<_> = gone.map(|index| format!("palette = {index}=")).collect();
+    let is_gone = |line: &&str| start(line).is_some_and(|start| gone.contains(&start));
+    let left: Vec<_> = text.lines().filter(|line| !is_gone(line)).collect();
+    let text = put(&left.join("\n"), &changed);
     // A color that the file does not have is the same as another one. It does not follow that one:
     // the user saw it stay.
     let new = in_file(&text)?;
@@ -196,6 +201,20 @@ palette = 20 = #00aa00
         let again = parse("Mine", &write(&theme)).unwrap();
         assert_eq!(again.colors, theme.colors);
         assert!(again.given.contains(&(20, 0x00aa00)));
+    }
+
+    #[test]
+    fn a_color_from_16_is_changed_alone_and_given_back() {
+        let before = parse("Mine", TEXT).unwrap();
+        let mut after = before.clone();
+        after.set_numbered(20, None);
+        after.set_numbered(200, Some(0x123456));
+        let text = rewrite(TEXT, &before, &after).unwrap();
+        assert!(!text.contains("palette = 20"));
+        assert!(text.contains("palette = 200=#123456"));
+        assert!(text.contains("# A comment = here") && text.contains("font-size = 13"));
+        let again = parse("Mine", &text).unwrap();
+        assert!(again.chooses(200) && !again.chooses(20));
     }
 
     #[test]

@@ -71,6 +71,7 @@ pub struct Settings {
     pub window_transparency: f32,
     pub density: Density,
     pub animation: AnimationStyle,
+    pub most_frames: MostFrames,
 
     /// The names of themes. See [`crate::themes`].
     pub light_theme: SharedString,
@@ -219,6 +220,7 @@ impl Default for Settings {
             window_transparency: 0.,
             density: Density::default(),
             animation: AnimationStyle::default(),
+            most_frames: MostFrames::default(),
 
             light_theme: crate::themes::DEFAULT_LIGHT.into(),
             dark_theme: crate::themes::DEFAULT_DARK.into(),

@@ -8,12 +8,14 @@ use crate::keymap::{self, Binding, Key, Press, readable_keys};
 use crate::palette::{Heard, Recorder, bindings_of, origin};
 use dinorex_ui::controls::{button, card, marked_text, search_box, setting_row, sheet};
 use dinorex_ui::{
-    Icon, PillKind, ShowBar, TextRole, Theme, Tooltip, Typography, icon_button, keycap, scroll_bar,
+    Icon, Notice, NoticeKind, PillKind, ShowBar, TextRole, Theme, Tooltip, Typography, icon_button,
+    keycap, scroll_bar,
 };
 use gpui::{
-    AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, Pixels, Render, ScrollStrategy, SharedString, Styled,
-    UniformListScrollHandle, WeakEntity, Window, div, prelude::*, px, uniform_list,
+    AnyElement, App, AppContext, ClipboardItem, Context, Entity, FocusHandle, Focusable,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render, ScrollStrategy,
+    SharedString, Styled, UniformListScrollHandle, WeakEntity, Window, div, prelude::*, px,
+    uniform_list,
 };
 use gpui_base::input::{InputEvent, InputState};
 use std::rc::Rc;
@@ -318,8 +320,12 @@ impl ShortcutsPage {
             button("init-lua", "Open init.lua", PillKind::Quiet)
                 .on_click(move |_, _, cx| open_file(&file, cx))
         });
+        let has_changes = keymap::get(cx).has_changes();
+        let copy = button("copy-lua", "Copy as Lua", PillKind::Quiet)
+            .disabled(!has_changes)
+            .on_click(|_, _, cx| copy_as_lua(cx));
         let reset = button("reset-all", "Reset All…", PillKind::Quiet)
-            .disabled(!keymap::get(cx).has_changes())
+            .disabled(!has_changes)
             .on_click(cx.listener(|this, _, window, cx| {
                 let page = cx.weak_entity();
                 let question = Question {
@@ -350,6 +356,7 @@ impl ShortcutsPage {
             .child(press)
             .child(div().flex_1())
             .children(config)
+            .child(copy)
             .child(reset)
     }
 
@@ -562,6 +569,19 @@ impl Render for ShortcutsPage {
                     .children(nothing),
             )
     }
+}
+
+/// Copies the changes of the user, to paste them in `init.lua`.
+pub fn copy_as_lua(cx: &mut App) {
+    let lines = keymap::get(cx).as_lua();
+    let notice = match lines.is_empty() {
+        true => Notice::new(NoticeKind::Info, "No Shortcut of Yours to Copy"),
+        false => {
+            cx.write_to_clipboard(ClipboardItem::new_string(lines));
+            Notice::new(NoticeKind::Done, "Shortcuts Copied").detail("Paste them in init.lua.")
+        }
+    };
+    crate::shell::notify(notice, cx);
 }
 
 fn is_of_config(binding: &Binding) -> bool {
