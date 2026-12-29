@@ -509,7 +509,8 @@ fn only_a_yes_gives_the_clipboard(cx: &mut TestAppContext) {
 fn a_large_paste_does_not_block_what_follows(cx: &mut TestAppContext) {
     let ([side, _], cx) = open(["", ""], cx);
     side.inputs.try_iter().for_each(drop);
-    let large = ClipboardItem::new_string("x".repeat(1_500_000));
+    // Each quote takes two bytes on its way.
+    let large = ClipboardItem::new_string("\"".repeat(600_000));
     side.view.update(cx, |view, cx| {
         view.paste_from(gpui::Task::ready(Some(large)), None, cx);
         view.type_input(text("b"), cx);

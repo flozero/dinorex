@@ -14,6 +14,7 @@ pub fn tell(error: &Error, cx: &mut App) {
 
 pub fn notice(error: &Error) -> Notice {
     let why = match error {
+        Error::TooLarge { .. } => "The text is too large for the Rex server.".into(),
         Error::Server { message, .. } if !message.is_empty() => sentence(message),
         error => sentence(error),
     };
@@ -32,7 +33,9 @@ pub fn matters(action: &str, error: &Error) -> bool {
         "session.focus_window",
         "session.resize_pane",
     ];
-    !QUIET.contains(&action) && !is_gone(error)
+    // A paste that did not leave.
+    let is_lost = matches!(error, Error::TooLarge { .. });
+    is_lost || (!QUIET.contains(&action) && !is_gone(error))
 }
 
 /// What it was about has just closed: there is nothing more to say.
@@ -70,6 +73,8 @@ mod tests {
         assert!(!matters("session.set_label", &refused("not_found")));
         assert!(!matters("block.event", &refused("invalid")));
         assert!(!matters("session.focus_block", &Error::ConnectionLost));
+        let method = "block.event".to_string();
+        assert!(matters("block.event", &Error::TooLarge { method }));
     }
 
     #[test]

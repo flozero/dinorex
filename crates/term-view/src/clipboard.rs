@@ -13,9 +13,6 @@ use crate::paste;
 use crate::prompt::Prompt;
 use crate::view::{TerminalEvent, TerminalView};
 
-/// The server does not take a larger one as an input: it goes another way.
-const LARGEST_INPUT: usize = 1_000_000;
-
 impl TerminalView {
     pub(crate) fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         let text = self.terminal.selected_text();
@@ -126,7 +123,7 @@ impl TerminalView {
     /// Nothing is asked any more.
     pub(crate) fn paste_now(&mut self, text: String, cx: &mut Context<Self>) {
         self.before_typing(cx);
-        if text.len() <= LARGEST_INPUT {
+        if self.rex.takes_paste(&text) {
             return self.terminal.input(&Input::Paste(text));
         }
         self.terminal.clear_selection();
