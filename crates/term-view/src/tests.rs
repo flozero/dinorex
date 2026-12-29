@@ -5,6 +5,7 @@ mod find;
 mod held_keys;
 mod typed_path;
 
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -51,7 +52,7 @@ fn open<'a>(
         crate::bind(cx);
     });
     let options = Options {
-        socket: "/nowhere/rex.sock".into(),
+        address: PathBuf::from("/nowhere/rex.sock").into(),
         ..Options::default()
     };
     let (rex, _) = Rex::start(options).unwrap();

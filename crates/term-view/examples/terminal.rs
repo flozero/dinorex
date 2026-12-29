@@ -111,7 +111,7 @@ fn main() {
 
 async fn start(args: Args, cx: &mut AsyncApp) -> rex_client::Result<()> {
     let (rex, mut updates) = Rex::start(Options {
-        socket: args.socket.clone(),
+        address: args.socket.as_path().into(),
         name: "dinorex terminal example".into(),
         ..Default::default()
     })?;
