@@ -51,6 +51,8 @@ pub struct Core {
     /// The first id of each tab created here, by the one of the server.
     first_ids: HashMap<WindowId, WindowId>,
     server_start: ServerStart,
+    /// Whether the app had its chance to open a first session by itself.
+    welcomed: bool,
 }
 
 /// Things that were closed together.
@@ -91,6 +93,7 @@ impl Core {
             created: Default::default(),
             first_ids: Default::default(),
             server_start: Default::default(),
+            welcomed: false,
         });
         core.update(cx, |core, cx| {
             core.cut(cx);
@@ -215,6 +218,11 @@ impl Core {
         if self.results.show(window) {
             cx.notify();
         }
+    }
+
+    /// True the first time only, whatever window asks.
+    pub fn welcome(&mut self) -> bool {
+        !std::mem::replace(&mut self.welcomed, true)
     }
 
     pub fn server_start(&self) -> &ServerStart {

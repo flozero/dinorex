@@ -45,8 +45,6 @@ pub struct Workspace {
     server: Option<Arc<Server>>,
     /// The sessions shown before, the last one at the end.
     recent: Vec<SessionId>,
-    /// Whether the app had its chance to open a first session by itself.
-    welcomed: bool,
     selection: Selection,
     /// The tab or session the open menu is about. Actions prefer it to the active tab.
     target: Option<Named>,
@@ -109,7 +107,6 @@ impl Workspace {
             awaited: None,
             server: None,
             recent: Vec::new(),
-            welcomed: false,
             selection: Selection::default(),
             target: None,
             rename: None,
@@ -256,10 +253,10 @@ impl Workspace {
         if gone && state.is_connected() {
             let next = self.recent.pop();
             self.session = next.or_else(|| Some(state.sessions.first()?.id.clone()));
-            if self.session.is_none() && !self.welcomed {
+            let welcome = self.core.update(cx, |core, _| core.welcome());
+            if self.session.is_none() && welcome {
                 self.new_session(None, cx);
             }
-            self.welcomed = true;
         }
 
         // For the other windows: what this one shows decides who follows the server.

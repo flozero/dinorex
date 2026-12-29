@@ -423,3 +423,17 @@ fn output_is_still_news_after_a_cut(cx: &mut TestAppContext) {
     app.rest();
     assert_eq!(app.asked(0), Some(closing));
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn several_windows_open_one_first_session(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let windows = vec![WindowMemory::default(); 3];
+    let mut app = TestApp::open(&server.socket(), windows, cx);
+    app.rest();
+    let sessions = app.state().sessions;
+    assert_eq!(sessions.len(), 1);
+    for window in 0..3 {
+        assert_eq!(app.tab(window), sessions[0].active_window);
+    }
+}
