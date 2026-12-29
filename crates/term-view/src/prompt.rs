@@ -57,14 +57,7 @@ impl Prompt {
         };
         let mut shown = Vec::new();
         for line in text.lines().take(LINES_SHOWN) {
-            let visible = |character: char| {
-                if character.is_control() {
-                    ' '
-                } else {
-                    character
-                }
-            };
-            shown.push(line.chars().map(visible).collect::<String>().into());
+            shown.push(visible(line));
         }
         let more = text.lines().count().saturating_sub(LINES_SHOWN);
         if more > 0 {
@@ -79,11 +72,19 @@ fn target_details(target: &Target) -> Vec<SharedString> {
     if let Target::File { path, .. } = target
         && let (Some(name), Some(folder)) = (path.file_name(), path.parent())
     {
-        let name = name.to_string_lossy().into_owned();
-        let folder = folder.to_string_lossy().into_owned();
-        return vec![name.into(), folder.into()];
+        let (name, folder) = (name.to_string_lossy(), folder.to_string_lossy());
+        return vec![visible(&name), visible(&folder)];
     }
-    vec![target_text(target).into()]
+    vec![visible(&target_text(target))]
+}
+
+/// Without the characters that hide or move the ones around them.
+fn visible(line: &str) -> SharedString {
+    let hides = |character: char| {
+        let turns = matches!(character, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+        character.is_control() || turns
+    };
+    line.replace(hides, " ").into()
 }
 
 impl TerminalView {
@@ -228,7 +229,7 @@ mod tests {
 
     #[test]
     fn hidden_characters_do_not_reach_the_card() {
-        let details = Prompt::Paste("a\x1bb\rc".into()).details();
-        assert_eq!(details, ["a b", "c"]);
+        let details = Prompt::Paste("a\x1bb\u{202E}\rc".into()).details();
+        assert_eq!(details, ["a b ", "c"]);
     }
 }
