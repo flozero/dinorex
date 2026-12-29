@@ -111,6 +111,9 @@ fn names(raw: &Raw) -> Vec<Key> {
         (Some(name), None) => add(raw.mods, name),
         _ => {}
     }
+    if let Some(name) = special(raw, typed) {
+        add(raw.mods, name);
+    }
     // The third level of the layout types something else: the key is not its first character.
     let is_third_level = !raw.mods.shift
         && raw.unshifted.is_some_and(|first| first.is_ascii())
@@ -178,6 +181,29 @@ fn digit(raw: &Raw) -> Option<char> {
     typed.or(raw.unshifted.filter(char::is_ascii_digit))
 }
 
+/// The name of a key that is known by its place only, and of a key of the keypad when Num Lock is
+/// off.
+fn special(raw: &Raw, typed: Option<char>) -> Option<Name> {
+    if typed.is_some() {
+        return None;
+    }
+    let name = match raw.place {
+        "numpad_0" => "numpad_insert",
+        "numpad_1" => "numpad_end",
+        "numpad_2" => "numpad_down",
+        "numpad_3" => "numpad_page_down",
+        "numpad_4" => "numpad_left",
+        "numpad_5" => "numpad_begin",
+        "numpad_6" => "numpad_right",
+        "numpad_7" => "numpad_home",
+        "numpad_8" => "numpad_up",
+        "numpad_9" => "numpad_page_up",
+        "numpad_decimal" => "numpad_delete",
+        place => place,
+    };
+    named(name)
+}
+
 /// The key when it is one character.
 fn character(key: &str) -> Option<char> {
     let sign = match key {
@@ -196,8 +222,6 @@ fn character(key: &str) -> Option<char> {
 /// Some keys have another name in GPUI.
 fn gpui_name(key: &str) -> &str {
     match key {
-        "back" => "browser_back",
-        "forward" => "browser_forward",
         "menu" => "context_menu",
         "print" => "print_screen",
         _ => key,

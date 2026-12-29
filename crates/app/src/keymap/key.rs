@@ -17,7 +17,7 @@ pub struct Mods {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Name {
     Char(char),
-    /// A key without character, by one of `NAMES`.
+    /// A key without character, by one of `NAMES`, `FUNCTION_KEYS` or `SPECIAL_KEYS`.
     Named(&'static str),
     /// A place, by the name that Rex gives it: `key_d`.
     Place(String),
@@ -30,7 +30,7 @@ pub struct Key {
 }
 
 /// The keys without character, by the names of the server, then what people read.
-const NAMES: [(&str, &str); 23] = [
+const NAMES: [(&str, &str); 21] = [
     ("enter", "Enter"),
     ("esc", "Esc"),
     ("tab", "Tab"),
@@ -49,8 +49,6 @@ const NAMES: [(&str, &str); 23] = [
     ("caps_lock", "Caps Lock"),
     ("context_menu", "Menu"),
     ("print_screen", "Print Screen"),
-    ("browser_back", "Back"),
-    ("browser_forward", "Forward"),
     ("copy", "Copy"),
     ("cut", "Cut"),
     ("paste", "Paste"),
@@ -76,6 +74,45 @@ const SIGNS: [(&str, char); 11] = [
     ("slash", '/'),
 ];
 
+/// Their names and their places are the same.
+const SPECIAL_KEYS: [&str; 34] = [
+    "browser_back",
+    "browser_forward",
+    "browser_home",
+    "browser_refresh",
+    "browser_search",
+    "browser_stop",
+    "browser_favorites",
+    "media_play_pause",
+    "media_stop",
+    "media_track_next",
+    "media_track_previous",
+    "media_select",
+    "audio_volume_up",
+    "audio_volume_down",
+    "audio_volume_mute",
+    "launch_mail",
+    "eject",
+    "help",
+    "sleep",
+    "pause",
+    "intl_backslash",
+    "intl_ro",
+    "intl_yen",
+    // The keypad with Num Lock off.
+    "numpad_up",
+    "numpad_down",
+    "numpad_left",
+    "numpad_right",
+    "numpad_home",
+    "numpad_end",
+    "numpad_page_up",
+    "numpad_page_down",
+    "numpad_insert",
+    "numpad_delete",
+    "numpad_begin",
+];
+
 /// A key without character.
 pub fn named(name: &str) -> Option<Name> {
     let name = match name {
@@ -83,7 +120,8 @@ pub fn named(name: &str) -> Option<Name> {
         "return" => "enter",
         _ => name,
     };
-    let known = NAMES.iter().map(|(known, _)| *known).chain(FUNCTION_KEYS);
+    let known = NAMES.iter().map(|(known, _)| *known);
+    let known = known.chain(FUNCTION_KEYS).chain(SPECIAL_KEYS);
     known
         .into_iter()
         .find(|known| *known == name)
@@ -128,14 +166,21 @@ impl Name {
             Self::Char(character) => character.to_uppercase().to_string(),
             Self::Named(name) => {
                 let known = NAMES.iter().find(|(known, _)| known == name);
-                known.map_or_else(|| name.to_uppercase(), |(_, text)| (*text).to_owned())
+                known.map_or_else(|| words(name), |(_, text)| (*text).to_owned())
             }
             Self::Place(place) => match us_character(place) {
                 Some(character) => character.to_uppercase().to_string(),
-                None => place.replace('_', " "),
+                None => words(place),
             },
         }
     }
+}
+
+/// `media_stop` is read as `Media Stop`.
+fn words(name: &str) -> String {
+    let capital = |word: &str| word[..1].to_uppercase() + &word[1..];
+    let words: Vec<_> = name.split('_').map(capital).collect();
+    words.join(" ")
 }
 
 impl Key {
@@ -221,7 +266,7 @@ fn parse_name(name: &str) -> Option<Name> {
 
 /// `KeyD`, in small letters, is `key_d` for Rex.
 fn place(code: &str) -> Option<String> {
-    const OTHERS: [&str; 26] = [
+    const OTHERS: [&str; 25] = [
         "enter",
         "escape",
         "tab",
@@ -240,7 +285,6 @@ fn place(code: &str) -> Option<String> {
         "caps_lock",
         "context_menu",
         "print_screen",
-        "intl_backslash",
         "numpad_enter",
         "numpad_add",
         "numpad_subtract",
@@ -258,7 +302,7 @@ fn place(code: &str) -> Option<String> {
         }
     }
     let signs = SIGNS.iter().map(|(name, _)| *name);
-    let mut places = signs.chain(OTHERS).chain(FUNCTION_KEYS);
+    let mut places = signs.chain(OTHERS).chain(FUNCTION_KEYS).chain(SPECIAL_KEYS);
     let found = places.find(|name| name.replace('_', "") == code);
     found.map(str::to_owned)
 }
@@ -312,6 +356,8 @@ mod tests {
             ("ctrl+[", "ctrl+["),
             ("shift+F12", "shift+f12"),
             ("ctrl+PageUp", "ctrl+pageup"),
+            ("ctrl+Media_Stop", "ctrl+media_stop"),
+            ("[IntlRo]", "[IntlRo]"),
         ];
         for (written, spelling) in same {
             assert_eq!(key(written).to_string(), spelling);
@@ -339,6 +385,8 @@ mod tests {
         assert_eq!(key("ctrl+shift+pageup").readable(), "Ctrl+Shift+Page Up");
         assert_eq!(key("ctrl+shift+[Digit1]").readable(), "Ctrl+Shift+1");
         assert_eq!(key("alt+t").readable(), "Alt+T");
+        assert_eq!(key("ctrl+f5").readable(), "Ctrl+F5");
+        assert_eq!(key("media_stop").readable(), "Media Stop");
         let sequence = Key::parse_all("ctrl+b>c").unwrap();
         assert_eq!(readable(&sequence), "Ctrl+B C");
     }
