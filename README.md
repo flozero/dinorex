@@ -41,7 +41,7 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 
 ## Not there yet
 
-- A filter of the hosts in the sidebar, and icons for them
+- Icons for the hosts
 - The list of hosts of the `rex` command: dinorex has its own
 
 ## Install
@@ -173,6 +173,10 @@ With Remote control on, in the settings, scripts can use the app. `rex client ls
 The list is in `~/.config/dinorex/hosts.json`, without any password: dinorex never keeps one, and asks again.
 
 A server on another computer cannot control dinorex, whatever Remote control says. It opens no file here, and a link or a look at your clipboard needs your click.
+
+dinorex remembers which server each host is. When another one answers at the address, or when two hosts are the same server, it asks you before it connects. A window stays on its host when the host is disconnected.
+
+`Show Only This Host`, in the menu of a host in the sidebar, leaves out the others.
 
 ### Settings
 
