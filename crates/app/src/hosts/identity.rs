@@ -13,8 +13,13 @@ use rex_client::{Address, ConnectionState, Error};
 pub struct Doubt {
     /// Which server it says it is.
     pub(super) claimed: String,
-    /// The host of the list that is this server too. `None`: it is only not the one of before.
+    /// The host of the list that is this server too.
     pub twin: Option<String>,
+    /// It is not the one that this host was until now.
+    pub is_new: bool,
+    /// The host that has terminals on this server, as it says. They go straight there once the user
+    /// agrees.
+    pub named_by: Option<String>,
 }
 
 /// The server that answers in place of the one that the client expects.
@@ -32,11 +37,26 @@ fn run_of(host: &Host, cx: &App) -> Option<(String, String)> {
     Some((server.host_id.clone()?, server.instance_id.clone()))
 }
 
+/// Whether this host has blocks on the server of this id, as it says. Its own do not count.
+fn names(host: &Host, host_id: &str, cx: &App) -> bool {
+    let Some(state) = host.core.as_ref().map(|core| core.read(cx).state()) else {
+        return false;
+    };
+    let own = state
+        .server
+        .as_ref()
+        .and_then(|server| server.host_id.as_deref());
+    let mut blocks = state.sessions.iter().flat_map(|session| session.blocks());
+    own != Some(host_id) && blocks.any(|block| block.host_id.as_deref() == Some(host_id))
+}
+
 impl Hosts {
-    /// `None` when there is nothing to ask: it is the first time, or it is the known one.
-    fn doubt(&self, host: &Host, claimed: &str) -> Option<Doubt> {
-        let known = &host.saved.as_ref()?.host_id;
-        if known == claimed {
+    /// `None` when there is nothing to ask: it is the first time, or it is the known one, and no
+    /// other host has something there.
+    fn doubt(&self, host: &Host, claimed: &str, cx: &App) -> Option<Doubt> {
+        let saved = host.saved.as_ref()?;
+        let is_known = saved.host_id == claimed;
+        if is_known && (saved.vouched || claimed.is_empty()) {
             return None;
         }
         let is_twin = |other: &&Host| {
@@ -44,23 +64,32 @@ impl Hosts {
                 Some(saved) => &saved.host_id,
                 None => &self.file.this_computer,
             };
-            other.id != host.id && !claimed.is_empty() && id == claimed
+            !is_known && other.id != host.id && !claimed.is_empty() && id == claimed
         };
         let twin = self.list.iter().find(is_twin);
-        (twin.is_some() || !known.is_empty()).then(|| Doubt {
+        let mut others = self.list.iter().filter(|other| other.id != host.id);
+        let named_by = others.find(|other| names(other, claimed, cx));
+        let is_new = !is_known && !saved.host_id.is_empty();
+        (is_new || twin.is_some() || named_by.is_some()).then(|| Doubt {
             claimed: claimed.to_owned(),
+            is_new,
             twin: twin.map(|twin| twin.name().into()),
+            named_by: named_by.map(|other| other.name().into()),
         })
     }
 
     /// How this host is doing, with what only the list can tell.
     pub(super) fn status_with(&self, host: &Host, core: &Entity<Core>, cx: &App) -> HostStatus {
         let core = core.read(cx);
-        match stranger(core) {
-            Some(claimed) => match self.doubt(host, claimed) {
-                Some(doubt) => HostStatus::Doubt(doubt),
-                None => HostStatus::Connecting,
-            },
+        let stranger = stranger(core);
+        let server = core.state().server.as_ref();
+        let server = server.filter(|_| core.state().is_connected());
+        let claimed = stranger.or_else(|| server?.host_id.as_deref());
+        if let Some(doubt) = claimed.and_then(|claimed| self.doubt(host, claimed, cx)) {
+            return HostStatus::Doubt(doubt);
+        }
+        match stranger {
+            Some(_) => HostStatus::Connecting,
             None => HostStatus::of(core),
         }
     }
@@ -69,15 +98,18 @@ impl Hosts {
     pub fn accept(&mut self, id: &HostId, doubt: &Doubt, cx: &mut Context<Self>) {
         self.want(id);
         if let Some(index) = self.position(id) {
-            self.know(index, doubt.claimed.clone(), cx);
+            self.know(index, doubt.claimed.clone(), doubt.named_by.is_some(), cx);
         }
     }
 
-    fn know(&mut self, index: usize, host_id: String, cx: &mut Context<Self>) {
+    fn know(&mut self, index: usize, host_id: String, vouched: bool, cx: &mut Context<Self>) {
         let host = &mut self.list[index];
         if let (Some(saved), Some(core)) = (&mut host.saved, &host.core) {
             saved.host_id.clone_from(&host_id);
-            core.read(cx).rex().expect(host_id);
+            saved.vouched = vouched;
+            let rex = core.read(cx).rex();
+            rex.vouch(vouched);
+            rex.expect(host_id);
             self.save(cx);
         }
     }
@@ -106,8 +138,9 @@ impl Hosts {
             let address = address.and_then(|address| address.with_https());
             let claimed = stranger(core).filter(|claimed| saved.host_id != *claimed);
             let claimed = claimed.map(str::to_owned);
-            if let Some(claimed) = claimed.filter(|claimed| self.doubt(host, claimed).is_none()) {
-                self.know(index, claimed, cx);
+            let claimed = claimed.filter(|claimed| self.doubt(host, claimed, cx).is_none());
+            if let Some(claimed) = claimed {
+                self.know(index, claimed, false, cx);
             }
             if let (Some(address), Some(saved)) = (address, &mut self.list[index].saved) {
                 saved.address = address.to_string();
@@ -137,6 +170,15 @@ impl Hosts {
         let twin = self.list[twin].id.clone();
         self.leave(index, cx);
         self.list[index].same_as = Some(twin);
+    }
+
+    /// A window opens on this host: it is connected even if another address leads to its server.
+    pub(super) fn leave_twin(&mut self, id: &HostId, cx: &mut Context<Self>) {
+        if let Some(index) = self.position(id)
+            && self.list[index].same_as.take().is_some()
+        {
+            self.follow(index, cx);
+        }
     }
 
     /// The host that these waited for is gone, or does not answer any more.

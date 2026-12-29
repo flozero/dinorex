@@ -188,12 +188,14 @@ fn remote_buttons(
         button(label, PillKind::Quiet, cx).on_click(move |_, _, cx| hosts::show(&host, cx))
     };
     let mut buttons = match status {
-        Some(HostStatus::Disconnected) => vec![change("Connect", Hosts::connect)],
+        Some(HostStatus::Disconnected | HostStatus::SameAs(_)) => {
+            vec![change("Connect", Hosts::connect)]
+        }
         Some(status) if status.can_retry() => {
             vec![change("Try Again", Hosts::retry), show("Details…")]
         }
         Some(HostStatus::Asks(_) | HostStatus::Doubt(_)) => vec![show("Answer…")],
-        Some(HostStatus::Waits(_)) => vec![show("Details…")],
+        Some(HostStatus::Waits(_) | HostStatus::Failed(_)) => vec![show("Details…")],
         _ => vec![],
     };
     let is_off = matches!(

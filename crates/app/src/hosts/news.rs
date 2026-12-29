@@ -73,7 +73,7 @@ fn tell(hosts: &Entity<Hosts>, id: &HostId, status: &HostStatus, cx: &mut App) {
         ),
         HostStatus::Doubt(_) => (
             NoticeKind::Warning,
-            format!("Is It Still {name}?"),
+            format!("Is It Really {name}?"),
             "Answer",
         ),
         HostStatus::Waits(_) => (NoticeKind::Info, format!("{name} Is Waiting"), "Show"),

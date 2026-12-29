@@ -127,6 +127,11 @@ fn shell_here(cx: &App) -> BlockSpec {
 impl Core {
     /// The client of the server of this computer.
     pub fn start(options: Options, marks: Marks, cx: &mut App) -> Result<Entity<Self>> {
+        let options = Options {
+            // No other user can be behind the socket.
+            vouched: options.same_computer,
+            ..options
+        };
         Self::start_host(options, hosts::HERE, marks, cx)
     }
 

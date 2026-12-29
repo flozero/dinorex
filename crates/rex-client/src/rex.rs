@@ -43,6 +43,8 @@ pub struct Options {
     /// The `host_id` that the server must have. With another one, the connection ends in
     /// [`Error::OtherServer`]. Empty: not known yet, or a server without id. `None`: any will do.
     pub expects: Option<String>,
+    /// See [`Rex::vouch`].
+    pub vouched: bool,
     /// False for a client that never connects: it only stands for a server that is not connected.
     pub connects: bool,
     /// The newest revision to use. Lower it only to test what an older server gives.
@@ -59,6 +61,7 @@ impl Default for Options {
             same_computer: true,
             peers: Peers::default(),
             expects: None,
+            vouched: false,
             connects: true,
             api_revision: API_REVISION,
         }
@@ -100,6 +103,7 @@ impl Rex {
             update_sender,
             outbox,
         ));
+        shared.vouched.store(options.vouched, Ordering::Relaxed);
         shared.peers.join(&shared);
         let (end, ended) = std::sync::mpsc::channel();
         runtime.spawn(outbox::run(shared.clone(), ops));
@@ -140,6 +144,12 @@ impl Rex {
     pub fn expect(&self, host_id: String) {
         *crate::shared::lock(&self.shared.expects) = Some(host_id);
         self.shared.retry.notify_one();
+    }
+
+    /// Whether this is really the server of the id that it gives. Any server can give any id: only
+    /// with the word of the user do the blocks that other servers have there go straight to it.
+    pub fn vouch(&self, vouched: bool) {
+        self.shared.vouched.store(vouched, Ordering::Relaxed);
     }
 
     /// Whether the server answered with HTTPS.

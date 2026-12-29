@@ -48,7 +48,7 @@ impl TestApp<'_> {
 
     /// Waits for the question about the server of this host, and says that it is the right one.
     #[track_caller]
-    fn agree(&mut self, host: &HostId, twin: Option<&str>) {
+    pub fn agree(&mut self, host: &HostId, twin: Option<&str>) {
         self.wait_host(host, "the question", |status| {
             matches!(status, HostStatus::Doubt(_))
         });

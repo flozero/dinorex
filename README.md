@@ -174,7 +174,7 @@ The list is in `~/.config/dinorex/hosts.json`, without any password: dinorex nev
 
 A server on another computer cannot control dinorex, whatever Remote control says. It opens no file here, and a link or a look at your clipboard needs your click.
 
-dinorex remembers which server each host is. When another one answers at the address, or when two hosts are the same server, it asks you before it connects. A window stays on its host when the host is disconnected.
+dinorex remembers which server each host is. When another one answers at the address, or when two hosts are the same server, or a host has terminals on another one, it asks you before anything goes there. A window stays on its host when the host is disconnected.
 
 `Show Only This Host`, in the menu of a host in the sidebar, leaves out the others.
 

@@ -262,14 +262,21 @@ impl Sidebar {
         let host = hosts::get(id, cx)?;
         let status = hosts::status(host, cx);
         let text = match &status {
-            HostStatus::SameAs(_) => format!("{}: {}", host.name(), status.text()),
+            HostStatus::SameAs(_) | HostStatus::Failed(_) => {
+                format!("{}: {}", host.name(), status.text())
+            }
             _ => host.name().into(),
         };
-        let connects = status == HostStatus::Disconnected;
-        let button = connects.then(|| {
+        let label = match &status {
+            HostStatus::Disconnected => Some("Connect"),
+            HostStatus::Failed(_) => Some("Details"),
+            _ => None,
+        };
+        let button = label.map(|label| {
             let host = id.clone();
-            pill_button(part(id, "connect"), "Connect", PillKind::Quiet, cx).on_click(
+            pill_button(part(id, "connect"), label, PillKind::Quiet, cx).on_click(
                 move |_, _, cx| {
+                    // Without a client, it shows its page.
                     let hosts = hosts::shared(cx).clone();
                     hosts.update(cx, |hosts, cx| hosts.connect(&host, cx));
                 },

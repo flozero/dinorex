@@ -56,6 +56,8 @@ pub enum AddressError {
     Account,
     #[error("the path has characters that no path has")]
     Path,
+    #[error("ssh cannot carry a path with signs such as : ~ or %")]
+    SshPath,
     #[error("a password does not belong in an address")]
     Password,
 }
@@ -223,7 +225,7 @@ fn web(secure: Option<bool>, text: &str) -> Result<WebAddress> {
 fn ssh(text: &str) -> Result<SshAddress> {
     let (place, path) = split_path(text);
     if !path.is_empty() && !is_plain_path(path) {
-        return Err(AddressError::Path);
+        return Err(AddressError::SshPath);
     }
     let (user, host, port) = place_of(place)?;
     let is_user = |c: char| c.is_ascii_alphanumeric() || "._-+@".contains(c);

@@ -74,6 +74,8 @@ pub(crate) struct Shared {
     pub peers: Peers,
     /// See [`crate::Options::expects`].
     pub expects: Mutex<Option<String>>,
+    /// See [`crate::Rex::vouch`].
+    pub vouched: AtomicBool,
     model: Mutex<Model>,
     updates: mpsc::UnboundedSender<Update>,
     /// True while an unread `Update::Changed` is in the queue.
@@ -127,6 +129,7 @@ impl Shared {
             same_computer,
             peers,
             expects: expects.into(),
+            vouched: AtomicBool::default(),
             model: Mutex::default(),
             updates,
             change_queued: Arc::default(),

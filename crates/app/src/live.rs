@@ -91,7 +91,7 @@ impl<'a> TestApp<'a> {
             let tool = crate::agents::Tool::of_home(copies.join("home"));
             crate::agents::init(tool, Some(copies.join("kept")), cx);
             let core = Core::start(options, Default::default(), cx).unwrap();
-            let hosts = crate::hosts::File::default();
+            let hosts = crate::hosts::File::at(Some(copies.with_file_name("hosts.json")));
             crate::hosts::start(core.clone(), hosts, Default::default(), cx);
             crate::keymap::start(&core, file, cx);
             crate::remote::start(&core, cx);

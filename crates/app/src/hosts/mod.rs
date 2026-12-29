@@ -30,7 +30,7 @@ use crate::core::{Core, Marks};
 use crate::failure;
 use dinorex_ui::{Icon, Settings};
 use gpui::{App, AppContext, Context, Entity, Global, SharedString, Subscription};
-use rex_client::{Address, Options, Peers, Programs};
+use rex_client::{Address, Error, Options, Peers, Programs};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -164,9 +164,14 @@ pub fn status(host: &Host, cx: &App) -> HostStatus {
     if let Some(core) = &host.core {
         return shared(cx).read(cx).status_with(host, core, cx);
     }
-    let same = host.same_as.as_ref().and_then(|id| get(id, cx));
-    match same {
-        Some(same) => HostStatus::SameAs(same.name().into()),
+    if let Some(same) = host.same_as.as_ref().and_then(|id| get(id, cx)) {
+        return HostStatus::SameAs(same.name().into());
+    }
+    let wanted = host.saved.as_ref().filter(|saved| !saved.disconnected);
+    match wanted.and_then(|saved| Address::read(&saved.address).err()) {
+        Some(wrong) => HostStatus::Failed(Error::Unable(format!(
+            "this address cannot be used: {wrong}"
+        ))),
         None => HostStatus::Disconnected,
     }
 }
@@ -179,6 +184,8 @@ pub fn status_of(core: &Core, cx: &App) -> Option<HostStatus> {
 /// The client of this host. One that is not connected has a client that never connects: it stands
 /// for the host in a window. `None`: there is no such host.
 pub fn core_to_show(id: &HostId, cx: &mut App) -> Option<Entity<Core>> {
+    let hosts = shared(cx).clone();
+    hosts.update(cx, |hosts, cx| hosts.leave_twin(id, cx));
     let host = get(id, cx)?;
     if let Some(core) = &host.core {
         return Some(core.clone());
@@ -268,10 +275,12 @@ impl Hosts {
             return;
         }
         let Some(options) = options(&saved.address, cx) else {
+            // Its status says why.
             return;
         };
         let options = Options {
             expects: Some(saved.host_id.clone()),
+            vouched: saved.vouched,
             ..options
         };
         let marks = self.marks.get(&saved.id).cloned().unwrap_or_default();
@@ -304,6 +313,15 @@ impl Hosts {
     pub fn connect(&mut self, id: &HostId, cx: &mut Context<Self>) {
         self.set_disconnected(id, false, cx);
         self.want(id);
+        self.show_without_client(id, cx);
+    }
+
+    /// Nothing more will come from a host whose address cannot be used: its page says so now.
+    fn show_without_client(&self, id: &HostId, cx: &mut Context<Self>) {
+        let mut hosts = self.list.iter();
+        if hosts.any(|host| host.id == *id && host.core.is_none()) {
+            news::open(id, cx);
+        }
     }
 
     /// Asks for another attempt.
@@ -313,6 +331,7 @@ impl Hosts {
         if let Some(core) = host.and_then(|host| host.core.as_ref()) {
             core.read(cx).rex().retry_now();
         }
+        self.show_without_client(id, cx);
         cx.notify();
     }
 
@@ -381,6 +400,7 @@ impl Hosts {
             label: label.trim().to_owned(),
             address: address.trim().to_owned(),
             host_id: String::new(),
+            vouched: false,
             color: color.to_owned(),
             disconnected: false,
         };
@@ -415,6 +435,7 @@ impl Hosts {
         saved.address = address.to_owned();
         saved.color = color.to_owned();
         if has_moved {
+            saved.vouched = false;
             self.want(id);
             self.leave(index, cx);
             self.follow(index, cx);

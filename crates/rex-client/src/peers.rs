@@ -1,6 +1,8 @@
 //! The other clients of the same program. A block can live on another host than the server of its
-//! session: when one of them is connected to that host, the terminal goes straight to it.
+//! session: when one of them is connected to that host, and the user has vouched for it, the terminal
+//! goes straight to it.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 
 use crate::dial::Way;
@@ -35,14 +37,17 @@ impl Peers {
             return None;
         }
         let clients: Vec<_> = lock(&self.0).iter().filter_map(Weak::upgrade).collect();
-        let mut ways = clients.iter().filter_map(|client| {
+        let vouched = clients
+            .iter()
+            .filter(|client| client.vouched.load(Ordering::Relaxed));
+        let mut ways = vouched.filter_map(|client| {
             client.link().ok()?;
             let state = client.model().state();
             let is_there = state.server.as_ref()?.host_id.as_ref() == Some(&host);
             is_there.then(|| client.dialer.way()).flatten()
         });
         let way = ways.next()?;
-        // A server says itself which host it is. When two say the same, one of them lies.
+        // Two hosts with one id: nothing says which one it is.
         ways.next().is_none().then_some(way)
     }
 }

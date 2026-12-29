@@ -3,7 +3,7 @@
 use super::hosts::ask;
 use super::*;
 use crate::drag::{Carried, Target};
-use crate::hosts::{HERE, HostId, HostStatus, actions};
+use crate::hosts::{self, Doubt, HERE, HostId, HostStatus, actions};
 use crate::palette::{self, For};
 use crate::quick_terminal;
 use crate::request::Request;
@@ -94,6 +94,136 @@ fn a_host_in_use_stays_when_another_says_the_same(cx: &mut TestAppContext) {
     app.rest();
     assert!(app.status(&host).is_connected());
     assert_eq!(app.place(), (host, Some(lab.theirs.clone())));
+}
+
+impl Lab {
+    /// Opens a tab in the session of Studio, with a terminal that runs on this other server.
+    fn tab_on(&self, other: &Server) {
+        let address = format!("unix://{}", other.socket().display());
+        let host = json!({"host": {"label": "other", "endpoints": [address]}});
+        let host = self.rex_far.call("hosts.put", host).wait().unwrap();
+        let block = json!({
+            "flavor": "com.superlogical.terminal.shell",
+            "host": host["host"]["id"],
+            "options": {"command": ["cat"]},
+        });
+        let tab = json!({"session_id": self.theirs, "layout": {"block": block}});
+        let end = Instant::now() + PATIENCE;
+        // The server takes a moment to reach the host.
+        while let Err(error) = self.rex_far.call("session.new_window", tab.clone()).wait() {
+            assert!(Instant::now() < end, "{error}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+/// The question about the terminals of Studio.
+#[track_caller]
+fn asked_for_studio(app: &mut TestApp, host: &HostId) -> Doubt {
+    app.wait_host(host, "the question", |status| {
+        matches!(status, HostStatus::Doubt(_))
+    });
+    let HostStatus::Doubt(doubt) = app.status(host) else {
+        unreachable!();
+    };
+    assert_eq!(doubt.named_by.as_deref(), Some("Studio"));
+    doubt
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_new_host_does_not_take_the_terminals_of_another(cx: &mut TestAppContext) {
+    let (lab, mut app, _) = Lab::open(cx);
+    let other = Server::start();
+    lab.tab_on(&other);
+    app.rest();
+    let attic = app.add_host("Attic", &other.socket());
+    let doubt = asked_for_studio(&mut app, &attic);
+    app.rest();
+    let server = |app: &mut TestApp| {
+        app.cx.update(|cx| {
+            let core = hosts::get(&attic, cx).unwrap().core.clone().unwrap();
+            core.read(cx).state().server.clone()
+        })
+    };
+    assert_eq!(server(&mut app), None, "it was let in");
+    app.change_hosts(|hosts, cx| hosts.accept(&attic, &doubt, cx));
+    app.wait_host(&attic, "the connection", HostStatus::is_connected);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_known_host_does_not_take_the_terminals_of_another(cx: &mut TestAppContext) {
+    let (lab, mut app, host) = Lab::open(cx);
+    let other = Server::start();
+    let proxy = Proxy::start(&other);
+    let attic = app.add_host("Attic", &proxy.socket);
+    app.wait_host(&attic, "the connection", HostStatus::is_connected);
+    app.key(0, "escape");
+    app.rest();
+    let before = proxy.connections();
+
+    lab.tab_on(&other);
+    let doubt = asked_for_studio(&mut app, &attic);
+    app.enter(&host);
+    app.run(0, "client.tab.next");
+    app.rest();
+    app.types(&lab.rex_far, &lab.theirs, "secret");
+    assert_eq!(proxy.connections(), before, "the keys went to the attic");
+
+    app.change_hosts(|hosts, cx| hosts.accept(&attic, &doubt, cx));
+    app.wait_host(&attic, "the answer", HostStatus::is_connected);
+    // Another address: nothing says that the same server is there.
+    let address = lab.here.folder.join("attic.sock");
+    symlink(other.socket(), &address).unwrap();
+    let address = address.display().to_string();
+    app.change_hosts(|hosts, cx| hosts.edit(&attic, "Attic", &address, "", cx).unwrap());
+    asked_for_studio(&mut app, &attic);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_window_on_a_second_address_connects_it(cx: &mut TestAppContext) {
+    let (lab, mut app, host) = Lab::open(cx);
+    let proxy = Proxy::start(&lab.far);
+    let attic = app.add_host("Attic", &proxy.socket);
+    app.agree(&attic, Some("Studio"));
+    let same = HostStatus::SameAs("Studio".into());
+    app.wait_host(&attic, "the other one", |status| *status == same);
+    app.key(0, "escape");
+
+    app.change_settings(|settings| settings.quick_terminal_host = "Attic".into());
+    assert_eq!(quick_host(&mut app), Some(attic.clone()));
+    app.wait_host(&attic, "the connection", HostStatus::is_connected);
+    app.rest();
+    assert!(app.status(&attic).is_connected());
+    assert!(app.status(&host).is_connected());
+    assert_eq!(lab.rex_far.state().sessions.len(), 2);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn an_address_that_cannot_be_used_says_why(cx: &mut TestAppContext) {
+    let here = Server::start();
+    let saved = json!({"hosts": [
+        {"id": "7", "label": "Studio", "address": "ssh://studio/run/a:b.sock", "disconnected": true},
+    ]});
+    std::fs::write(here.folder.join("hosts.json"), saved.to_string()).unwrap();
+    let mut app = TestApp::open(&here.socket(), vec![WindowMemory::default()], cx);
+    let host: HostId = "7".into();
+    assert_eq!(app.status(&host), HostStatus::Disconnected);
+    for _ in 0..2 {
+        app.change_hosts(|hosts, cx| hosts.connect(&host, cx));
+        app.rest();
+        let status = app.status(&host);
+        assert!(status.text().contains("ssh cannot carry"), "{status:?}");
+        let page = app.workspace(0, |workspace, _, cx| {
+            let (picker, _) = workspace.picker().expect("its page");
+            picker.read(cx).page().message.clone()
+        });
+        assert!(page.unwrap().contains("ssh cannot carry"));
+        app.key(0, "escape");
+    }
 }
 
 #[gpui::test]

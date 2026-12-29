@@ -32,7 +32,7 @@ impl For {
         match self {
             Self::Switch => host.core.is_some(),
             Self::NewSession => status.is_connected(),
-            Self::Connect => !host.is_here() && status == HostStatus::Disconnected,
+            Self::Connect => host.core.is_none() && !matches!(status, HostStatus::SameAs(_)),
             Self::Disconnect => !host.is_here() && host.core.is_some(),
             Self::Remove => !host.is_here(),
         }

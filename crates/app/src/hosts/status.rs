@@ -50,7 +50,11 @@ impl HostStatus {
 
     /// Whether the user can ask for another attempt.
     pub fn can_retry(&self) -> bool {
-        matches!(self, Self::Offline(_) | Self::Failed(_))
+        match self {
+            // The user must change its address.
+            Self::Failed(Error::Unable(_)) => false,
+            status => matches!(status, Self::Offline(_) | Self::Failed(_)),
+        }
     }
 
     /// Short, for the line under a name.
@@ -63,6 +67,10 @@ impl HostStatus {
             Self::Doubt(Doubt {
                 twin: Some(twin), ..
             }) => format!("The same server as {twin}?"),
+            Self::Doubt(Doubt {
+                named_by: Some(other),
+                ..
+            }) => format!("Has it terminals of {other}?"),
             Self::Doubt(_) => "Another server answers".into(),
             Self::Waits(_) => "Waiting for you".into(),
             Self::Connected => "Connected".into(),
@@ -111,6 +119,7 @@ fn trouble(error: &Error) -> String {
             "Its key is not the known one"
         }
         Error::Denied { .. } => "It did not let you in",
+        Error::NotSignedIn { .. } => "You did not sign in",
         Error::Program {
             program: "ssh",
             said,

@@ -255,7 +255,11 @@ impl HostsPage {
         });
         let asks = id.clone();
         let answer = (status.needs_user() && !status.can_retry()).then(|| {
-            button(name("answer"), "Answer…", PillKind::Quiet)
+            let label = match status {
+                HostStatus::Failed(_) => "Details…",
+                _ => "Answer…",
+            };
+            button(name("answer"), label, PillKind::Quiet)
                 .on_click(move |_, _, cx| hosts::show(&asks, cx))
         });
         let sample = color.map(|color| div().flex_none().size(px(9.)).rounded_full().bg(color));

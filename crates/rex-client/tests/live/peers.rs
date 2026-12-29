@@ -52,18 +52,25 @@ fn a_block_of_another_host_goes_straight_to_it() {
     let other = connect(proxy.socket.clone());
     assert_eq!(proxy.connections(), 1);
     let mut terminal = client.rex.open_terminal(&session, &block.id).unwrap();
-    let mut shows = |text: &str| {
+    let shows = |terminal: &mut TerminalStream, text: &str| {
         // After a lost connection too, a picture comes first.
-        while !matches!(next(&mut terminal), TerminalOutput::Snapshot(_)) {}
+        while !matches!(next(terminal), TerminalOutput::Snapshot(_)) {}
         let typed = Input::Paste(text.to_owned());
         client.rex.input(&session, &block.id, &typed).unwrap();
         let mut seen = Vec::new();
         while !String::from_utf8_lossy(&seen).contains(text) {
-            if let TerminalOutput::Bytes(bytes) = next(&mut terminal) {
+            if let TerminalOutput::Bytes(bytes) = next(terminal) {
                 seen.extend_from_slice(&bytes);
             }
         }
     };
+    shows(&mut terminal, "the known way");
+    assert_eq!(proxy.connections(), 1, "it only says that it is this host");
+
+    other.rex.vouch(true);
+    drop(terminal);
+    let mut terminal = client.rex.open_terminal(&session, &block.id).unwrap();
+    let mut shows = |text: &str| shows(&mut terminal, text);
     shows("straight");
     assert_eq!(proxy.connections(), 2);
 

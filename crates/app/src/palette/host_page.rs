@@ -86,6 +86,7 @@ impl HostPage {
                 edit,
                 disconnect,
             ],
+            HostStatus::Failed(Error::Unable(_)) => vec![edit, disconnect],
             _ => {
                 let copy = Item::new(COPY, "Copy the Error").icon(Icon::Document);
                 vec![retry, copy, edit, disconnect]
@@ -205,18 +206,31 @@ impl Workspace {
 }
 
 fn about_doubt(name: &str, doubt: &Doubt) -> String {
-    match &doubt.twin {
-        Some(twin) => format!(
+    let who = match &doubt.twin {
+        Some(twin) => Some(format!(
             "The server at this address says that it is {twin}, which you have already. That is \
              right when {twin} has two addresses. If it has only one, this server lies: do not \
-             connect.\n\nNothing that you type goes to it before you agree."
-        ),
-        None => format!(
+             connect."
+        )),
+        None if doubt.is_new => Some(format!(
             "The server at this address is not the one that {name} was until now. That is right \
              when you have installed Rex again there, or given the address to another computer. \
-             If you have not, do not connect.\n\nNothing that you type goes to it before you agree."
-        ),
-    }
+             If you have not, do not connect."
+        )),
+        None => None,
+    };
+    let terminals = doubt.named_by.as_ref().map(|other| {
+        format!(
+            "{other} has terminals on another server, and this one says that it is that server. \
+             If you agree, what you type in them goes straight to {name}. If {name} is not where \
+             they run, this server lies: do not connect.\n\nUntil you agree, they go through {other}."
+        )
+    });
+    let nothing = who
+        .is_some()
+        .then(|| "Nothing that you type goes to it before you agree.".to_owned());
+    let texts: Vec<_> = [who, terminals, nothing].into_iter().flatten().collect();
+    texts.join("\n\n")
 }
 
 /// The only `https` address of this text. With several, the user reads and chooses himself.
