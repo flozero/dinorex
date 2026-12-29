@@ -55,6 +55,12 @@
 //! [`TerminalOutput::Reconnecting`], then go on where they were, or send a new snapshot. The
 //! client asks for its sizes and themes again, and for its blocks if the server was restarted.
 //!
+//! # Actions, keys and questions
+//!
+//! `requests.rs` has what the server and the app ask each other: actions of the configuration
+//! file and of blocks go out with [`Rex::run_action`], and the server sends
+//! [`Update::Perform`] and [`Update::Prompt`], which wait for [`Rex::answer`].
+//!
 //! # Ids of new panes
 //!
 //! `split` and `new_window` return before the server knows the pane, with a pending id. It works
@@ -82,6 +88,7 @@ mod layout;
 mod model;
 mod news;
 mod outbox;
+mod requests;
 mod rex;
 mod shared;
 mod socket;
@@ -100,6 +107,10 @@ pub use events::BlockEvent;
 pub use ids::*;
 pub use input::{Input, Key, KeyAction, Mods, Mouse, MouseAction, MouseButton, Pixel, Wheel};
 pub use layout::{Anchor, Place, Toward};
+pub use requests::{
+    ActionResult, Asker, AskerInfo, ClientAction, Origin, Perform, Principal, Prompt, PromptItem,
+    PromptKind, Refusal,
+};
 pub use rex::{API_REVISION, Options, Reply, Rex, Updates};
 pub use shared::Update;
 pub use socket::default_socket;

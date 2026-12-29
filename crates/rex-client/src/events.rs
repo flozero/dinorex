@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::ids::*;
+use crate::requests::{Perform, Prompt};
 
 /// An event the client acts on. The others are skipped, as the protocol asks.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,7 +33,18 @@ pub(crate) enum Event {
         name: String,
         payload: Value,
     },
-    /// The server asks this client for something it cannot do yet.
+    /// The keymap of the server may be another one. The hash is not known when a kind of block
+    /// comes or goes.
+    KeymapChanged {
+        hash: Option<String>,
+    },
+    Perform(Perform),
+    Prompt(Prompt),
+    PromptEnded {
+        call_id: String,
+        reason: String,
+    },
+    /// The server asks this client for something it cannot do.
     Asked {
         call_id: String,
     },
@@ -71,11 +83,25 @@ pub(crate) fn parse(event: Value) -> Option<Event> {
             return parse_session_event(session, inner);
         }
         "event_dropped" => Event::ViewStale(SessionId(id(&payload, "session_id")?)),
-        "client_perform_requested" | "client_prompt_requested" | "client_call_requested" => {
-            Event::Asked {
-                call_id: payload.get("call_id")?.as_str()?.to_owned(),
-            }
-        }
+        "keymap_changed" => Event::KeymapChanged {
+            hash: text(&payload, "hash"),
+        },
+        "block_creators_changed" => Event::KeymapChanged { hash: None },
+        "client_perform_requested" => Event::Perform(Perform::deserialize(payload).ok()?),
+        "client_prompt_requested" => match Prompt::deserialize(&payload) {
+            Ok(prompt) => Event::Prompt(prompt),
+            // A kind of question from a newer server.
+            Err(_) => Event::Asked {
+                call_id: text(&payload, "call_id")?,
+            },
+        },
+        "client_prompt_ended" => Event::PromptEnded {
+            call_id: text(&payload, "call_id")?,
+            reason: text(&payload, "reason").unwrap_or_default(),
+        },
+        "client_call_requested" => Event::Asked {
+            call_id: text(&payload, "call_id")?,
+        },
         _ => return None,
     })
 }
@@ -104,6 +130,10 @@ fn parse_session_event(session: SessionId, event: Envelope) -> Option<Event> {
         },
         _ => return None,
     })
+}
+
+fn text(payload: &Value, name: &str) -> Option<String> {
+    payload.get(name)?.as_str().map(str::to_owned)
 }
 
 fn id(payload: &Value, name: &str) -> Option<std::sync::Arc<str>> {

@@ -44,6 +44,13 @@ impl BlockSpec {
         self
     }
 
+    /// Sets a variable of its environment.
+    pub fn with_env(mut self, name: &str, value: &str) -> Self {
+        let env = self.options.entry("env").or_insert_with(|| json!({}));
+        env[name] = value.into();
+        self
+    }
+
     /// Starts the terminal at its real size, so the program does not draw twice.
     pub fn sized(mut self, size: TermSize) -> Self {
         self.options.insert("size".into(), json!(size));

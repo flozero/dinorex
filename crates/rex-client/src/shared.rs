@@ -16,6 +16,7 @@ use crate::events::BlockEvent;
 use crate::ids::*;
 use crate::model::{Model, OpId};
 use crate::outbox::{Latest, Op, Task};
+use crate::requests::{Perform, Prompt};
 use crate::spec::{TermSize, Theme};
 use crate::{Error, Result};
 
@@ -39,6 +40,14 @@ pub enum Update {
         block: BlockId,
         event: BlockEvent,
     },
+    /// Ask for the keymap again, unless the one in use has this hash.
+    KeymapChanged { hash: Option<String> },
+    /// Someone asks the app to perform one of its actions. Answer with [`crate::Rex::answer`].
+    Perform(Perform),
+    /// An action asks the user something. Answer with [`crate::Rex::answer`].
+    Prompt(Prompt),
+    /// Close the prompt with this `call_id`: it needs no answer any more.
+    PromptEnded { call_id: String, reason: String },
 }
 
 /// The connection in use.

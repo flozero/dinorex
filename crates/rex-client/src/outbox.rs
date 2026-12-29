@@ -41,6 +41,7 @@ pub(crate) struct Op {
     pub chain: Option<chain::Step>,
     /// Who waits for the answer. Without one, a failure is an update.
     pub reply: Option<oneshot::Sender<Result<Value>>>,
+    pub limit: Duration,
 }
 
 /// What goes through the queue.
@@ -76,6 +77,7 @@ impl Op {
             splits: None,
             chain: None,
             reply: None,
+            limit: CALL_TIMEOUT,
         }
     }
 
@@ -172,7 +174,7 @@ fn send(shared: &Shared, op: &Op) -> Result<Sent> {
 async fn wait_answer(shared: Arc<Shared>, op: Op, sent: Result<Sent>) {
     let limit = match op.creates {
         Some(_) => CREATE_TIMEOUT,
-        None => CALL_TIMEOUT,
+        None => op.limit,
     };
     // `None`: the request never left, so any server can get it.
     let mut instance_id = None;

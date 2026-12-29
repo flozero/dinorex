@@ -9,6 +9,7 @@ use crate::calls::parse;
 use crate::control::{Events, Numbered};
 use crate::events::{self, Copy, Event};
 use crate::ids::*;
+use crate::requests::Refusal;
 use crate::shared::{Shared, Update, lock};
 use crate::sync::{attach, read_status, refresh};
 use crate::{BlockEvent, Result};
@@ -67,15 +68,16 @@ fn handle_event(shared: &Arc<Shared>, seq: u64, event: Event) {
                 None => block_event(shared, session, block, name, payload),
             }
         }
+        Event::KeymapChanged { hash } => shared.update(Update::KeymapChanged { hash }),
+        Event::Perform(perform) => shared.update(Update::Perform(perform)),
+        Event::Prompt(prompt) => shared.update(Update::Prompt(prompt)),
+        Event::PromptEnded { call_id, reason } => {
+            shared.update(Update::PromptEnded { call_id, reason });
+        }
         Event::Asked { call_id } => {
             // Lets the other apps answer instead of making the server wait for this one.
-            let refusal = json!({
-                "call_id": call_id,
-                "error": {"code": "not_supported", "message": "not supported yet"},
-            });
-            if let Ok(link) = shared.link() {
-                let _ = link.control.send("client.reply", &refusal);
-            }
+            let refusal = Refusal::new("not_supported", "This app cannot do it.");
+            let _ = shared.answer(&call_id, Err(refusal));
         }
     }
 }
