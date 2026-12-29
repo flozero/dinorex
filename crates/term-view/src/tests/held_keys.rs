@@ -52,7 +52,7 @@ fn a_held_key_does_not_go_to_the_next_terminal(cx: &mut TestAppContext) {
 fn the_key_that_answers_does_not_go_to_the_program(cx: &mut TestAppContext) {
     let ([side, _], cx) = open(["", ""], cx);
     let risky = |view: &mut TerminalView, cx: &mut Context<TerminalView>| {
-        view.drop_item(ClipboardItem::new_string("rm x\n".into()), cx);
+        view.drop_item(ClipboardItem::new_string("rm x\n".into()), None, cx);
     };
     side.view.update(cx, risky);
     rest(cx);
@@ -69,7 +69,7 @@ fn a_key_held_since_before_a_question_does_not_answer_it(cx: &mut TestAppContext
     let ([side, _], cx) = open(["", ""], cx);
     press(("escape", 1), false, cx);
     side.view.update(cx, |view, cx| {
-        view.drop_item(ClipboardItem::new_string("rm x\n".into()), cx);
+        view.drop_item(ClipboardItem::new_string("rm x\n".into()), None, cx);
     });
     rest(cx);
     press(("escape", 1), true, cx);

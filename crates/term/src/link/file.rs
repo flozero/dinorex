@@ -4,8 +4,8 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use super::Target;
 use super::web::is_wide_punctuation;
+use super::{Files, Target};
 
 /// How many places a name can start or end at, on each side of the pointer. The disk is asked for
 /// each pair.
@@ -19,7 +19,7 @@ pub(super) struct Found {
 }
 
 /// The longest name of a file that contains the character `at`, with its line number.
-pub(super) fn find(text: &[char], at: usize, folder: &Path) -> Option<Found> {
+pub(super) fn find(text: &[char], at: usize, files: &Files) -> Option<Found> {
     if text[at].is_whitespace() {
         return None;
     }
@@ -37,7 +37,7 @@ pub(super) fn find(text: &[char], at: usize, folder: &Path) -> Option<Found> {
             if after <= at || after - start <= known {
                 continue;
             }
-            if let Some(path) = existing(&text[start..*end], folder) {
+            if let Some(path) = existing(&text[start..*end], files) {
                 best = Some(Found {
                     range: start..after,
                     target: Target::File { path, line, column },
@@ -74,16 +74,16 @@ fn separates(character: char) -> bool {
 }
 
 /// The file with this name, if there is one.
-fn existing(name: &[char], folder: &Path) -> Option<PathBuf> {
+fn existing(name: &[char], files: &Files) -> Option<PathBuf> {
     let name: String = name.iter().collect();
     if name.trim() != name || !looks_like_name(&name) {
         return None;
     }
     let path = match name.strip_prefix("~/") {
-        Some(rest) => std::env::home_dir()?.join(rest),
-        None => folder.join(&name),
+        Some(rest) => files.home.as_ref()?.join(rest),
+        None => files.folder.join(&name),
     };
-    path.exists().then_some(path)
+    (files.exists)(&path).then_some(path)
 }
 
 /// A word alone is not a link, even if a folder has that name.
@@ -168,7 +168,7 @@ mod tests {
         let found = |text: &str| {
             let at = text.chars().position(|c| c == '^').unwrap();
             let text: Vec<char> = text.replacen('^', "", 1).chars().collect();
-            let found = find(&text, at, &folder.0)?;
+            let found = find(&text, at, &Files::here(&folder.0))?;
             let Target::File { path, line, column } = found.target else {
                 unreachable!()
             };

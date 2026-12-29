@@ -12,11 +12,12 @@ mod made;
 mod motion;
 pub mod places;
 mod tab;
+mod unavailable;
 
 pub use places::{Places, even_ratios, split_around};
 
 use crate::drag::{Carried, LIFTED_OPACITY, drag, zone};
-use crate::workspace::Workspace;
+use crate::workspace::{Named, Workspace};
 use dinorex_ui::{HighlightAnimation, Metrics, Motion, Settings, Theme, hairline};
 use divider::Drag;
 use gpui::{
@@ -245,16 +246,16 @@ impl PaneArea {
         let core = self.workspace.read(cx).core().read(cx);
         let status = core.state().blocks.get(&state.block);
         let exit_code = status.and_then(|status| status.exit_code);
-        let ended = exit_code.map(|code| {
-            ended::ended(
-                &self.workspace,
-                &state.session,
-                &state.block,
-                code,
-                window,
-                cx,
-            )
-        });
+        let session = core.state().session(&state.session);
+        let block = session.and_then(|session| session.block(&state.block));
+        let named = Named::Pane(state.session.clone(), state.block.clone());
+        let over = match (exit_code, block) {
+            (Some(code), _) => Some(ended::ended(&self.workspace, named, code, window, cx)),
+            (None, Some(block)) => {
+                unavailable::unavailable(&self.workspace, named, block, window, cx)
+            }
+            (None, None) => None,
+        };
         let hovered = pane.header.clone();
         let carried = drag(cx).read(cx).carried();
         let lifted = match carried.is_some_and(|carried| carried.is_pane(&state.block)) {
@@ -278,7 +279,7 @@ impl PaneArea {
                     .size_full()
                     .opacity(frame.content_opacity)
                     .child(content)
-                    .children(ended)
+                    .children(over)
                     .child(header_view),
             )
             .children(edge)

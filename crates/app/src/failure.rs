@@ -12,6 +12,22 @@ pub fn tell(error: &Error, cx: &mut App) {
     crate::shell::notify(notice(error), cx);
 }
 
+/// Shows why files did not go where the user wanted them.
+pub fn tell_copy(title: &'static str, error: &Error, cx: &mut App) {
+    let why = match error {
+        Error::Server { message, .. } if !message.is_empty() => sentence(message),
+        Error::ConnectionLost | Error::NotConnected => {
+            "The connection to the server was lost. Try again.".into()
+        }
+        Error::File { path, reason } => {
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            format!("{}: {reason}.", name.to_string_lossy())
+        }
+        error => sentence(error),
+    };
+    crate::shell::notify(Notice::new(NoticeKind::Error, title).detail(why), cx);
+}
+
 /// Shows why an action did nothing.
 pub fn say(why: impl Into<SharedString>, cx: &mut App) {
     let notice = Notice::new(NoticeKind::Error, "Action Failed");

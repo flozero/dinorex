@@ -15,6 +15,10 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - A command palette with every action, and lists to go to a session, a tab, a pane or a folder
 - Search, jumps between prompts, and copy mode with the keys of vim
 - Your own shortcuts, from the palette, `init.lua` or a file of the app, and `rex do`
+- Every type of block: file browser, file viewer, and the plugins of your `init.lua`, with their own actions and keys
+- Files: drop them on a terminal, a file browser or a viewer, drag them out, open, upload and download them
+- Quick Look: pictures, text and folders, without leaving the terminal
+- The ports, the microphone and the speaker of a server on another computer. The microphone opens only when you say yes.
 - Questions from your scripts, with `rex.ui.input` and `rex.ui.pick`
 - The keys that can come next, when a shortcut has several
 - Your windows come back at the next start, and the screen stays when the server restarts
@@ -25,7 +29,7 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Activity panel, notifications
 - Floating panes
 - Settings, themes
-- Remote servers
+- A list of remote servers, and connecting to them
 
 ## Install
 
@@ -44,6 +48,7 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | --- | --- |
 | `--light`, `--dark` | Does not follow the desktop |
 | `--tabs above`, `below`, `left` or `right` | Where the tabs are. The app remembers it. |
+| `--remote` | The server of `REX_SOCK` is on another computer: files are copied, and ports forwarded |
 | `FOLDER` | Opens a new tab there, also when dinorex is already running |
 
 ## Shortcuts
@@ -85,7 +90,8 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | Terminal | |
 | --- | --- |
 | Copy, cut, paste, select all | `Ctrl+Shift+C`, `X`, `V`, `A` |
-| Open a link | `Ctrl`+click |
+| Open a link, preview it | `Ctrl`+click, `Ctrl+Shift`+click |
+| Preview the files and links on screen | `Ctrl+Shift+Y`, then the arrows. `Enter` opens, `Esc` closes. |
 | Scroll by a page | `Shift+Page Up`, `Shift+Page Down` |
 | Scroll to the top, to the bottom | `Ctrl+Shift+Home`, `Ctrl+Shift+End` |
 | Text size | `Ctrl+=`, `Ctrl+-`, `Ctrl+0`. Add `Alt` for all panes. |

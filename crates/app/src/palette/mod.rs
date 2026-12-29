@@ -28,11 +28,13 @@ mod sessions;
 mod target;
 mod view;
 
-pub use commands::Commands;
+pub use arguments::Arguments;
+pub use commands::{BlockActions, Commands};
 pub use folder_page::GoToFolder;
 pub use go_to::GoTo;
 pub use insert_path::InsertPath;
 pub use key_page::{ActionKeys, ActionList};
+pub use listing::{Listing, is_deceptive};
 pub use move_to::{PaneToTab, TabToSession};
 pub use recorder::Recorder;
 pub use rename::Rename;
@@ -183,7 +185,7 @@ impl Workspace {
     }
 
     /// Shows a page again each time that this changes.
-    fn follow_page<T: 'static>(
+    pub fn follow_page<T: 'static>(
         &self,
         source: &Entity<T>,
         window: &mut Window,

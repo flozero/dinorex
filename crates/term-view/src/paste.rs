@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{ClipboardEntry, ClipboardItem, Image, ImageFormat};
+use rex_client::Dropped;
 
 /// Ends a paste for the program: what follows would be typed.
 const PASTE_END: &str = "\x1b[201~";
@@ -14,6 +15,7 @@ const PASTE_END: &str = "\x1b[201~";
 #[derive(Debug, PartialEq)]
 enum Pasted<'a> {
     Text(String),
+    Paths(Vec<PathBuf>),
     Image(&'a Image),
 }
 
@@ -22,6 +24,7 @@ enum Pasted<'a> {
 pub fn text(item: &ClipboardItem) -> Option<String> {
     match read(item)? {
         Pasted::Text(text) => Some(text),
+        Pasted::Paths(paths) => Some(join(&paths)),
         Pasted::Image(image) => match save_image(image) {
             Ok(path) => Some(quote(&path)),
             Err(error) => {
@@ -32,20 +35,31 @@ pub fn text(item: &ClipboardItem) -> Option<String> {
     }
 }
 
+/// The files it holds, for the server. `None` for a text, or for nothing.
+pub fn files(item: &ClipboardItem) -> Option<Vec<Dropped>> {
+    match read(item)? {
+        Pasted::Text(_) => None,
+        Pasted::Paths(paths) => Some(paths.into_iter().map(Dropped::Path).collect()),
+        Pasted::Image(image) => Some(vec![Dropped::File {
+            name: image_name(image),
+            content: image.bytes.clone().into(),
+        }]),
+    }
+}
+
 fn read(item: &ClipboardItem) -> Option<Pasted<'_>> {
     let mut image = None;
     for entry in item.entries() {
         match entry {
             ClipboardEntry::String(text) if !text.text().is_empty() => {
                 let text = text.text();
-                return Some(Pasted::Text(
-                    file_paths(text).unwrap_or_else(|| text.clone()),
-                ));
+                return Some(match file_paths(text) {
+                    Some(paths) => Pasted::Paths(paths),
+                    None => Pasted::Text(text.clone()),
+                });
             }
             ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => {
-                return Some(Pasted::Text(join(
-                    paths.paths().iter().map(PathBuf::as_path),
-                )));
+                return Some(Pasted::Paths(paths.paths().to_vec()));
             }
             ClipboardEntry::Image(found) if image.is_none() => image = Some(found),
             _ => {}
@@ -54,16 +68,13 @@ fn read(item: &ClipboardItem) -> Option<Pasted<'_>> {
     image.map(Pasted::Image)
 }
 
-/// The paths of a list of `file://` addresses, ready for a shell. `None` for any other text.
-fn file_paths(text: &str) -> Option<String> {
+/// The paths of a list of `file://` addresses. `None` for any other text.
+fn file_paths(text: &str) -> Option<Vec<PathBuf>> {
     let mut paths = Vec::new();
     for line in text.lines().filter(|line| !line.is_empty()) {
         paths.push(file_path(line)?);
     }
-    if paths.is_empty() {
-        return None;
-    }
-    Some(join(paths.iter().map(PathBuf::as_path)))
+    (!paths.is_empty()).then_some(paths)
 }
 
 fn file_path(address: &str) -> Option<PathBuf> {
@@ -94,8 +105,8 @@ fn file_path(address: &str) -> Option<PathBuf> {
     String::from_utf8(bytes).ok().map(PathBuf::from)
 }
 
-fn join<'a>(paths: impl Iterator<Item = &'a Path>) -> String {
-    let quoted: Vec<String> = paths.map(quote).collect();
+fn join(paths: &[PathBuf]) -> String {
+    let quoted: Vec<String> = paths.iter().map(|path| quote(path)).collect();
     quoted.join(" ")
 }
 
@@ -119,8 +130,7 @@ pub fn is_risky(text: &str, bracketed: bool) -> bool {
     }
 }
 
-/// Saves an image where only the user can read it. Programs take its path.
-fn save_image(image: &Image) -> std::io::Result<PathBuf> {
+fn image_name(image: &Image) -> String {
     let extension = match image.format {
         ImageFormat::Png => "png",
         ImageFormat::Jpeg => "jpg",
@@ -134,7 +144,12 @@ fn save_image(image: &Image) -> std::io::Result<PathBuf> {
     };
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let name = now.map_or(0, |now| now.as_micros());
-    let path = std::env::temp_dir().join(format!("pasted-{name}.{extension}"));
+    format!("pasted-{name}.{extension}")
+}
+
+/// Saves an image where only the user can read it. Programs take its path.
+fn save_image(image: &Image) -> std::io::Result<PathBuf> {
+    let path = std::env::temp_dir().join(image_name(image));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -151,10 +166,7 @@ mod tests {
 
     fn text(text: &str) -> Option<String> {
         let item = ClipboardItem::new_string(text.to_string());
-        match read(&item) {
-            Some(Pasted::Text(text)) => Some(text),
-            _ => None,
-        }
+        super::text(&item)
     }
 
     #[test]

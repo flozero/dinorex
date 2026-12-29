@@ -4,6 +4,7 @@ use super::{Choice, Content, Then};
 use crate::actions::args::readable;
 use crate::actions::{self, Call};
 use crate::keymap;
+use crate::remote;
 use crate::workspace::Workspace;
 use dinorex_ui::picker::{Item, Mode, Page, Section};
 use gpui::{App, Context, SharedString};
@@ -60,16 +61,20 @@ fn required(schema: &Value) -> Vec<Argument> {
 }
 
 impl Arguments {
-    /// `None` when the action needs nothing.
+    /// `None` when the action has all that it needs.
     pub fn of(call: &Call, cx: &App) -> Option<Self> {
+        if remote::asking_key(call, cx).is_some() {
+            return None;
+        }
         let schema = match actions::find(&call.name) {
             Some(action) => action.schema()?,
             None => keymap::get(cx).server_action(&call.name)?.args.clone()?,
         };
         let mut missing = required(&schema);
-        match &*call.name {
-            "client.mode.enter" => missing[0].kind = Kind::Mode,
-            "session.select" => missing[0].kind = Kind::Session,
+        missing.retain(|argument| !call.args.0.contains_key(&argument.name));
+        match (&*call.name, missing.first_mut()) {
+            ("client.mode.enter", Some(name)) => name.kind = Kind::Mode,
+            ("session.select", Some(session)) => session.kind = Kind::Session,
             _ => {}
         }
         (!missing.is_empty()).then(|| Self {

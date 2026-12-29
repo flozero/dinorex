@@ -38,7 +38,7 @@ use futures::StreamExt;
 use gpui::{App, AppContext, Context, Entity, Global, Task};
 use merged::{MAC, Merged, or_default};
 use own_file::Own;
-use rex_client::{Error, Server, Update};
+use rex_client::{Catalog, Error, Server, Update};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -63,6 +63,8 @@ pub struct Shortcuts {
     core: Entity<Core>,
     keymap: Arc<Keymap>,
     server_actions: Vec<ServerAction>,
+    /// Where the titles of the actions of blocks are from.
+    catalog: Arc<Catalog>,
     diagnostics: Vec<Diagnostic>,
     config: Config,
     /// The file of the app, and what is wrong in it.
@@ -95,9 +97,33 @@ pub struct ServerAction {
     pub args: Option<Value>,
     #[serde(default, deserialize_with = "or_default")]
     pub repeats: bool,
+    /// The keys that its kind of block has for it, with what the user has changed.
+    #[serde(default, deserialize_with = "or_default")]
+    keys: Vec<BlockKey>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct BlockKey {
+    key: String,
+    #[serde(default, deserialize_with = "or_default")]
+    args: actions::Args,
 }
 
 impl ServerAction {
+    /// The keys that do it in the block, without arguments. The main one is first.
+    pub fn block_keys(&self) -> impl Iterator<Item = Key> {
+        let keys = self.keys.iter().filter(|key| key.args.is_empty());
+        keys.filter_map(|key| Key::parse(&key.key))
+    }
+
+    pub fn needs_arguments(&self) -> bool {
+        let required = self
+            .args
+            .as_ref()
+            .and_then(|args| args["required"].as_array());
+        required.is_some_and(|names| !names.is_empty())
+    }
+
     /// The kind of block that has this action. `None` for one of `init.lua`.
     pub fn block_type(&self) -> Option<&str> {
         let (block_type, _) = self.name.rsplit_once('.')?;
@@ -158,8 +184,11 @@ pub fn start(core: &Entity<Core>, path: Option<PathBuf>, cx: &mut App) {
 
 impl Shortcuts {
     fn new(core: Entity<Core>, path: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&core, |this, _, cx| this.follow_connection(cx))
-            .detach();
+        let follow = |this: &mut Self, _, cx: &mut Context<Self>| {
+            this.follow_connection(cx);
+            this.follow_catalog(cx);
+        };
+        cx.observe(&core, follow).detach();
         cx.subscribe(&core, |this, _, update: &Update, cx| match update {
             Update::KeymapChanged { hash } if hash.is_none() || *hash != this.config.hash => {
                 this.ask(cx)
@@ -171,6 +200,7 @@ impl Shortcuts {
             core,
             keymap: Arc::new(Keymap::defaults()),
             server_actions: Vec::new(),
+            catalog: Arc::default(),
             diagnostics: Vec::new(),
             config: Config::default(),
             path,
@@ -240,6 +270,29 @@ impl Shortcuts {
         }
     }
 
+    fn follow_catalog(&mut self, cx: &mut Context<Self>) {
+        let catalog = self.core.read(cx).state().catalog.clone();
+        if !Arc::ptr_eq(&catalog, &self.catalog) {
+            self.catalog = catalog;
+            self.name_block_actions();
+            cx.notify();
+        }
+    }
+
+    /// The answer about the shortcuts has no titles for the actions of some blocks. Their types
+    /// say them, and come apart.
+    fn name_block_actions(&mut self) {
+        for action in &mut self.server_actions {
+            let mut known = self.catalog.actions.iter();
+            if action.title.is_empty()
+                && let Some(known) = known.find(|known| known.name == action.name)
+            {
+                action.title = known.title.clone();
+                action.repeats |= known.repeats;
+            }
+        }
+    }
+
     /// Asks the server for the merged shortcuts. A newer question takes the place of this one.
     /// While there is no good answer, the shortcuts stay as they are.
     fn ask(&mut self, cx: &mut Context<Self>) {
@@ -281,6 +334,7 @@ impl Shortcuts {
         self.keymap = Arc::new(answer.merged.into());
         self.server_actions = answer.actions;
         self.server_actions.retain(|action| action.kind != "client");
+        self.name_block_actions();
         self.diagnostics = answer.diagnostics;
         self.config = answer.config;
         self.changed(cx);

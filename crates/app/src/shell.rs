@@ -9,6 +9,7 @@ use crate::palette;
 use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
 use crate::server_view::{empty_view, lost_connection};
 use crate::sidebar::Sidebar;
+use crate::sound::signs;
 use crate::window_frame::{FLOATING_INSET, content_size, window_frame};
 use crate::windows::{self, WindowMemory};
 use crate::workspace::{Popup, Workspace};
@@ -218,6 +219,17 @@ impl Shell {
                 .pt(margins.top + metrics.pane_header)
                 .child(lost)
         });
+        // In the middle of the line of the titles, where there is most often nothing.
+        let signs = signs(self.workspace.read(cx).core().read(cx), window, cx).map(|signs| {
+            let place = div().absolute().left_0().right_0().top(margins.top);
+            place
+                .h(metrics.pane_header)
+                .px(metrics.pane_margin * 2.)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(signs)
+        });
         let width = inner(area, margins).width;
         notices.update(cx, |notices, _| notices.width = width);
         let over = div()
@@ -237,6 +249,7 @@ impl Shell {
             .pr(margins.right)
             .child(content)
             .children(lost)
+            .children(signs)
             .child(over.child(notices))
             .when(folded, |view| view.child(self.unfold_button(cx)))
             .into_any_element()
@@ -276,6 +289,8 @@ impl Shell {
         let id = match &popup {
             Popup::Menu(menu) => menu.entity_id(),
             Popup::Close(card) => card.entity_id(),
+            Popup::Look(look) => look.entity_id(),
+            Popup::Microphone(card) => card.entity_id(),
         };
         let motion = if closing {
             Motion::PopupOut
@@ -293,6 +308,14 @@ impl Shell {
         let shown = presence.progress;
         let view = match popup {
             Popup::Menu(menu) => div().opacity(shown).child(menu).into_any_element(),
+            Popup::Look(look) => {
+                let place = div().size_full().opacity(shown);
+                place.child(look).into_any_element()
+            }
+            Popup::Microphone(card) => {
+                card.update(cx, |card, _| card.shown = shown);
+                card.into_any_element()
+            }
             Popup::Close(card) => {
                 card.update(cx, |card, _| card.shown = shown);
                 card.into_any_element()

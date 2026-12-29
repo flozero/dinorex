@@ -10,7 +10,7 @@ use crate::remote;
 use dinorex_term_view::{FindShortcuts, TerminalView};
 use gpui::{App, Context, Entity, KeyDownEvent, Window};
 use gpui_base::input;
-use rex_client::{KeyAction, Origin};
+use rex_client::{BlockId, KeyAction, Origin, SessionId};
 use std::sync::Arc;
 
 /// What the shortcuts need to know of the window.
@@ -57,11 +57,31 @@ impl Workspace {
         self.follow_hints(true, cx);
     }
 
+    /// The shortcuts that the current pane can have. A block does not hear the keys of a field.
+    pub fn keymap_here(&self, in_field: bool, cx: &App) -> Arc<Keymap> {
+        let keymap = keymap::get(cx).keymap();
+        let block = self.current_block(cx).filter(|_| !in_field);
+        match keymap.for_pane(block.as_ref().map(|block| block.creator.as_str())) {
+            Some(here) => Arc::new(here),
+            None => keymap.clone(),
+        }
+    }
+
     /// The terminal of the current pane.
     pub fn terminal(&self, cx: &App) -> Option<Entity<TerminalView>> {
         let (session, block) = self.current_pane(cx)?;
+        self.terminal_of(&session, &block, cx)
+    }
+
+    /// The terminal of a block, if its pane was on screen once.
+    pub fn terminal_of(
+        &self,
+        session: &SessionId,
+        block: &BlockId,
+        cx: &App,
+    ) -> Option<Entity<TerminalView>> {
         let rex = self.core.read(cx).rex();
-        let pane = Named::Pane(session, block).known(rex);
+        let pane = Named::Pane(session.clone(), block.clone()).known(rex);
         self.terminals().into_iter().find(|terminal| {
             let terminal = terminal.read(cx);
             let session = terminal.session().clone();
@@ -177,8 +197,8 @@ impl Workspace {
         if self.record(press, window, cx) {
             return true;
         }
-        let keymap = keymap::get(cx).keymap().clone();
         let in_field = self.is_in_field(window, cx);
+        let keymap = self.keymap_here(in_field, cx);
         let step = match self.step(press, &keymap, in_field, cx) {
             Step::GiveBack => self.step(press, &keymap, in_field, cx),
             step => step,

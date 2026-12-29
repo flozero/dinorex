@@ -1,7 +1,7 @@
 //! Where the tabs are, and what the sidebar shows.
 
 use super::Workspace;
-use dinorex_ui::{Settings, update_settings};
+use dinorex_ui::{Settings, ToolbarPlacement, update_settings};
 use gpui::{Context, Pixels, px};
 use rex_client::SessionId;
 
@@ -62,6 +62,19 @@ impl Workspace {
             }
         };
         update_settings(cx, |settings| settings.toolbar_placement = next);
+        self.remember(cx);
+        crate::windows::save(cx);
+    }
+
+    /// Puts the tabs there.
+    pub fn place_tabs(&mut self, placement: ToolbarPlacement, cx: &mut Context<Self>) {
+        self.sidebar_is_for_now = false;
+        self.folded = false;
+        match placement.is_sidebar() {
+            true => self.sidebar = placement,
+            false => self.bar = placement,
+        }
+        update_settings(cx, |settings| settings.toolbar_placement = placement);
         self.remember(cx);
         crate::windows::save(cx);
     }

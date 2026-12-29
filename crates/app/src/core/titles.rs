@@ -1,9 +1,10 @@
 //! What a pane is called: the name someone gave it, else what runs in it and where.
 
+use super::kinds;
 use super::programs::{self, Known, SHELL, UNKNOWN};
 use dinorex_ui::Tile;
 use gpui::SharedString;
-use rex_client::{Block, BlockId, BlockStatus, SHELL_FLAVOR, State};
+use rex_client::{Block, BlockId, BlockStatus, Catalog, SHELL_FLAVOR, State};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -65,9 +66,18 @@ fn looks_like_a_prompt(title: &str) -> bool {
     place.contains(':') && !user.contains(' ') && !machine.contains(' ')
 }
 
-pub fn title(block: &Block, status: &BlockStatus, shells: &ShellTitles, home: &str) -> Title {
+pub fn title(
+    block: &Block,
+    status: &BlockStatus,
+    catalog: &Catalog,
+    shells: &ShellTitles,
+    home: &str,
+) -> Title {
     if let Some(name) = custom_name(block) {
         return Title::new(name.to_owned());
+    }
+    if is_drawn_by_the_server(block, status) {
+        return drawn_title(block, status, catalog, home);
     }
     let process = status.process.as_ref();
     let user = process.and_then(|process| process.other_user());
@@ -85,13 +95,34 @@ pub fn title(block: &Block, status: &BlockStatus, shells: &ShellTitles, home: &s
     }
 }
 
+/// A file browser or a plugin has no program of its own.
+fn is_drawn_by_the_server(block: &Block, status: &BlockStatus) -> bool {
+    block.flavor != SHELL_FLAVOR && status.process.is_none()
+}
+
+/// What the block says it shows, else its kind and its folder.
+fn drawn_title(block: &Block, status: &BlockStatus, catalog: &Catalog, home: &str) -> Title {
+    let folder = folder(status);
+    let said = status.title.trim();
+    if !said.is_empty() && folder.as_deref() != Some(said) {
+        return Title::new(short_path(said, home));
+    }
+    Title {
+        text: kinds::title(block, catalog),
+        folder: folder.map(|path| short_path(&path, home).into()),
+    }
+}
+
 /// A block starts with the last word of its flavor as a label.
 fn custom_name(block: &Block) -> Option<&str> {
     let default = block.flavor.rsplit('.').next().unwrap_or_default();
     (!block.label.is_empty() && block.label != default).then_some(&block.label)
 }
 
-pub fn tile(block: &Block, status: &BlockStatus) -> Tile {
+pub fn tile(block: &Block, status: &BlockStatus, catalog: &Catalog) -> Tile {
+    if is_drawn_by_the_server(block, status) {
+        return kinds::tile(&block.flavor, catalog);
+    }
     let in_shell = status.process.as_ref().map(programs::is_shell);
     match program(status).0 {
         Some(known) => known.tile,
@@ -222,7 +253,7 @@ mod tests {
     }
 
     fn plain(block: &Block, status: &BlockStatus, shells: &ShellTitles) -> String {
-        title(block, status, shells, HOME).plain()
+        title(block, status, &Catalog::default(), shells, HOME).plain()
     }
 
     #[test]
@@ -265,6 +296,23 @@ mod tests {
             plain(&block("notes"), &status, &ShellTitles::default()),
             "notes"
         );
+    }
+
+    #[test]
+    fn a_block_without_program_shows_its_kind_or_what_it_says() {
+        let browser = Block {
+            flavor: "com.superlogical.fs.browser".into(),
+            ..block("browser")
+        };
+        let mut status = BlockStatus {
+            title: "/home/me/my app".into(),
+            pwd: Some("file://pc/home/me/my%20app".into()),
+            ..Default::default()
+        };
+        let shells = ShellTitles::default();
+        assert_eq!(plain(&browser, &status, &shells), "Files ~/my app");
+        status.title = "/home/me/notes.txt".into();
+        assert_eq!(plain(&browser, &status, &shells), "~/notes.txt");
     }
 
     #[test]

@@ -7,14 +7,19 @@
 mod server;
 
 mod arrange;
+mod blocks;
 mod clipboard;
 mod drops;
+mod files;
 mod find_and_copy;
 mod held_keys;
 mod hints;
 mod keys;
 mod palette;
 mod remote;
+mod sound;
+mod tunnels;
+mod welcome;
 
 use crate::actions;
 use crate::core::Core;
@@ -43,22 +48,19 @@ pub struct TestApp<'a> {
 impl<'a> TestApp<'a> {
     /// Opens one window for each of these.
     pub fn open(socket: &Path, windows: Vec<WindowMemory>, cx: &'a mut TestAppContext) -> Self {
-        Self::open_with(socket, None, windows, cx)
+        Self::open_with(options(socket), None, windows, cx)
     }
 
     /// `file`: the shortcuts of the app.
     fn open_with(
-        socket: &Path,
+        options: Options,
         file: Option<PathBuf>,
         windows: Vec<WindowMemory>,
         cx: &'a mut TestAppContext,
     ) -> Self {
         // The client and the terminals have threads of their own.
         cx.executor().allow_parking();
-        let options = Options {
-            socket: socket.to_owned(),
-            ..Options::default()
-        };
+        let copies = options.socket.with_file_name("copies");
         let core = cx.update(|cx| {
             let settings = Settings {
                 animation: AnimationStyle::Off,
@@ -68,6 +70,13 @@ impl<'a> TestApp<'a> {
             dinorex_ui::init(settings, cx);
             dinorex_term_view::init(cx);
             crate::drag::init(cx);
+            let places = crate::files::Places {
+                downloads: copies.join("downloads"),
+                drags: copies.join("drags"),
+            };
+            crate::files::init(places, cx);
+            crate::tunnels::init(cx);
+            crate::sound::init(cx);
             let core = Core::start(options, cx).unwrap();
             crate::keymap::start(&core, file, cx);
             crate::remote::start(&core, cx);
@@ -219,6 +228,13 @@ impl<'a> TestApp<'a> {
         let view = rex.call("session.view", session).wait().ok()?;
         let view: Session = serde_json::from_value(view).unwrap();
         Some(view.windows.into_iter().map(|tab| tab.id).collect())
+    }
+}
+
+fn options(socket: &Path) -> Options {
+    Options {
+        socket: socket.to_owned(),
+        ..Options::default()
     }
 }
 

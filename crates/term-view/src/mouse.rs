@@ -21,6 +21,8 @@ pub struct Mouse {
     pub pane: Bounds<Pixels>,
     /// Steps of the wheel for the size of the text, not used yet.
     font_steps: f32,
+    /// The left button is down since a press here.
+    held: bool,
     /// A part of a row that was scrolled, when only whole rows move.
     part_of_row: f32,
 }
@@ -83,9 +85,11 @@ impl TerminalView {
         self.claim_if_lost(cx);
         self.glide.stop();
         if event.button == MouseButton::Left {
+            self.mouse.held = true;
             if self.hold_scrollbar(event.position, cx) || self.links.press() {
                 return;
             }
+            self.press_to_drag(event.position, cx);
             // The click that gives the focus does nothing else. With Ctrl, a click is for links
             // and a drag is for the whole pane.
             let is_for_program = self.program_has_mouse();
@@ -117,6 +121,9 @@ impl TerminalView {
         if self.links.is_pressed() {
             return;
         }
+        if self.drag_out(event, cx) {
+            return;
+        }
         let Some(at) = self.position(event.position) else {
             return;
         };
@@ -132,6 +139,8 @@ impl TerminalView {
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        self.drag_out = None;
+        self.mouse.held &= event.button != MouseButton::Left;
         if self.scrollbar.held.take().is_some() {
             return self.show_scrollbar(cx);
         }
@@ -140,11 +149,16 @@ impl TerminalView {
             return;
         };
         if event.button == MouseButton::Left && self.links.is_pressed() {
-            return self.release_link(at, cx);
+            return self.release_link(at, event.modifiers.shift, cx);
         }
         if self.terminal.mouse_up(button, at, mods(event.modifiers)) {
             self.copy_selected(cx);
         }
+    }
+
+    /// Whether the left button is still down after a press here.
+    pub fn is_held(&self) -> bool {
+        self.mouse.held
     }
 
     /// Forgets the buttons that are down. For a view that will not see their release: it is
@@ -152,10 +166,11 @@ impl TerminalView {
     pub fn let_go(&mut self) {
         self.scrollbar.held = None;
         self.links.forget();
+        self.drag_out = None;
         self.terminal.let_go();
     }
 
-    fn position(&self, pointer: Point<Pixels>) -> Option<dinorex_term::Position> {
+    pub(crate) fn position(&self, pointer: Point<Pixels>) -> Option<dinorex_term::Position> {
         Some(self.grid.as_ref()?.position(pointer))
     }
 

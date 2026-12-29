@@ -1,5 +1,6 @@
 //! The view: what it keeps, and what the app calls.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -10,13 +11,15 @@ use gpui::{
     ParentElement, Pixels, Point, Render, Styled, Subscription, Task, Window, canvas, div,
     prelude::*,
 };
-use rex_client::{BlockEvent, BlockId, Input, Rex, SessionId};
+use rex_client::{BlockEvent, BlockId, DragItem, Input, Rex, SessionId};
 
 use crate::actions::*;
 use crate::blink::Blink;
-use crate::clipboard::Steps;
+use crate::clipboard::{Sending, Steps};
 use crate::clipboard_read;
 use crate::copy_mode::CopyMode;
+use crate::drag_out::DragOut;
+use crate::files::ServerFiles;
 use crate::find_bar::FindBar;
 use crate::font_size;
 use crate::fonts::Fonts;
@@ -34,7 +37,7 @@ use crate::shape::Shaper;
 
 /// What happens in a terminal, for the app. Most come with a drawing: for the title and the end of
 /// a hidden terminal, look at the state of the [`Rex`] client.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub enum TerminalEvent {
     /// The program set another title. It can be empty.
     Title(Arc<str>),
@@ -42,6 +45,15 @@ pub enum TerminalEvent {
     /// Open this address or file. The user has already agreed if it is not what the text shows,
     /// or if the file could run.
     Open(dinorex_term::Target),
+    /// Open this file, that is not on this computer. Give the copy to [`TerminalView::open_file`].
+    OpenElsewhere(PathBuf),
+    /// Show these without opening them, from the one with this number. The files are the ones of
+    /// the terminal: see [`TerminalView::is_elsewhere`].
+    Preview(Vec<dinorex_term::Target>, usize),
+    /// Files go to the block. It types their paths when they are all there.
+    Sending(Sending),
+    /// The pointer drags these out of the block.
+    DragOut(Vec<DragItem>),
     /// The right button was pressed here, in the window, and the program does not use it.
     /// If there is a link, the menu can start with [`OpenLink`] and [`CopyLink`],
     /// and with [`RevealLink`] for a file.
@@ -100,6 +112,8 @@ pub struct TerminalView {
     pub(crate) scrollbar_timer: Option<Task<()>>,
     pub(crate) mouse: Mouse,
     pub(crate) links: Links,
+    pub(crate) server_files: Option<Arc<ServerFiles>>,
+    pub(crate) drag_out: Option<DragOut>,
     /// The keys that the program saw go down, by evdev code.
     pub(crate) pressed_keys: Vec<u32>,
     /// What the user types while it may be the start of a shortcut.
@@ -208,6 +222,8 @@ impl TerminalView {
             scrollbar_timer: None,
             mouse: Mouse::default(),
             links: Links::default(),
+            server_files: None,
+            drag_out: None,
             pressed_keys: Vec::new(),
             kept: None,
             ignores_text: false,
@@ -313,6 +329,12 @@ impl TerminalView {
             }
             _ => {}
         }
+    }
+
+    /// The middle of a cell, in the window. `None` until it is drawn.
+    pub fn cell_center(&self, column: u16, row: u16) -> Option<Point<Pixels>> {
+        let grid = self.grid.as_ref()?;
+        Some(grid.place(f32::from(column) + 0.5, f32::from(row) + 0.5))
     }
 
     pub fn block(&self) -> &BlockId {
@@ -491,6 +513,7 @@ impl Render for TerminalView {
             .on_action(cx.listener(|view, _: &OpenLink, _, cx| view.open_link(cx)))
             .on_action(cx.listener(|view, _: &CopyLink, _, cx| view.copy_link(cx)))
             .on_action(cx.listener(|view, _: &RevealLink, _, cx| view.reveal_link(cx)))
+            .on_action(cx.listener(|view, _: &PreviewLink, _, cx| view.preview_link(cx)))
             .on_action(cx.listener(Self::scroll_page_up))
             .on_action(cx.listener(Self::scroll_page_down))
             .on_action(cx.listener(Self::scroll_to_top))

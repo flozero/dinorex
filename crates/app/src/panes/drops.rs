@@ -34,7 +34,8 @@ impl PaneArea {
         let (block, content) = (block.clone(), content.clone());
         let paste = cx.listener(move |this, item: &ClipboardItem, window, cx| {
             this.focus(&block, window, cx);
-            content.update(cx, |content, cx| content.drop_item(item.clone(), cx));
+            let at = window.mouse_position();
+            content.update(cx, |content, cx| content.drop_item(item.clone(), at, cx));
         });
         let paste = Rc::new(paste);
         let paste_files = paste.clone();

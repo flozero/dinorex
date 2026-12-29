@@ -72,6 +72,11 @@ impl NoticeArea {
         self.follow(cx);
     }
 
+    /// Whether a notice about this topic is there, in front or not.
+    pub fn has_topic(&self, topic: &str) -> bool {
+        self.queue.has_topic(topic)
+    }
+
     /// Closes the notice on screen.
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
         if let Some(front) = self.queue.front() {

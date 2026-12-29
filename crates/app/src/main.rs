@@ -2,16 +2,19 @@
 
 mod actions;
 mod bar;
+mod blocks;
 mod close_card;
 mod core;
 mod drag;
 mod failure;
+mod files;
 mod gpu;
 mod hints;
 mod instance;
 mod keymap;
 #[cfg(test)]
 mod live;
+mod look;
 mod menu;
 mod options;
 mod palette;
@@ -22,7 +25,10 @@ mod reorder;
 mod server_view;
 mod shell;
 mod sidebar;
+mod sound;
 mod tab_parts;
+mod tunnels;
+mod welcome;
 mod window_frame;
 mod window_mover;
 mod windows;
@@ -71,15 +77,22 @@ fn start(options: Options, launches: Launches) {
             settings.toolbar_placement = options.tabs.unwrap_or(settings.toolbar_placement);
         });
         dinorex_term_view::init(cx);
-        open(remembered, options.folder, cx);
+        let server = rex_client::Options {
+            same_computer: !options.remote,
+            ..rex_client::Options::default()
+        };
+        open(remembered, server, options.folder, cx);
         cx.spawn(async move |cx| follow_launches(launches, cx).await)
             .detach();
     });
 }
 
-fn open(memory: Memory, folder: Option<PathBuf>, cx: &mut App) {
+fn open(memory: Memory, server: rex_client::Options, folder: Option<PathBuf>, cx: &mut App) {
     drag::init(cx);
-    match Core::start(rex_client::Options::default(), cx) {
+    files::init(files::Places::of_the_user(), cx);
+    tunnels::init(cx);
+    sound::init(cx);
+    match Core::start(server, cx) {
         Ok(core) => {
             core.update(cx, |core, _| core.folder_to_open = folder);
             keymap::start(&core, keymap::own_path(), cx);

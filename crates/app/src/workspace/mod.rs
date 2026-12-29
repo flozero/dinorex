@@ -481,17 +481,17 @@ impl Workspace {
     /// Opens a tab in this folder, in the session on screen or in a new one.
     pub fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         let shell = core::shell().in_folder(&folder.to_string_lossy());
-        match self.session.clone() {
-            Some(session) => self
-                .core
-                .update(cx, |core, cx| core.open_tab(&session, &shell, cx)),
-            None => self.create_session(None, &shell, cx),
-        }
+        self.open_in_tab(shell, cx);
     }
 
-    fn create_session(&mut self, name: Option<String>, shell: &BlockSpec, cx: &mut Context<Self>) {
+    pub fn create_session(
+        &mut self,
+        name: Option<String>,
+        block: &BlockSpec,
+        cx: &mut Context<Self>,
+    ) {
         let rex = self.core.read(cx).rex().clone();
-        let created = rex.create_session(name.as_deref(), shell);
+        let created = rex.create_session(name.as_deref(), block);
         cx.spawn(async move |this, cx| match created.await {
             // It fails only when the window has closed.
             Ok(id) => drop(this.update(cx, |this, cx| this.await_place(id, None, cx))),

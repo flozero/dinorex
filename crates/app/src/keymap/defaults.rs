@@ -135,6 +135,7 @@ const LINES: &[Line] = &[
     tab("cmd+[Digit8]", "ctrl+shift+[Digit8]", 8),
     tab("cmd+[Digit9]", "ctrl+shift+[Digit9]", -1),
 
+    both("cmd+y", "ctrl+shift+y", "client.quick_look"),
     both("cmd+d", "alt+d", "pane.split.right"),
     both("shift+cmd+right", "alt+shift+right", "pane.split.right"),
     both("shift+cmd+d", "alt+shift+d", "pane.split.down"),

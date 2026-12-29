@@ -127,8 +127,8 @@ fn the_palette_runs_actions_and_gives_the_keyboard_back(cx: &mut TestAppContext)
         Some("There is no other pane in this tab.")
     );
     let page = test.page().unwrap();
-    assert!(matches!(&page.sections[2].heading, Heading::Text(title) if title == "Tabs"));
-    assert_eq!(page.sections[2].items.len(), 2);
+    assert!(matches!(&page.sections[3].heading, Heading::Text(title) if title == "Tabs"));
+    assert_eq!(page.sections[3].items.len(), 2);
 
     test.press("escape");
     test.types_in_the_terminal("escaped");
