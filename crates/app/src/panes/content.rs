@@ -1,20 +1,19 @@
-//! What a pane shows under its header, and what the terminal view can count on.
+//! What a pane shows under its header: the terminal of its block.
 //!
-//! - [`content`] is called once in the life of a pane. The view stays while the pane moves, is
-//!   zoomed, or closes, and while another tab is on screen.
+//! - [`PaneContent`] is made once in the life of a pane. It stays while the pane moves, is zoomed,
+//!   or closes, and while another tab is on screen.
 //! - **Its size is the size of its bounds, at the first layout and after.** A motion changes it
 //!   once at most: at the start when the pane grows, at the end when it shrinks. A new pane has
-//!   its last size from its first frame. So: ask for a new grid whenever the bounds change size,
-//!   and never look at the motion. The frame around cuts what is over.
+//!   its last size from its first frame. The frame around cuts what is over.
 //! - While the user drags a divider or an edge of the window, the size changes at each frame.
-//! - [`PaneState`] says the rest. Observe it.
+//! - [`PaneState`] says the rest.
 //! - The press that gives the focus to a pane never arrives here, but the release after it does.
-//! - Opacity is applied from the outside. The view is cached: it draws again when it is notified,
-//!   and when it moves.
 
-use dinorex_ui::{TextRole, Theme, Typography};
-use gpui::{AnyView, App, AppContext, Context, Entity, Window, canvas, div, prelude::*};
-use rex_client::{BlockId, SessionId};
+use crate::core::Core;
+use crate::workspace::{Named, Workspace};
+use dinorex_term_view::{Target, TerminalEvent, TerminalView};
+use gpui::{App, Context, Entity, FocusHandle, Focusable, Subscription, Window, div, prelude::*};
+use rex_client::{BlockId, SessionId, Update};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneState {
@@ -23,52 +22,122 @@ pub struct PaneState {
     pub block: BlockId,
     /// Whether it is the focused pane of its tab. The window can still be inactive.
     pub focused: bool,
-    /// The frame around the pane is on its way to another place: hide the scrollbar.
+    /// The frame around the pane is on its way to another place.
     pub moving: bool,
+    /// Its tab is the one on screen.
+    pub visible: bool,
 }
 
-/// Part 3b draws the terminal of the block here.
-pub fn content(state: &Entity<PaneState>, cx: &mut App) -> AnyView {
-    let state = state.clone();
-    cx.new(|cx| {
-        cx.observe(&state, |_, _, cx| cx.notify()).detach();
-        Placeholder
-    })
-    .into()
+pub struct PaneContent {
+    workspace: Entity<Workspace>,
+    state: PaneState,
+    /// `None` only when the connection is closed for good.
+    terminal: Option<Entity<TerminalView>>,
+    _terminal_events: Option<Subscription>,
 }
 
-/// The size of the terminal to come, to see that it does not change during a motion.
-struct Placeholder;
+impl PaneContent {
+    pub fn new(
+        workspace: Entity<Workspace>,
+        state: PaneState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let core = workspace.read(cx).core().clone();
+        cx.subscribe(&core, Self::receive).detach();
+        let mut this = Self {
+            workspace,
+            state,
+            terminal: None,
+            _terminal_events: None,
+        };
+        this.open(window, cx);
+        this
+    }
 
-impl Render for Placeholder {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let color = Theme::get(cx).palette.content_tertiary;
-        div()
-            .relative()
-            .size_full()
-            .text_role(TextRole::Caption)
-            .text_color(color)
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, (), window, cx| {
-                        let size = bounds.size;
-                        let text = format!("{} × {}", size.width, size.height);
-                        let style = window.text_style();
-                        let font_size = style.font_size.to_pixels(window.rem_size());
-                        let runs = [style.to_run(text.len())];
-                        let line =
-                            window
-                                .text_system()
-                                .shape_line(text.into(), font_size, &runs, None);
-                        let origin = bounds.center() - gpui::point(line.width() / 2., font_size);
-                        let height = window.line_height();
-                        // Only a placeholder: nothing to do if it is not drawn.
-                        let _ = line.paint(origin, height, gpui::TextAlign::Left, None, window, cx);
-                    },
-                )
-                .absolute()
-                .size_full(),
-            )
+    pub fn state(&self) -> &PaneState {
+        &self.state
+    }
+
+    pub fn set_state(&mut self, state: PaneState, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state == state {
+            return;
+        }
+        let before = std::mem::replace(&mut self.state, state);
+        if before.session != self.state.session {
+            self.open(window, cx);
+        } else {
+            self.tell_terminal(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Where the keys go when the pane has the focus.
+    pub fn focus_handle(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.terminal.as_ref()?.focus_handle(cx))
+    }
+
+    fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rex = self.workspace.read(cx).core().read(cx).rex().clone();
+        let PaneState { session, block, .. } = &self.state;
+        match TerminalView::open(&rex, session, block, window, cx) {
+            Ok(terminal) => {
+                let events = cx.subscribe_in(&terminal, window, Self::terminal_event);
+                self._terminal_events = Some(events);
+                self.terminal = Some(terminal);
+                self.tell_terminal(window, cx);
+            }
+            Err(error) => eprintln!("dinorex: the terminal does not open: {error}"),
+        }
+    }
+
+    fn tell_terminal(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(terminal) = &self.terminal else {
+            return;
+        };
+        terminal.update(cx, |terminal, cx| {
+            terminal.set_block(&self.state.block);
+            terminal.set_inactive(!self.state.focused, cx);
+            terminal.set_moving(self.state.moving, cx);
+            terminal.set_visible(self.state.visible, window, cx);
+        });
+    }
+
+    fn receive(&mut self, _: Entity<Core>, update: &Update, cx: &mut Context<Self>) {
+        if let (Update::Block { block, event, .. }, Some(terminal)) = (update, &self.terminal)
+            && *block == self.state.block
+        {
+            terminal.update(cx, |terminal, cx| terminal.block_event(event, cx));
+        }
+    }
+
+    fn terminal_event(
+        &mut self,
+        _: &Entity<TerminalView>,
+        event: &TerminalEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            TerminalEvent::Open(Target::Address(address)) => cx.open_url(address),
+            TerminalEvent::Open(Target::File { path, .. }) => cx.open_with_system(path),
+            TerminalEvent::Menu { position, .. } => {
+                let named = Named::Pane(self.state.session.clone(), self.state.block.clone());
+                self.workspace.update(cx, |workspace, cx| {
+                    workspace.open_terminal_menu(named, *position, window, cx)
+                });
+            }
+            TerminalEvent::PasteTooLarge => {
+                eprintln!("dinorex: the text to paste is too large for the server")
+            }
+            // Titles, bells and ends of programs are in the state of the core.
+            _ => {}
+        }
+    }
+}
+
+impl Render for PaneContent {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().children(self.terminal.clone())
     }
 }

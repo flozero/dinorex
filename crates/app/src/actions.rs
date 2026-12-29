@@ -4,6 +4,7 @@
 
 use crate::session_popup;
 use crate::workspace::{Named, Workspace};
+use dinorex_term_view::{Copy, Paste};
 use dinorex_ui::Settings;
 use gpui::{App, Context, InteractiveElement, KeyBinding, KeyDownEvent, SharedString, Window};
 use rex_client::Toward::{self, Down, Left, Right, Up};
@@ -106,9 +107,18 @@ pub const ACTIONS: &[Action] = &[
     action("pane.close", "Close Pane", &["alt-w"], |w, _, cx| w.with_pane(cx, Workspace::close_pane)).once(),
     action("pane.close_others", "Close Other Panes", &[], |w, _, cx| w.with_pane(cx, Workspace::close_other_panes)),
 
+    // Their shortcuts are in the terminal view, which gets the key first.
+    action("terminal.copy", "Copy", &[], |w, window, cx| to_terminal(w, &Copy, window, cx)),
+    action("terminal.paste", "Paste", &[], |w, window, cx| to_terminal(w, &Paste, window, cx)),
+
     action("view.toggle_sidebar", "Toggle Sidebar", &["alt-/"], |w, _, cx| w.toggle_sidebar(cx)),
     action("view.toggle_layout", "Toggle Toolbar Layout", &["ctrl-shift-s"], |w, _, cx| w.toggle_placement(cx)),
 ];
+
+fn to_terminal(w: &Workspace, action: &dyn gpui::Action, window: &mut Window, cx: &mut App) {
+    w.take_focus(window, cx);
+    window.dispatch_action(action.boxed_clone(), cx);
+}
 
 fn new_tab(w: &mut Workspace, _: &mut Window, cx: &mut Context<Workspace>) {
     match w.current_session() {

@@ -1,19 +1,18 @@
 //! The panes of one tab: what each one is made of, and their motion.
 
 use super::Room;
-use super::content::{PaneState, content};
+use super::content::{PaneContent, PaneState};
 use super::header::{Look, PaneHeader};
 use super::motion::{PaneMotion, Target};
 use super::places::{Places, Sizes};
 use crate::workspace::{Named, Workspace};
-use gpui::{AnyView, App, AppContext, Entity};
-use rex_client::{BlockId, Content, Node, SessionId, Window, WindowId};
+use gpui::{App, AppContext, Entity, FocusHandle, Window};
+use rex_client::{BlockId, Content, Node, SessionId, Window as Tab, WindowId};
 use std::collections::HashMap;
 
 pub struct Pane {
-    pub state: Entity<PaneState>,
     pub header: Entity<PaneHeader>,
-    pub content: AnyView,
+    pub content: Entity<PaneContent>,
 }
 
 /// Kept while the tab exists, so that it comes back at once when it is shown again.
@@ -25,6 +24,7 @@ pub struct TabPanes {
     /// `None` until the first drawing gives the size.
     pub motion: Option<PaneMotion>,
     moving: bool,
+    visible: bool,
 }
 
 impl TabPanes {
@@ -36,6 +36,7 @@ impl TabPanes {
             panes: HashMap::new(),
             motion: None,
             moving: false,
+            visible: true,
         }
     }
 
@@ -48,12 +49,13 @@ impl TabPanes {
         &mut self,
         workspace: &Entity<Workspace>,
         session: &SessionId,
-        tab: &Window,
+        tab: &Tab,
         layout: &Node,
+        window: &mut Window,
         cx: &mut App,
     ) {
         for (old, new) in renamed(&self.layout, layout) {
-            self.rename(&old, &new, cx);
+            self.rename(&old, &new, window, cx);
         }
         self.layout = layout.clone();
         // The zoom of a floating pane does not concern the layout.
@@ -82,20 +84,20 @@ impl TabPanes {
                 block: block.clone(),
                 focused,
                 moving: self.moving,
+                visible: self.visible,
             };
             match self.panes.get(block) {
                 Some(pane) => {
                     pane.header
                         .update(cx, |header, cx| header.set_look(look, cx));
-                    set_state(&pane.state, state, cx);
+                    pane.content
+                        .update(cx, |content, cx| content.set_state(state, window, cx));
                 }
                 None => {
-                    let state = cx.new(|_| state);
-                    let pane = Pane {
-                        content: content(&state, cx),
-                        header: cx.new(|_| PaneHeader::new(workspace.clone(), look)),
-                        state,
-                    };
+                    let content =
+                        cx.new(|cx| PaneContent::new(workspace.clone(), state, window, cx));
+                    let header = cx.new(|_| PaneHeader::new(workspace.clone(), look));
+                    let pane = Pane { content, header };
                     self.panes.insert(block.clone(), pane);
                 }
             }
@@ -119,15 +121,36 @@ impl TabPanes {
     }
 
     /// Tells the panes whether they move. Call it out of a drawing.
-    pub fn set_moving(&mut self, moving: bool, cx: &mut App) {
+    pub fn set_moving(&mut self, moving: bool, window: &mut Window, cx: &mut App) {
         self.moving = moving;
-        for pane in self.panes.values() {
-            let state = PaneState {
-                moving,
-                ..pane.state.read(cx).clone()
-            };
-            set_state(&pane.state, state, cx);
+        self.tell_panes(window, cx);
+    }
+
+    /// Tells the panes whether their tab is the one on screen: hidden terminals cost nothing.
+    pub fn set_visible(&mut self, visible: bool, window: &mut Window, cx: &mut App) {
+        if self.visible != visible {
+            self.visible = visible;
+            self.tell_panes(window, cx);
         }
+    }
+
+    fn tell_panes(&self, window: &mut Window, cx: &mut App) {
+        for pane in self.panes.values() {
+            pane.content.update(cx, |content, cx| {
+                let state = PaneState {
+                    moving: self.moving,
+                    visible: self.visible,
+                    ..content.state().clone()
+                };
+                content.set_state(state, window, cx);
+            });
+        }
+    }
+
+    /// Where the keys go: the terminal of the focused pane.
+    pub fn keyboard(&self, tab: &Tab, cx: &App) -> Option<FocusHandle> {
+        let pane = self.pane(tab.focused_block.as_ref()?)?;
+        pane.content.read(cx).focus_handle(cx)
     }
 
     pub fn is_moving(&self) -> bool {
@@ -140,27 +163,20 @@ impl TabPanes {
         self.panes.retain(|block, _| motion.has(block));
     }
 
-    fn rename(&mut self, old: &BlockId, new: &BlockId, cx: &mut App) {
+    fn rename(&mut self, old: &BlockId, new: &BlockId, window: &mut Window, cx: &mut App) {
         if let Some(motion) = &mut self.motion {
             motion.rename(old, new);
         }
         if let Some(pane) = self.panes.remove(old) {
-            let state = PaneState {
-                block: new.clone(),
-                ..pane.state.read(cx).clone()
-            };
-            set_state(&pane.state, state, cx);
+            pane.content.update(cx, |content, cx| {
+                let state = PaneState {
+                    block: new.clone(),
+                    ..content.state().clone()
+                };
+                content.set_state(state, window, cx);
+            });
             self.panes.insert(new.clone(), pane);
         }
-    }
-}
-
-fn set_state(entity: &Entity<PaneState>, state: PaneState, cx: &mut App) {
-    if *entity.read(cx) != state {
-        entity.update(cx, |old, cx| {
-            *old = state;
-            cx.notify();
-        });
     }
 }
 

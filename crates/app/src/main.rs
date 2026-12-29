@@ -65,6 +65,7 @@ fn start(options: Options, open: impl FnOnce(&mut App) + 'static) {
             ..defaults
         };
         dinorex_ui::init(settings, cx);
+        dinorex_term_view::init(cx);
         open(cx);
     });
 }

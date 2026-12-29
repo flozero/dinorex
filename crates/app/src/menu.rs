@@ -15,6 +15,19 @@ pub enum Item {
     Line,
 }
 
+/// The first lines of the menu of a terminal.
+pub const EDIT: [Item; 3] = [
+    Item::Action {
+        id: "terminal.copy",
+        enabled: true,
+    },
+    Item::Action {
+        id: "terminal.paste",
+        enabled: true,
+    },
+    Item::Line,
+];
+
 /// The menu of this tab, session or pane, without what makes no sense now.
 pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
     let state = workspace.core().read(cx).state().clone();
@@ -229,8 +242,9 @@ impl Render for Menu {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_action(|_: &Run, _, cx| cx.stop_propagation())
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !hovered {
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                // A key also ends the hover, and it may be the one that selects a line.
+                if !hovered && !window.last_input_was_keyboard() {
                     this.selected = None;
                     cx.notify();
                 }

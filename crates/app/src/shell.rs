@@ -34,7 +34,7 @@ pub fn open(core: Entity<Core>, cx: &mut App) {
     cx.open_window(options, |window, cx| {
         follow_system_appearance(window);
         let workspace = cx.new(|cx| Workspace::new(core, window, cx));
-        cx.new(|cx| Shell::new(workspace, cx))
+        cx.new(|cx| Shell::new(workspace, window, cx))
     })
     .expect("the main window opens");
 }
@@ -106,12 +106,12 @@ impl Shares {
 }
 
 impl Shell {
-    fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
+    fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
         Self {
             bar: cx.new(|cx| TabBar::new(workspace.clone(), cx)),
             sidebar: cx.new(|cx| Sidebar::new(workspace.clone(), cx)),
-            panes: cx.new(|cx| PaneArea::new(workspace.clone(), cx)),
+            panes: cx.new(|cx| PaneArea::new(workspace.clone(), window, cx)),
             workspace,
         }
     }

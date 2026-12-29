@@ -1589,6 +1589,32 @@ pub(super) fn keystroke_from_xkb(
     }
 }
 
+/// HERDR (dinorex): See [`gpui::RawKey`].
+#[cfg(feature = "wayland")]
+pub(super) fn raw_key_from_xkb(state: &State, keycode: Keycode, pressed: bool) -> gpui::RawKey {
+    let keymap = state.get_keymap();
+    let layout = state.key_get_layout(keycode);
+    let unshifted = keymap
+        .key_get_syms_by_level(keycode, layout, 0)
+        .first()
+        .and_then(|sym| sym.key_char())
+        .filter(|character| !character.is_control());
+    let consumed = |name: &str| state.mod_index_is_consumed(keycode, keymap.mod_get_index(name));
+    gpui::RawKey {
+        code: keycode.raw() - 8,
+        pressed,
+        unshifted,
+        consumed: gpui::Modifiers {
+            shift: consumed(xkb::MOD_NAME_SHIFT),
+            control: consumed(xkb::MOD_NAME_CTRL),
+            alt: consumed(xkb::MOD_NAME_ALT),
+            platform: consumed(xkb::MOD_NAME_LOGO),
+            function: false,
+        },
+        num_lock: state.mod_name_is_active(xkb::MOD_NAME_NUM, xkb::STATE_MODS_EFFECTIVE),
+    }
+}
+
 /**
  * Returns which symbol the dead key represents
  * <https://developer.mozilla.org/en-US/docs/Web/API/UI_Events/Keyboard_event_key_values#dead_keycodes_for_linux>

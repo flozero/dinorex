@@ -1190,6 +1190,7 @@ name = "dinorex"
 version = "0.0.0"
 dependencies = [
  "dinorex-term",
+ "dinorex-term-view",
  "dinorex-ui",
  "futures",
  "gpui-base",
@@ -1213,6 +1214,21 @@ dependencies = [
  "rustix",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "dinorex-term-view"
+version = "0.0.0"
+dependencies = [
+ "dinorex-term",
+ "dinorex-ui",
+ "gpui-pre",
+ "gpui-pre-platform",
+ "image",
+ "log",
+ "rex-client",
+ "smallvec",
+ "ttf-parser",
 ]
 
 [[package]]

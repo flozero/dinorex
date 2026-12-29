@@ -30,6 +30,8 @@ use std::sync::Arc;
 pub struct Workspace {
     core: Entity<Core>,
     focus: FocusHandle,
+    /// The terminal of the focused pane, if there is one on screen.
+    keyboard: Option<FocusHandle>,
     session: Option<SessionId>,
     /// A session created here, to show as soon as the state has it.
     awaited: Option<SessionId>,
@@ -71,6 +73,7 @@ impl Workspace {
         let mut this = Self {
             core,
             focus: cx.focus_handle(),
+            keyboard: None,
             session: remembered.session.as_deref().map(SessionId::new),
             awaited: None,
             recent: Vec::new(),
@@ -110,7 +113,27 @@ impl Workspace {
 
     /// Gives the keyboard back to the panes.
     pub fn take_focus(&self, window: &mut Window, cx: &mut App) {
-        self.focus.focus(window, cx);
+        let focus = self.keyboard.as_ref().unwrap_or(&self.focus);
+        focus.focus(window, cx);
+    }
+
+    /// The keys go to this terminal from now on, unless the user is writing somewhere else.
+    pub fn set_keyboard(
+        &mut self,
+        keyboard: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.keyboard == keyboard {
+            return;
+        }
+        let before = std::mem::replace(&mut self.keyboard, keyboard);
+        let free = window
+            .focused(cx)
+            .is_none_or(|focused| focused == self.focus || Some(focused) == before);
+        if free {
+            self.take_focus(window, cx);
+        }
     }
 
     /// Notes that a key which must act once is down. True when it was already.
