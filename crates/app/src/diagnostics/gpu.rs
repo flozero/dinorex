@@ -1,5 +1,5 @@
 //! What dinorex uses of the graphics card, from what its driver says of our open files. The ones
-//! of AMD and Intel do. The one of NVIDIA says nothing: its lines are then left out.
+//! of AMD says all of it, others a part, and the one of NVIDIA nothing.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -8,20 +8,23 @@ use std::time::Duration;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Gpu {
     /// The time that the card worked for dinorex.
-    pub worked: Duration,
+    pub worked: Option<Duration>,
     /// Bytes of the memory of the card.
-    pub memory: u64,
+    pub memory: Option<u64>,
     /// How busy the card is with every program, in percent. Only AMD says it.
     pub busy: Option<u32>,
 }
+
+/// The memory of the card itself, as the drivers name it.
+const MEMORY: [&str; 3] = ["drm-memory-vram", "drm-resident-vram", "drm-resident-local"];
 
 /// One use of the card.
 #[derive(Debug, PartialEq)]
 struct Client {
     id: String,
     device: String,
-    worked: Duration,
-    memory: u64,
+    worked: Option<Duration>,
+    memory: Option<u64>,
 }
 
 impl Gpu {
@@ -39,8 +42,9 @@ impl Gpu {
         let folder = Path::new("/sys/bus/pci/devices").join(&most.device);
         let busy = std::fs::read_to_string(folder.join("gpu_busy_percent")).ok();
         Some(Self {
-            worked: ours.clone().map(|client| client.worked).sum(),
-            memory: ours.map(|client| client.memory).sum(),
+            // Nothing at all is not a sum of 0.
+            worked: ours.clone().filter_map(|it| it.worked).reduce(|a, b| a + b),
+            memory: ours.filter_map(|it| it.memory).reduce(|a, b| a + b),
             busy: busy.and_then(|busy| busy.trim().parse().ok()),
         })
     }
@@ -48,7 +52,7 @@ impl Gpu {
 
 fn client(text: &str) -> Option<Client> {
     let (mut id, mut device) = (None, None);
-    let (mut worked, mut memory) = (Duration::ZERO, 0);
+    let (mut worked, mut memory) = (None, None);
     for line in text.lines() {
         let Some((key, value)) = line.split_once(':') else {
             continue;
@@ -58,12 +62,14 @@ fn client(text: &str) -> Option<Client> {
             id = Some(value.to_owned());
         } else if key == "drm-pdev" {
             device = Some(value.to_owned());
-        } else if key == "drm-memory-vram" {
-            memory = bytes(value).unwrap_or_default();
+        } else if MEMORY.iter().any(|name| key.starts_with(name)) {
+            // A driver can say it under two names.
+            memory = memory.max(bytes(value));
         } else if let Some(time) = value.strip_suffix(" ns")
             && key.starts_with("drm-engine-")
         {
-            worked += Duration::from_nanos(time.parse().unwrap_or_default());
+            let time = Duration::from_nanos(time.parse().unwrap_or_default());
+            worked = Some(worked.unwrap_or_default() + time);
         }
     }
     Some(Client {
@@ -95,10 +101,14 @@ mod tests {
         let expected = Client {
             id: "7".into(),
             device: "0000:03:00.0".into(),
-            worked: Duration::from_nanos(2000),
-            memory: 2048,
+            worked: Some(Duration::from_nanos(2000)),
+            memory: Some(2048),
         };
         assert_eq!(client(text), Some(expected));
         assert_eq!(client("pos:\t0\nflags:\t02\n"), None);
+        // A driver that counts in another way.
+        let text = "drm-client-id:\t7\ndrm-pdev:\t0000:03:00.0\ndrm-cycles-rcs:\t28\n";
+        let other = client(text).unwrap();
+        assert_eq!((other.worked, other.memory), (None, None));
     }
 }

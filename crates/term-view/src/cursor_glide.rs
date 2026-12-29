@@ -52,8 +52,9 @@ impl CursorGlide {
         }
     }
 
-    pub fn is_moving(&self) -> bool {
-        self.from.is_some()
+    /// Only by the clock: a program can hide the cursor on its way, and nobody asks for its place.
+    pub fn is_moving(&self, now: Instant) -> bool {
+        self.from.is_some_and(|(_, start)| now - start < LASTS)
     }
 
     /// The next place is reached at once.
@@ -73,9 +74,17 @@ mod tests {
         assert_eq!(glide.step(7, 5, 0.0, start), (-4.0, 0.0));
         let half = glide.step(7, 5, 0.0, start + LASTS / 2);
         assert!(half.0 > -4.0 && half.0 < 0.0 && half.1 == 0.0);
-        assert!(glide.is_moving());
+        assert!(glide.is_moving(start + LASTS / 2));
         assert_eq!(glide.step(7, 5, 0.0, start + LASTS), (0.0, 0.0));
-        assert!(!glide.is_moving());
+        assert!(!glide.is_moving(start + LASTS));
+    }
+
+    #[test]
+    fn a_cursor_hidden_on_its_way_stops() {
+        let (mut glide, start) = (CursorGlide::default(), Instant::now());
+        glide.step(0, 0, 0.0, start);
+        glide.step(8, 0, 0.0, start);
+        assert!(!glide.is_moving(start + LASTS));
     }
 
     #[test]

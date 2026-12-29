@@ -389,6 +389,7 @@ fn a_link_and_a_restart_are_about_this_computer(cx: &mut TestAppContext) {
     open(&mut app, &mine);
     assert_eq!(app.place(), (HERE, Some(mine.clone())));
     // One of another host shows nothing, and says so.
+    app.cx.executor().advance_clock(Duration::from_secs(2));
     app.enter(&host);
     open(&mut app, &theirs);
     assert_eq!(app.place(), (HERE, Some(mine)));

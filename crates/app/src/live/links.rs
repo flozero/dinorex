@@ -36,3 +36,38 @@ fn a_link_shows_a_tab_a_session_and_a_setting(cx: &mut TestAppContext) {
     });
     assert_eq!(page, Some(Page::Terminal));
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_link_waits_a_moment_for_the_server(cx: &mut TestAppContext) {
+    let mut server = Server::start();
+    let rex = TestApp::other(&server);
+    let (first, _) = session(&rex, 1);
+    let (second, _) = session(&rex, 1);
+    let mut app = TestApp::open(&server.socket(), vec![showing(&first)], cx);
+    let wait = |app: &mut TestApp, seconds: u64| {
+        app.cx
+            .executor()
+            .advance_clock(Duration::from_secs(seconds));
+        app.rest();
+        let session = app.workspace(0, |workspace, _, _| workspace.session_id().cloned());
+        (session, app.notice(0))
+    };
+    let open = |app: &mut TestApp| {
+        let link = RexLink::Session(second.clone());
+        app.workspace(0, |workspace, window, cx| {
+            workspace.open_rex_link(link, window, cx)
+        });
+    };
+    server.stop();
+    app.wait("the cut", |state| !state.is_connected());
+    open(&mut app);
+    let (session, notice) = wait(&mut app, 1);
+    assert_eq!(session, Some(first.clone()));
+    assert_eq!(notice.as_deref(), Some("The Link Waits for the Server"));
+    assert!(app.workspace(0, |workspace, _, _| workspace.linked.is_some()));
+    let (_, notice) = wait(&mut app, 9);
+    assert_eq!(notice.as_deref(), Some("The Link Was Dropped"));
+    // The user is not taken away from what they do since.
+    assert!(app.workspace(0, |workspace, _, _| workspace.linked.is_none()));
+}

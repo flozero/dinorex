@@ -178,6 +178,16 @@ impl PaneArea {
         true
     }
 
+    /// Escape: the floating window that `drag` carries goes back, wherever the pointer is.
+    pub(super) fn put_back_afloat(&mut self, cx: &mut Context<Self>) {
+        let state = drag(cx);
+        let carried = state.read(cx).carried();
+        let is_ours = |afloat: &mut Afloat| carried.is_some_and(|it| it.is_pane(&afloat.block));
+        if let Some(afloat) = self.afloat.take_if(is_ours) {
+            self.put_float(&afloat.block, afloat.start, cx);
+        }
+    }
+
     /// The drag has ended: a window that was not released goes back.
     pub(super) fn leave_afloat(&mut self, cx: &mut Context<Self>) {
         let state = drag(cx).read(cx);

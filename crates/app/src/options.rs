@@ -6,11 +6,12 @@ use dinorex_ui::{ColorScheme, Stored, ToolbarPlacement};
 
 pub const USAGE: &str =
     "usage: dinorex [--light | --dark] [--tabs above|below|left|right] [--remote]
-               [--quick-terminal | --toggle | --new-window | FOLDER | LINK]
+               [--quick-terminal | --toggle | --new-window | --quit | FOLDER | LINK]
 
   --quick-terminal  show or hide the Quick Terminal
   --toggle          show dinorex, or hide it when it is in front
   --new-window      open another window
+  --quit            end dinorex, also when it has no window
   FOLDER            open a new tab there
   LINK              show what a rex:// link points to";
 
@@ -34,6 +35,7 @@ impl Options {
                 "--quick-terminal" => options.request = Request::ToggleQuickTerminal,
                 "--new-window" => options.request = Request::NewWindow,
                 "--toggle" => options.request = Request::ToggleVisibility,
+                "--quit" => options.request = Request::Quit,
                 "--remote" => options.remote = true,
                 "--light" => options.color_scheme = Some(ColorScheme::Light),
                 "--dark" => options.color_scheme = Some(ColorScheme::Dark),
@@ -86,6 +88,7 @@ mod tests {
         let request = |arg| parse(&[arg]).unwrap().request;
         assert_eq!(request("/"), Request::OpenFolder("/".into()));
         assert_eq!(request("--toggle"), Request::ToggleVisibility);
+        assert_eq!(request("--quit"), Request::Quit);
         assert_eq!(request("--new-window"), Request::NewWindow);
         assert_eq!(request("--quick-terminal"), Request::ToggleQuickTerminal);
         let link = RexLink::read("rex://settings/themes").unwrap();

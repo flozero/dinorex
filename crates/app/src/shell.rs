@@ -26,8 +26,8 @@ use dinorex_ui::{
 use gpui::{
     AnyElement, App, Bounds, Context, Edges, Entity, IntoElement, KeyDownEvent, MouseButton,
     ParentElement, Pixels, Render, SharedString, Size, StyleRefinement, Styled, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions, deferred, div,
-    prelude::*, px, size,
+    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowOptions,
+    deferred, div, prelude::*, px, size,
 };
 use gpui_base::motion::{Presence, transition};
 
@@ -47,7 +47,9 @@ pub fn open(core: Entity<Core>, memory: WindowMemory, cx: &mut App) {
         window_decorations: Some(WindowDecorations::Client),
         ..Default::default()
     };
-    open_window(core, memory, None, options, cx);
+    if let Err(error) = open_window(core, memory, None, options, cx) {
+        eprintln!("dinorex: the window does not open: {error}");
+    }
 }
 
 /// `panel`: the window is the Quick Terminal.
@@ -57,51 +59,60 @@ pub fn open_window(
     panel: Option<Panel>,
     options: WindowOptions,
     cx: &mut App,
-) {
-    let opened = cx.open_window(options, |window, cx| {
+) -> gpui::Result<()> {
+    cx.open_window(options, |window, cx| {
         // Before the compositor asks for the first size.
         window.set_client_inset(FLOATING_INSET);
         follow_system_appearance(window, cx);
         let workspace = cx.new(|cx| Workspace::new(core, memory, window, cx));
         cx.new(|cx| Shell::new(workspace, panel, window, cx))
-    });
-    // Such as a compositor without panels.
-    if let Err(error) = opened {
-        eprintln!("dinorex: the window does not open: {error}");
+    })?;
+    for notice in windows::take_notices(cx) {
+        notify(notice, cx);
     }
+    Ok(())
 }
 
-/// Shows a notice in the window in front, else in the one used last.
+/// Shows a notice in the window used last, or in the next one that opens.
 pub fn notify(notice: Notice, cx: &mut App) {
     // That window may be in the middle of an update.
     cx.defer(move |cx| {
-        let last = |cx: &mut App| {
-            let shell = windows::last(cx)?.downcast::<Shell>()?;
-            // It fails only when the window has just closed.
-            Some(shell.read(cx).ok()?.workspace.clone())
+        let window = windows::last(cx).and_then(|window| window.downcast::<Shell>());
+        let Some(window) = window.filter(|window| !is_closing(window, cx)) else {
+            return windows::keep_notice(notice, cx);
         };
-        if let Some(workspace) = windows::front(cx).or_else(|| last(cx)) {
-            workspace.update(cx, |workspace, cx| workspace.notify(notice, cx));
-        }
+        // It fails only when the window has just closed.
+        let _ = window.update(cx, |shell, _, cx| {
+            shell
+                .workspace
+                .update(cx, |workspace, cx| workspace.notify(notice, cx))
+        });
     });
 }
 
-/// Whether a notice on this topic is still there, in any window.
+fn is_closing(window: &WindowHandle<Shell>, cx: &App) -> bool {
+    let panel = window.read(cx).ok().and_then(|shell| shell.panel.as_ref());
+    panel.is_some_and(Panel::is_closing)
+}
+
+/// Whether a notice on this topic is still there, in any window or for the next one.
 pub fn has_notice(topic: &str, cx: &App) -> bool {
     let mut shells = cx.windows().into_iter().filter_map(|window| {
         let shell = window.downcast::<Shell>()?;
         shell.read(cx).ok()
     });
-    shells.any(|shell| {
+    let is_shown = shells.any(|shell| {
         let notices = shell.workspace.read(cx).notices();
         notices.read(cx).has_topic(topic)
-    })
+    });
+    is_shown || windows::keeps_notice(topic, cx)
 }
 
 /// What the notices on this topic said is over, in every window.
 pub fn dismiss(topic: impl Into<SharedString>, cx: &mut App) {
     let topic = topic.into();
     cx.defer(move |cx| {
+        windows::dismiss_kept(&topic, cx);
         for window in cx.windows() {
             let Some(window) = window.downcast::<Shell>() else {
                 continue;
@@ -208,8 +219,9 @@ impl Shell {
         let in_sidebar = self
             .sidebar
             .update(cx, |sidebar, cx| sidebar.cancel_drag(cx));
-        let carried = drag::drag(cx).update(cx, |drag, cx| drag.cancel(cx));
+        // The panes put back what the drag carries: it must still say it.
         let in_panes = self.panes.update(cx, |panes, cx| panes.cancel_hold(cx));
+        let carried = drag::drag(cx).update(cx, |drag, cx| drag.cancel(cx));
         if in_bar || in_sidebar || in_panes || carried {
             cx.stop_propagation();
         }

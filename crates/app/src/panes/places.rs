@@ -191,7 +191,8 @@ fn within(before: Pixels, room: Pixels, (min_before, min_after): (Pixels, Pixels
     if min_before + min_after > room {
         return before.clamp(px(0.), room.max(px(0.)));
     }
-    before.clamp(min_before, room - min_after)
+    // Not `clamp`: it panics when a rounding makes the end smaller than the start.
+    before.min(room - min_after).max(min_before)
 }
 
 fn cut(area: Bounds<Pixels>, direction: Direction, at: Pixels) -> (Bounds<Pixels>, Bounds<Pixels>) {

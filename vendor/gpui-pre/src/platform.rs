@@ -1416,6 +1416,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
     fn draw(&self, scene: &Scene);
     fn schedule_frame(&self) {}
+    /// DINOREX: the same for a frame that came too early. The platform can ask again before.
+    fn schedule_frame_in(&self, _wait: Duration) {
+        self.schedule_frame()
+    }
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
     fn is_subpixel_rendering_supported(&self) -> bool;
 
@@ -1482,7 +1486,7 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn set_exclusive_edge(&self, _edge: layer_shell::Anchor) {}
     // HERDR
     #[cfg(all(target_os = "linux", feature = "wayland"))]
-    fn set_layer_shell(&self, _options: &layer_shell::LayerShellOptions) {}
+    fn set_layer_shell(&self, _options: &layer_shell::LayerShellOptions, _size: Size<Pixels>) {}
     fn set_input_region(&self, _region: Option<&[Bounds<Pixels>]>) {}
     fn window_decorations(&self) -> Decorations {
         Decorations::Server

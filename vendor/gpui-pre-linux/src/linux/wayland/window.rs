@@ -4,7 +4,7 @@ use std::{
     ptr::NonNull,
     rc::Rc,
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use calloop::ping::Ping;
@@ -32,7 +32,7 @@ use wayland_protocols::{
 use wayland_protocols_plasma::blur::client::org_kde_kwin_blur;
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1;
 
-use crate::linux::wayland::{display::WaylandDisplay, serial::SerialKind};
+use crate::linux::wayland::{client::FRAME_RETRY_INTERVAL, display::WaylandDisplay, serial::SerialKind};
 use crate::linux::{Globals, Output, PendingActivation, WaylandClientStatePtr, get_window};
 use gpui::{
     AnyWindowHandle, Bounds, Capslock, Corners, Decorations, DevicePixels, ExternalDragPayload,
@@ -570,6 +570,8 @@ pub struct WaylandWindowStatePtr {
     frame_loop: Rc<Cell<FrameLoop>>,
     frame_ping: Ping,
     scheduled_frame_at: Rc<Cell<Option<Instant>>>,
+    /// DINOREX: when a frame that came too early is due.
+    retry_in: Rc<Cell<Option<Duration>>>,
 }
 
 impl WaylandWindowState {
@@ -920,6 +922,7 @@ impl WaylandWindow {
             frame_loop: Rc::new(Cell::new(FrameLoop::Unconfigured)),
             frame_ping,
             scheduled_frame_at: Rc::new(Cell::new(None)),
+            retry_in: Rc::new(Cell::new(None)),
         });
 
         // Kick things off
@@ -1006,6 +1009,10 @@ impl WaylandWindowStatePtr {
 
     fn complete_frame(&self) {
         let mut state = self.state.borrow_mut();
+        // DINOREX: no later than the usual retry. Until then nothing wakes the window, and what
+        // comes next, such as a key, can be due before.
+        let retry_in = self.retry_in.take().unwrap_or(FRAME_RETRY_INTERVAL);
+        let retry_in = retry_in.min(FRAME_RETRY_INTERVAL);
 
         let frame_loop = self.frame_loop.get();
         if frame_loop == FrameLoop::AwaitingCallback {
@@ -1032,7 +1039,7 @@ impl WaylandWindowStatePtr {
             let surface_id = state.surface.id();
             let client = state.client.clone();
             drop(state);
-            client.schedule_frame_retry(&surface_id);
+            client.schedule_frame_retry(&surface_id, retry_in);
             return;
         }
 
@@ -1041,7 +1048,7 @@ impl WaylandWindowStatePtr {
             let surface_id = state.surface.id();
             let client = state.client.clone();
             drop(state);
-            client.schedule_frame_retry(&surface_id);
+            client.schedule_frame_retry(&surface_id, retry_in);
             return;
         }
 
@@ -2139,6 +2146,11 @@ impl PlatformWindow for WaylandWindow {
         self.0.schedule_frame();
     }
 
+    fn schedule_frame_in(&self, wait: Duration) {
+        self.0.retry_in.set(Some(wait));
+        self.0.schedule_frame();
+    }
+
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.borrow()
             .renderer
@@ -2216,10 +2228,18 @@ impl PlatformWindow for WaylandWindow {
         }
     }
 
-    fn set_layer_shell(&self, options: &gpui::layer_shell::LayerShellOptions) {
-        let state = self.borrow();
-        if let WaylandSurfaceState::LayerShell(layer) = &state.surface_state {
-            WaylandSurfaceState::apply_layer_options(&layer.layer_surface, options);
+    fn set_layer_shell(
+        &self,
+        options: &gpui::layer_shell::LayerShellOptions,
+        size: Size<Pixels>,
+    ) {
+        let mut state = self.borrow_mut();
+        if let WaylandSurfaceState::LayerShell(layer) = &mut state.surface_state {
+            layer.anchor = options.anchor;
+            let surface = &layer.layer_surface;
+            surface.set_anchor(super::layer_shell::wayland_anchor(options.anchor));
+            WaylandSurfaceState::set_layer_size(surface, options.anchor, size);
+            WaylandSurfaceState::apply_layer_options(surface, options);
             state.surface.commit();
         }
     }

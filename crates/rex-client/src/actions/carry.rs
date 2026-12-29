@@ -11,7 +11,7 @@ use crate::ids::*;
 use crate::layout::{Anchor, Place};
 use crate::rex::Rex;
 use crate::spec::{BlockSpec, NewSplit};
-use crate::view::{Direction, Node, Rect, Side, Window};
+use crate::view::{Direction, Layer, Node, Rect, Side, Window, default_label};
 use crate::{Error, Result};
 use home::{Home, Origin, first, next_window, rebuild};
 
@@ -103,6 +103,57 @@ impl Rex {
             chain.put(to, block, place)?;
             chain.focus_block(to, block)
         })
+    }
+
+    /// Makes the floating layer in front the layout of its window, whose own panes have all closed.
+    /// The server cannot put a pane in an empty layout: everything goes to a new window, at the
+    /// same place. Returns its id, which can be pending.
+    pub fn fill_layout(&self, session: &SessionId, window: &WindowId) -> Result<WindowId> {
+        let window = &mut window.clone();
+        let view = self.session_with(session, &mut [&mut window.0])?;
+        let old = view.window(window).ok_or(Error::Unknown("window"))?;
+        let mut shown = old.floating().filter(|layer| !layer.is_minimized());
+        let front = shown.next_back().or(old.floating().next_back());
+        let front = front.ok_or(Error::Unknown("layer"))?;
+        let layout = front.layout.as_ref().ok_or(Error::Unknown("block"))?;
+        let main = first(layout);
+        let origin = Origin::of(&view, main)?;
+        let is_active = view.active_window.as_ref() == Some(window);
+        self.chained([session, session], |chain| {
+            chain.repair().focus_again([session, session])?;
+            let new = chain.take_out(session, &origin, is_active)?.id;
+            for (block, place) in rebuild(layout) {
+                chain.put(session, &block, &place)?;
+            }
+            for layer in old.floating().filter(|layer| layer.id != front.id) {
+                chain.float_beside(session, layer, main)?;
+            }
+            if old.label != default_label("Window", old.id.as_str()) {
+                chain.label_window(session, &new, &old.label)?;
+            }
+            chain.move_window(session, &new, origin.next.as_ref())?;
+            match &old.focused_block {
+                Some(focused) if is_active => chain.focus_block(session, focused)?,
+                _ => {}
+            }
+            Ok(new)
+        })
+    }
+
+    /// Makes this layer again in the window of `beside`.
+    fn float_beside(&self, session: &SessionId, layer: &Layer, beside: &BlockId) -> Result<()> {
+        let Some(layout) = &layer.layout else {
+            return Ok(());
+        };
+        self.put_beside(session, first(layout), beside)?;
+        let made = self.float_block(session, first(layout), layer.bounds)?;
+        for (block, place) in rebuild(layout) {
+            self.put(session, &block, &place)?;
+        }
+        match layer.is_minimized() {
+            true => self.minimize_layer(session, &made),
+            false => Ok(()),
+        }
     }
 
     /// Moves every pane of these windows to a place among the panes of another window, which can

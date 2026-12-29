@@ -68,20 +68,24 @@ fn window_of(
         && quick_terminal::host(cx).as_ref() == Some(&host)
         && !windows::shows_session(&host, session, cx)
     {
-        quick_terminal::toggle(cx);
+        quick_terminal::show(cx);
     }
     windows::home(&host, session, tab.map(|tab| &tab.id), cx).or_else(|| windows::with_tabs(cx))
 }
 
 fn bring_in_front(shell: WindowHandle<Shell>, token: Option<String>, cx: &mut App) {
-    // It fails only when the window has just closed.
-    let _ = shell.update(cx, |shell, window, cx| {
-        if let Some(token) = token {
-            gpui_linux::set_activation_token(token);
-        }
-        window.activate_window();
-        shell
-            .workspace
-            .update(cx, |workspace, cx| workspace.close_settings(window, cx));
+    windows::make_way(shell.window_id(), cx);
+    // The panel of the Quick Terminal gives the keyboard back first.
+    cx.defer(move |cx| {
+        // It fails only when the window has just closed.
+        let _ = shell.update(cx, |shell, window, cx| {
+            if let Some(token) = token {
+                gpui_linux::set_activation_token(token);
+            }
+            window.activate_window();
+            shell
+                .workspace
+                .update(cx, |workspace, cx| workspace.close_settings(window, cx));
+        });
     });
 }

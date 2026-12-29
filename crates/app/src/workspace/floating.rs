@@ -374,7 +374,8 @@ fn stretched(place: Rect, toward: Toward, share: f64) -> Rect {
         Toward::Up => (0., -share),
         Toward::Down => (0., share),
     };
-    let sized = |size: f64, by: f64, start: f64| (size + by).clamp(STEP, 1. - start);
+    // Near the edge there can be less room than a step.
+    let sized = |size: f64, by: f64, start: f64| (size + by).max(STEP).min(1. - start);
     Rect {
         w: sized(place.w, w, place.x),
         h: sized(place.h, h, place.y),
@@ -412,6 +413,14 @@ mod tests {
         assert!((stretched(place(), Toward::Right, 0.1).w - 0.7).abs() < 1e-9);
         assert!((stretched(place(), Toward::Right, 0.9).w - 0.8).abs() < 1e-9);
         assert!((stretched(place(), Toward::Up, 0.9).h - STEP).abs() < 1e-9);
+        let corner = Rect {
+            x: 0.97,
+            y: 0.98,
+            w: 0.03,
+            h: 0.02,
+        };
+        assert_eq!(stretched(corner, Toward::Right, 0.1).w, 1. - corner.x);
+        assert_eq!(stretched(corner, Toward::Up, 0.1).h, 1. - corner.y);
     }
 
     #[test]

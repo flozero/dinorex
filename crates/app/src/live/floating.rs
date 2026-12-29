@@ -2,6 +2,12 @@
 
 use super::*;
 use crate::core::Badge;
+use crate::window_frame::content_bounds;
+use dinorex_ui::Metrics;
+use gpui::{
+    Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, PlatformInput, point,
+    px,
+};
 
 const PLACE: Rect = Rect {
     x: 0.2,
@@ -129,28 +135,127 @@ fn a_floating_pane_takes_the_place_of_the_last_one(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
-fn a_pane_docks_when_the_layout_is_empty(cx: &mut TestAppContext) {
+fn a_pane_takes_the_place_of_the_last_one_that_ends_by_itself(cx: &mut TestAppContext) {
+    let lab = lab();
+    let only = WindowMemory {
+        tab: Some(lab.view().id.to_string()),
+        only_tab: true,
+        ..showing(&lab.session)
+    };
+    let windows = vec![showing(&lab.session), only];
+    let mut app = TestApp::open(&lab.server.socket(), windows, cx);
+    app.rest();
+    app.run(1, "pane.new_floating");
+    app.rest();
+    app.run(1, "pane.new_floating");
+    app.rest();
+    app.run(1, "pane.new_floating");
+    app.rest();
+    app.run(1, "pane.minimize_floating");
+    app.rest();
+    let before = lab.view();
+    assert_eq!(minimized(&before), 1);
+    let mut left = floating(&before);
+    let mut shown = before.floating().filter(|layer| !layer.is_minimized());
+    let front = shown.next_back().unwrap().blocks[0].id.clone();
+    left.retain(|pane| *pane != front);
+    lab.rex
+        .label_window(&lab.session, &before.id, "mine")
+        .unwrap();
+
+    app.core.update(app.cx, |core, cx| {
+        core.mark(cx, |marks| marks.set_muted(&before.id, true))
+    });
+
+    // As when its program ends.
+    for pane in tiled(&before) {
+        lab.rex
+            .close_block(&lab.session, &pane, Duration::ZERO)
+            .unwrap();
+    }
+    app.rest_for(Duration::from_secs(1));
+    let tab = lab.view();
+    assert_eq!(tiled(&tab), [front], "the front one that is on screen");
+    assert_eq!(floating(&tab), left);
+    assert_eq!(minimized(&tab), 1);
+    assert_eq!(tab.label, "mine");
+    let is_muted = |core: &Core, _: &gpui::App| core.marks().is_muted(&tab.id);
+    assert!(app.core.read_with(app.cx, is_muted));
+    assert_eq!(
+        TestApp::server_tabs(&lab.rex, &lab.session).unwrap().len(),
+        1
+    );
+    assert_eq!(app.window_count(), 2);
+    for window in 0..2 {
+        assert_eq!(app.tab(window).as_ref(), Some(&tab.id));
+    }
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_layout_that_someone_has_emptied_stays_empty(cx: &mut TestAppContext) {
     let lab = lab();
     let mut app = lab.open(cx);
     app.run(0, "pane.float");
     app.rest();
     let tab = lab.view();
     let (last, float) = (tiled(&tab).remove(0), floating(&tab).remove(0));
-    // As when its program ends.
+    lab.rex.float_block(&lab.session, &last, PLACE).unwrap();
+    app.rest();
+    assert_eq!(tiled(&lab.view()), []);
+
+    // Docked, a pane is a tab of its own.
     lab.rex
         .close_block(&lab.session, &last, Duration::ZERO)
         .unwrap();
     app.rest();
-    assert_eq!(floating(&lab.view()), std::slice::from_ref(&float));
-
     app.run(0, "pane.float");
     app.rest();
     let tab = lab.view();
     assert_eq!(tiled(&tab), [float]);
-    assert_eq!(
-        TestApp::server_tabs(&lab.rex, &lab.session).unwrap().len(),
-        1
-    );
+    assert_eq!(app.tab(0), Some(tab.id));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn undo_close_brings_floating_windows_back(cx: &mut TestAppContext) {
+    let lab = lab();
+    lab.rex.new_window(&lab.session, &cat(), false).unwrap();
+    let mut app = lab.open(cx);
+    app.run(0, "pane.new_floating");
+    app.rest();
+    let before = lab.view();
+    let float = floating(&before).remove(0);
+
+    lab.close(&mut app, &float);
+    assert_eq!(floating(&lab.view()), []);
+    app.run(0, "session.undo_close");
+    app.rest();
+    assert_eq!(floating(&lab.view()), std::slice::from_ref(&float));
+    assert_eq!(lab.view().focused_block, Some(float));
+
+    let closing = Closing::Tabs(lab.session.clone(), vec![before.id.clone()]);
+    app.workspace(0, |workspace, _, cx| workspace.close(closing, cx));
+    app.rest();
+    assert_ne!(lab.view().id, before.id);
+    app.run(0, "session.undo_close");
+    app.rest();
+    let back = lab.view();
+    assert_eq!(back.id, before.id);
+    assert_eq!(tiled(&back), tiled(&before));
+    assert_eq!(floating(&back), floating(&before));
+    assert_eq!(app.tab(0), Some(before.id));
+
+    // The floating pane has taken the place of the last one of the layout: both are there.
+    let float = floating(&back).remove(0);
+    for pane in tiled(&back) {
+        lab.close(&mut app, &pane);
+    }
+    assert_eq!(tiled(&lab.view()), std::slice::from_ref(&float));
+    app.run(0, "session.undo_close");
+    app.rest();
+    let tab = lab.view();
+    assert_eq!(tab.blocks().count(), 2);
     assert_eq!(app.tab(0), Some(tab.id));
 }
 
@@ -320,4 +425,61 @@ fn a_minimized_pane_keeps_its_news_until_it_comes_back(cx: &mut TestAppContext) 
     assert_eq!(minimized(&tab), 0);
     assert_eq!(tab.focused_block.as_ref(), Some(&pane));
     assert_eq!(badge(&mut app), None);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn escape_puts_a_window_back_wherever_the_pointer_is(cx: &mut TestAppContext) {
+    let lab = lab();
+    let mut app = lab.open(cx);
+    app.run(0, "pane.new_floating");
+    app.rest();
+    let place = |lab: &Lab| lab.view().floating().next().unwrap().bounds;
+    let before = place(&lab);
+    // The middle of its header.
+    let header = app.workspace(0, |workspace, window, cx| {
+        let metrics = Metrics::get(cx);
+        let area = workspace.pane_area;
+        let panes = content_bounds(window).origin + point(metrics.pane_margin, metrics.bar_height);
+        let middle = (before.x + before.w / 2.) as f32;
+        let top = area.height * before.y as f32 + metrics.pane_header / 2.;
+        panes + point(area.width * middle, top)
+    });
+    let send = |app: &mut TestApp, input: PlatformInput| {
+        let send = |_, window: &mut Window, cx: &mut gpui::App| {
+            window.dispatch_event(input, cx);
+        };
+        app.windows[0].update(app.cx, send).unwrap();
+        app.rest();
+    };
+    let to = |x: f32, y: f32| {
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position: header + point(px(x), px(y)),
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::default(),
+        })
+    };
+    let press = MouseDownEvent {
+        button: MouseButton::Left,
+        position: header,
+        click_count: 1,
+        ..MouseDownEvent::default()
+    };
+    send(&mut app, PlatformInput::MouseDown(press));
+    send(&mut app, to(-10., 10.));
+    send(&mut app, to(-60., 40.));
+    assert!(place(&lab).x < before.x, "it follows the pointer");
+
+    let exit = MouseExitEvent {
+        position: point(px(-5.), px(5.)),
+        pressed_button: Some(MouseButton::Left),
+        modifiers: Modifiers::default(),
+    };
+    send(&mut app, PlatformInput::MouseExited(exit));
+    app.key(0, "escape");
+    app.rest();
+    // To the pixel.
+    let after = place(&lab);
+    assert!((after.x - before.x).abs() < 0.002, "{after:?} {before:?}");
+    assert!((after.y - before.y).abs() < 0.002, "{after:?} {before:?}");
 }

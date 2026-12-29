@@ -45,6 +45,7 @@ impl PaneArea {
         if let Some(Hold::Float(drag)) = &hold {
             drag.put_back(self, cx);
         }
+        self.put_back_afloat(cx);
         cx.notify();
         hold.is_some()
     }

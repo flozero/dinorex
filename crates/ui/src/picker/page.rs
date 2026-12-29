@@ -213,8 +213,10 @@ pub struct Page {
     pub message: Option<SharedString>,
     /// The typed text is a password: it is never shown.
     pub secret: bool,
-    /// It opens by itself, maybe while the user types something else: no key counts before a [`CALM`](crate::CALM).
+    /// It opens by itself, maybe while the user types something else: Enter waits for a [`CALM`](crate::CALM).
     pub unasked: bool,
+    /// With `unasked`: every key waits. What was typed for a terminal must not be an answer here.
+    pub guarded: bool,
 }
 
 impl Page {

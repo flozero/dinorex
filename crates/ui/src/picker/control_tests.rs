@@ -204,9 +204,24 @@ fn a_key_kept_down_acts_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn keys_wait_on_a_page_that_opens_by_itself(cx: &mut TestAppContext) {
+fn enter_waits_on_a_page_that_opens_by_itself(cx: &mut TestAppContext) {
     let mut root = page("root", &NAMES);
     root.unasked = true;
+    let mut test = open(root, cx);
+    test.press("a enter ctrl-enter");
+    assert!(!test.events().contains(&chosen("root", "alpha")));
+    std::thread::sleep(CALM + std::time::Duration::from_millis(20));
+    // From now on, the user types for this page.
+    test.press("l");
+    test.events();
+    test.press("enter");
+    assert_eq!(test.events(), [chosen("root", "alpha")]);
+}
+
+#[gpui::test]
+fn every_key_waits_on_a_guarded_page(cx: &mut TestAppContext) {
+    let mut root = page("root", &NAMES);
+    (root.unasked, root.guarded) = (true, true);
     let mut test = open(root, cx);
     test.press("a enter ctrl-enter escape");
     test.cx.simulate_input("typed for a terminal");

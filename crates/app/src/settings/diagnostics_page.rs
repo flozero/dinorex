@@ -11,20 +11,27 @@ use gpui::{
 };
 use rex_client::{API_REVISION, Exchange, exchanges};
 use serde_json::json;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CHART: Pixels = px(120.);
 const CHART_HEIGHT: Pixels = px(18.);
 /// The requests in the list.
 const SHOWN: usize = 12;
-/// Asked at each reading, to know how fast the server answers. It is not in the list.
-const PROBE: &str = "server.version";
+/// Asked again and again, to know how fast the server answers and which process it is. It is not in
+/// the list.
+const PROBE: &str = "server.status";
+/// A server that is well answers before this.
+const SILENCE: Duration = Duration::from_secs(2);
+const NOT_SAID: &str = "The driver does not say";
 
 pub struct DiagnosticsPage {
     core: Entity<Core>,
     figures: Figures,
     /// The process of the server, when it is on this computer.
     server: Option<u32>,
+    probe: Option<Task<()>>,
+    /// The first question without an answer.
+    silent_since: Option<Instant>,
     /// It was on screen since the last reading.
     is_seen: bool,
     reading: Option<Task<()>>,
@@ -36,6 +43,8 @@ impl DiagnosticsPage {
             core,
             figures: Figures::default(),
             server: None,
+            probe: None,
+            silent_since: None,
             is_seen: false,
             reading: None,
         }
@@ -44,7 +53,7 @@ impl DiagnosticsPage {
     /// Reads the figures again and again, until nobody looks at the page any more.
     fn start(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.figures = Figures::default();
-        self.find_server(cx);
+        (self.probe, self.silent_since) = (None, None);
         self.reading = Some(cx.spawn_in(window, async move |this, cx| {
             // It stops when the window closes too.
             while let Ok(Some(counts)) = this.update_in(cx, Self::read) {
@@ -66,28 +75,33 @@ impl DiagnosticsPage {
             self.reading = None;
             return None;
         }
-        let probe = self.core.read(cx).rex().call(PROBE, json!({}));
+        if self.probe.is_none() {
+            self.ask_server(cx);
+        }
+        // They do not wait for the server: it can be stuck.
         let (frames, server) = (window.frames(), self.server);
-        Some(cx.background_spawn(async move {
-            // How long it took is in the list of requests.
-            let _ = probe.await;
-            Counts::read(frames, server)
-        }))
+        Some(cx.background_spawn(async move { Counts::read(frames, server) }))
     }
 
-    fn find_server(&mut self, cx: &mut Context<Self>) {
-        self.server = None;
+    /// How long the answer took is in the list of requests.
+    fn ask_server(&mut self, cx: &mut Context<Self>) {
+        self.silent_since.get_or_insert_with(Instant::now);
         let core = self.core.read(cx);
-        if !core.is_same_computer() {
-            return;
-        }
-        let status = core.rex().call("server.status", json!({}));
-        cx.spawn(async move |this, cx| {
-            let pid = status.await.ok().and_then(|status| status["pid"].as_u64());
+        let is_here = core.is_same_computer();
+        let status = core.rex().call(PROBE, json!({}));
+        self.probe = Some(cx.spawn(async move |this, cx| {
+            let status = status.await;
             // It fails when the window has closed.
-            let _ = this.update(cx, |this, _| this.server = pid.map(|pid| pid as u32));
-        })
-        .detach();
+            let _ = this.update(cx, |this, _| {
+                this.probe = None;
+                if let Ok(status) = status {
+                    this.silent_since = None;
+                    // Another process after a restart.
+                    let pid = status["pid"].as_u64().filter(|_| is_here);
+                    this.server = pid.map(|pid| pid as u32);
+                }
+            });
+        }));
     }
 
     fn app(&self, cx: &App) -> AnyElement {
@@ -103,11 +117,13 @@ impl DiagnosticsPage {
                 |rates| Some(rates.frames),
                 cx,
             ));
-        if let Some(server) = last.and_then(|last| last.server) {
+        if self.server.is_some() {
             let title = "Processor, server";
+            let memory = last.and_then(|last| last.server);
+            let memory = memory.map(|server| size(server.memory));
             card = card
                 .child(self.live(title, percent(now.server), |rates| rates.server, cx))
-                .child(plain("Memory, server", Some(size(server.memory)), cx));
+                .child(plain("Memory, server", memory, cx));
         }
         card_section("dinorex", card).into_any_element()
     }
@@ -128,13 +144,18 @@ impl DiagnosticsPage {
             card = card.child(setting_row("The processor draws, not a card").about(about));
         }
         card = match gpu {
-            Some(gpu) => card
-                .child(self.live("Used by dinorex", percent(now.gpu), |rates| rates.gpu, cx))
-                .children(gpu.busy.map(|busy| {
-                    let busy = Some(format!("{busy} %"));
-                    plain("Used by every program", busy, cx)
-                }))
-                .child(plain("Memory of the card", Some(size(gpu.memory)), cx)),
+            Some(gpu) => {
+                let title = "Used by dinorex";
+                let used = match gpu.worked {
+                    Some(_) => self.live(title, percent(now.gpu), |rates| rates.gpu, cx),
+                    None => plain(title, Some(NOT_SAID.to_owned()), cx),
+                };
+                let every = gpu.busy.map(|busy| format!("{busy} %"));
+                let memory = gpu.memory.map_or(NOT_SAID.to_owned(), size);
+                card.child(used)
+                    .children(every.map(|busy| plain("Used by every program", Some(busy), cx)))
+                    .child(plain("Memory of the card", Some(memory), cx))
+            }
             None => card.child(
                 setting_row("Use of the card").about("The driver of this card does not say it."),
             ),
@@ -151,8 +172,13 @@ impl DiagnosticsPage {
             false => "Not connected",
         };
         let answers = exchanges();
-        let answer = answers.iter().find(|it| it.method == PROBE);
-        let answer = answer.map(|answer| readable_time(answer.took));
+        let mut answers = answers.iter();
+        let answer = answers.find(|it| it.method == PROBE && it.error.is_none());
+        let silence = self.silent_since.map(|since| since.elapsed());
+        let answer = match silence.filter(|silence| *silence > SILENCE) {
+            Some(silence) => Some(format!("None for {} s", silence.as_secs())),
+            None => answer.map(|answer| readable_time(answer.took)),
+        };
         let revision = state.server.as_ref().map(|it| it.api_revision);
         let revision = revision.map(|theirs| format!("{theirs}, and dinorex {API_REVISION}"));
         let card = card()

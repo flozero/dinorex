@@ -1394,6 +1394,12 @@ impl FramePacer {
         }
         false
     }
+
+    /// DINOREX: how long a deferred frame still has to wait.
+    fn time_left(&self, now: Instant, minimum_interval: Option<Duration>) -> Duration {
+        let next = self.last_frame.unwrap_or(now) + minimum_interval.unwrap_or_default();
+        next.saturating_duration_since(now)
+    }
 }
 
 fn minimum_frame_interval(
@@ -2030,9 +2036,11 @@ impl Window {
                     // Don't lose a pending forced render to throttling.
                     deferred_force_render |= force_render;
                     // Deferred by throttling: ask demand-driven platforms to retry.
+                    // DINOREX: when the frame is due, see `schedule_frame_in`.
+                    let left = frame_pacer.time_left(now, min_frame_interval);
                     handle
                         .update(&mut cx, |_, window, _| {
-                            window.platform_window.schedule_frame();
+                            window.platform_window.schedule_frame_in(left);
                         })
                         .with_context(|| {
                             format!(
@@ -2918,12 +2926,16 @@ impl Window {
         self.platform_window.set_exclusive_edge(edge);
     }
 
-    /// HERDR: moves a layer-shell window that is open: only the margins and the keyboard
-    /// interactivity of the options count. An axis with both edges anchored takes its size from
-    /// the screen and the margins. (Wayland layer-shell windows only)
+    /// HERDR: moves a layer-shell window that is open: only the anchor, the margins and the
+    /// keyboard interactivity of the options count. An axis with both edges anchored takes its
+    /// size from the screen and the margins. (Wayland layer-shell windows only)
     #[cfg(all(target_os = "linux", feature = "wayland"))]
-    pub fn set_layer_shell(&self, options: &crate::layer_shell::LayerShellOptions) {
-        self.platform_window.set_layer_shell(options);
+    pub fn set_layer_shell(
+        &self,
+        options: &crate::layer_shell::LayerShellOptions,
+        size: Size<Pixels>,
+    ) {
+        self.platform_window.set_layer_shell(options, size);
     }
 
     /// Start an interactive window resize operation if this window is resizable.
@@ -9473,6 +9485,31 @@ mod tests {
             assert!(!pacer.should_defer(start, Some(interval)));
             assert!(pacer.should_defer(start + elapsed / 2, Some(interval)));
             assert!(!pacer.should_defer(start + elapsed, Some(interval)));
+        }
+    }
+
+    /// DINOREX: a screen of 144 Hz, and a retry that comes when the frame is due.
+    #[test]
+    fn frame_throttle_keeps_its_rate_on_a_fast_screen() {
+        let refresh = Duration::from_nanos(6_944_444);
+        for rate in [30, 60, 100, 120] {
+            let limit = Duration::from_secs(1) / rate;
+            let mut pacer = super::FramePacer::default();
+            let start = super::Instant::now();
+            let (mut now, mut frames) = (start, 0);
+            while now < start + Duration::from_secs(1) {
+                if pacer.should_defer(now, Some(limit)) {
+                    let left = pacer.time_left(now, Some(limit));
+                    assert!(left <= limit);
+                    now += left;
+                } else {
+                    frames += 1;
+                    // The compositor asks for the next one at the next refresh.
+                    let refreshes = (now - start).as_nanos() / refresh.as_nanos() + 1;
+                    now = start + refresh * refreshes as u32;
+                }
+            }
+            assert!((rate - 2..=rate + 1).contains(&frames), "{frames} of {rate}");
         }
     }
 

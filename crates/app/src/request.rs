@@ -2,7 +2,7 @@
 //! the user, so there is a fixed list of requests, and none of them runs a command.
 
 use crate::hosts::HERE;
-use crate::rex_link::RexLink;
+use crate::rex_link::{self, RexLink};
 use crate::shell::Shell;
 use crate::{quick_terminal, windows};
 use gpui::App;
@@ -19,6 +19,7 @@ pub enum Request {
     OpenFolder(PathBuf),
     ToggleQuickTerminal,
     ToggleVisibility,
+    Quit,
     NewWindow,
     /// Shows a place of the app.
     OpenLink(RexLink),
@@ -26,10 +27,11 @@ pub enum Request {
 
 const QUICK_TERMINAL: &[u8] = b"quick-terminal";
 const TOGGLE: &[u8] = b"toggle";
+const QUIT: &[u8] = b"quit";
 const NEW_WINDOW: &[u8] = b"new-window";
 
 /// The longest message: a folder and a token.
-pub const LONGEST: u64 = 8 * 1024;
+pub const LONGEST: usize = 8 * 1024;
 const LONGEST_TOKEN: usize = 256;
 
 impl Request {
@@ -39,6 +41,7 @@ impl Request {
             Self::OpenFolder(folder) => open_folder(folder, cx),
             Self::ToggleQuickTerminal => quick_terminal::toggle(cx),
             Self::ToggleVisibility => windows::toggle_visibility(cx),
+            Self::Quit => cx.quit(),
             Self::NewWindow => new_window(cx),
             Self::OpenLink(link) => open_link(link, cx),
         }
@@ -67,12 +70,18 @@ fn new_window(cx: &mut App) {
 
 /// A tab or a session is one of this computer: the link does not say which host has it.
 fn open_link(link: RexLink, cx: &mut App) {
+    if let Some(link) = rex_link::arrived(link, cx, show_link) {
+        windows::show(cx);
+        show_link(link, cx);
+    }
+}
+
+fn show_link(link: RexLink, cx: &mut App) {
     if !matches!(link, RexLink::Settings(_)) {
-        return windows::on_host(HERE, cx, |workspace, window, cx| {
+        return windows::behind_on_host(HERE, cx, |workspace, window, cx| {
             workspace.open_rex_link(link, window, cx)
         });
     }
-    windows::show(cx);
     let window = windows::last_normal(cx).and_then(|window| window.downcast::<Shell>());
     if let Some(window) = window {
         // It fails only when the window has just closed.
@@ -110,6 +119,7 @@ impl Message {
             Request::OpenFolder(folder) => folder.as_os_str().as_bytes(),
             Request::ToggleQuickTerminal => QUICK_TERMINAL,
             Request::ToggleVisibility => TOGGLE,
+            Request::Quit => QUIT,
             Request::NewWindow => NEW_WINDOW,
             Request::OpenLink(place) => {
                 link = place.to_string();
@@ -128,6 +138,7 @@ impl Message {
             b"" => Request::Show,
             QUICK_TERMINAL => Request::ToggleQuickTerminal,
             TOGGLE => Request::ToggleVisibility,
+            QUIT => Request::Quit,
             NEW_WINDOW => Request::NewWindow,
             folder if folder.starts_with(b"/") => {
                 Request::OpenFolder(OsStr::from_bytes(folder).into())
@@ -159,6 +170,7 @@ mod tests {
             Request::OpenFolder("/tmp/a\nb".into()),
             Request::ToggleQuickTerminal,
             Request::ToggleVisibility,
+            Request::Quit,
             Request::NewWindow,
             Request::OpenLink(RexLink::read("rex://tab/12").unwrap()),
         ];

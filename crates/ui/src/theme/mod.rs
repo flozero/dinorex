@@ -57,13 +57,12 @@ impl Theme {
         let palette = match tinted {
             true => own,
             // The panes have the greys of the theme, and the window has its usual accent.
-            false if is_dark_theme == dark => Palette {
+            false => Palette {
                 accent: readable(neutral.accent, own.surface, 4.5),
                 accent_solid: neutral.accent_solid,
                 accent_on_solid: neutral.accent_on_solid,
                 ..own
             },
-            false => own,
         };
         let mut surfaces = match (dark, tinted) {
             (true, true) => Surfaces::dark(&palette),
@@ -150,6 +149,17 @@ mod tests {
     }
 
     /// The derived colors of the default themes, beside the ones measured on the Mac app.
+    #[test]
+    fn the_controls_of_a_light_window_show_with_a_dark_theme() {
+        let settings = Settings {
+            light_theme: "Nord".into(),
+            ..Settings::default()
+        };
+        let theme = theme(settings, WindowAppearance::Light);
+        assert!(!theme.dark && theme.is_terminal_dark());
+        assert!(contrast(theme.palette.accent_solid, theme.surfaces.page) > 3.);
+    }
+
     #[test]
     fn the_default_themes_are_the_ones_of_the_mac_app() {
         // The parts are the ones of 41 themes: a single one can be a little beside them.

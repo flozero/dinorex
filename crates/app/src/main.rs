@@ -7,6 +7,7 @@ mod bar;
 mod blocks;
 mod calm;
 mod close_card;
+mod command;
 mod core;
 mod diagnostics;
 mod drag;
@@ -70,7 +71,11 @@ fn main() {
     };
     gpu::skip_absent_drivers();
     match instance::claim(&options.request) {
+        Instance::AlreadyRunning if options.request == Request::Quit => {}
         Instance::AlreadyRunning => println!("dinorex is already running."),
+        Instance::First(_) if options.request == Request::Quit => {
+            println!("dinorex is not running.")
+        }
         Instance::First(launches) => start(options, launches),
     }
 }

@@ -123,7 +123,7 @@ impl Content for HostPage {
                 };
             }
         }
-        page.unasked = true;
+        (page.unasked, page.guarded) = (true, true);
         page
     }
 

@@ -33,7 +33,7 @@ pub struct Notice {
     pub title: SharedString,
     pub(crate) detail: Option<SharedString>,
     pub(crate) button: Option<(SharedString, OnClick)>,
-    pub(crate) topic: Option<SharedString>,
+    pub topic: Option<SharedString>,
 }
 
 impl Notice {

@@ -74,8 +74,14 @@ pub fn folder_button(setting: &'static Setting) -> impl IntoElement {
 
 fn split(value: &str) -> Vec<SharedString> {
     let names = value.split(',').map(str::trim);
-    let names = names.filter(|name| !name.is_empty());
-    names.map(|name| name.to_owned().into()).collect()
+    let mut fonts: Vec<SharedString> = Vec::new();
+    for name in names.filter(|name| !name.is_empty()) {
+        // The second one would never be used.
+        if fonts.iter().all(|font| font != name) {
+            fonts.push(name.to_owned().into());
+        }
+    }
+    fonts
 }
 
 fn chosen(setting: &Setting, cx: &App) -> Vec<SharedString> {
@@ -171,7 +177,8 @@ fn font_row(
         .child(Icon::Close.view(px(11.)).text_color(quiet));
     let dragged = name.clone();
     div()
-        .id(index)
+        // Not its place: the focus follows the font when it moves.
+        .id(name.clone())
         .tab_index(0)
         .flex()
         .items_center()
@@ -216,7 +223,7 @@ mod tests {
 
     #[test]
     fn a_font_moves_in_its_list() {
-        let names = || split("One, Two ,, Three");
+        let names = || split("One, Two ,, Three, One");
         assert_eq!(moved(names(), 0, 2), split("Two,Three,One"));
         assert_eq!(moved(names(), 2, 0), split("Three,One,Two"));
         assert_eq!(moved(names(), 2, 3), names());

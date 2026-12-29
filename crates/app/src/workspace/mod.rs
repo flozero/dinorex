@@ -39,7 +39,7 @@ use crate::keymap::{self, Keys};
 use crate::palette::{Openers, Palette};
 use crate::prompts;
 use crate::reveal::Reveal;
-use crate::rex_link::RexLink;
+use crate::rex_link::Waiting;
 use crate::settings::Panel;
 use crate::welcome;
 use crate::windows::{self, WindowMemory};
@@ -51,7 +51,7 @@ use gpui::{
     WeakEntity, Window,
 };
 use held_key::HeldKey;
-use rename::known_tab;
+pub use rename::known_tab;
 use rex_client::{BlockId, BlockSpec, Made, Server, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
 use std::collections::{BTreeSet, HashMap};
@@ -73,7 +73,7 @@ pub struct Workspace {
     /// A session created here, or a tab reopened here, to show as soon as the state has it.
     awaited: Option<(SessionId, Option<WindowId>)>,
     /// A link to follow once the server is there.
-    pub(crate) linked: Option<RexLink>,
+    pub(crate) linked: Option<Waiting>,
     /// The last tab sent to another session, until the server has answered.
     sent: Option<Sent>,
     /// As the last connection told it. Each connection makes a new one.
@@ -435,8 +435,10 @@ impl Workspace {
             };
             let is_back = before.as_ref().is_some_and(|before| !is_same(before));
             self.follow_tab(session, is_back, cx);
-            self.core
-                .update(cx, |core, cx| core.balance_new_panes(session, cx));
+            self.core.update(cx, |core, cx| {
+                core.balance_new_panes(session, cx);
+                core.fill_layouts(session, cx);
+            });
         }
         let title = match session.and_then(|session| Some((session, self.tab(session)?))) {
             Some((session, tab)) => {
@@ -479,8 +481,10 @@ impl Workspace {
 
     /// Uses the ids of the server for what was created here, once it has answered.
     fn take_known_ids(&mut self, cx: &App) {
-        let rex = self.core.read(cx).rex();
-        self.tab = self.tab.take().map(|tab| known_tab(rex, tab));
+        let core = self.core.read(cx);
+        let rex = core.rex();
+        let tab = self.tab.take().map(|tab| core.renewed(tab));
+        self.tab = tab.map(|tab| known_tab(rex, tab));
         self.selection.rename(|tab| known_tab(rex, tab));
         self.target = self.target.take().map(|named| named.known(rex));
         self.places.know(rex);
