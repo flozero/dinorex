@@ -124,6 +124,8 @@ enum Fate {
     Arrives,
     /// Each one takes this long.
     Late(Duration),
+    /// Waits for `release`.
+    Held,
     Lost,
     /// This many more arrive, then the connection is cut: before the last one, or before the
     /// answer to it.
@@ -166,6 +168,15 @@ impl Proxy {
     /// Loses what the client says from now on, until the cut.
     pub fn mute(&self) {
         *self.fate.lock().unwrap() = Fate::Lost;
+    }
+
+    /// Keeps what the client says from now on, until `release`.
+    pub fn hold(&self) {
+        *self.fate.lock().unwrap() = Fate::Held;
+    }
+
+    pub fn release(&self) {
+        *self.fate.lock().unwrap() = Fate::Arrives;
     }
 
     /// Makes each message of the client take this long.
@@ -218,6 +229,15 @@ fn copy(from: &UnixStream, to: &UnixStream, fate: Option<Arc<Mutex<Fate>>>) {
             match now.unwrap_or(Fate::Arrives) {
                 Fate::Lost => continue,
                 Fate::Late(delay) => sleep(delay),
+                Fate::Held => {
+                    let is_held = || {
+                        let fate = fate.as_ref().map(|fate| *fate.lock().unwrap());
+                        matches!(fate, Some(Fate::Held))
+                    };
+                    while is_held() {
+                        sleep(Duration::from_millis(1));
+                    }
+                }
                 Fate::CutAfter(0, Lost::Request) => break,
                 Fate::CutAfter(0, Lost::Answer) => {
                     let _ = from.shutdown(std::net::Shutdown::Write);

@@ -26,7 +26,7 @@ const QUEUE: usize = 64;
 /// A part of a terminal's stream, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TerminalOutput {
-    /// A picture of the whole terminal, in Ghostty's snapshot format. Always comes first, and
+    /// A picture of the whole terminal, in Ghostty's snapshot format. Comes before any output, and
     /// again when the stream had to start over: then it replaces everything before it.
     Snapshot(Bytes),
     /// What the program wrote.
