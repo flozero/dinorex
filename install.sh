@@ -8,6 +8,7 @@ cd "$root"
 binary="$(nice -n 19 mise exec -- cargo build --release --message-format=json-render-diagnostics |
   jq -r 'select(.executable != null) | .executable' | tail -1)"
 install -Dm755 "$binary" "$HOME/.local/bin/dinorex"
+install -Dm644 assets/logo.svg "$HOME/.local/share/icons/hicolor/scalable/apps/dinorex.svg"
 
 mkdir -p "$HOME/.local/share/applications"
 cat > "$HOME/.local/share/applications/dinorex.desktop" <<EOF
@@ -16,7 +17,7 @@ Type=Application
 Name=dinorex
 Comment=Terminals and sessions of the Rex server
 Exec=$HOME/.local/bin/dinorex %u
-Icon=utilities-terminal
+Icon=dinorex
 Terminal=false
 Categories=Development;
 MimeType=x-scheme-handler/rex;
