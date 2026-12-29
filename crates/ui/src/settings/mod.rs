@@ -196,6 +196,10 @@ pub struct Settings {
     /// Runs in new terminals instead of the shell of the user. Empty: the shell.
     pub shell_command: SharedString,
 
+    pub ssh_agent: SshAgent,
+    /// The socket for [`SshAgent::Custom`].
+    pub ssh_agent_socket: SharedString,
+
     pub terminal_padding_x: Pixels,
     pub terminal_padding_y: Pixels,
     /// A terminal that opens faster shows nothing meanwhile.
@@ -305,6 +309,9 @@ impl Default for Settings {
 
             new_session_folder: SharedString::default(),
             shell_command: SharedString::default(),
+
+            ssh_agent: SshAgent::System,
+            ssh_agent_socket: SharedString::default(),
 
             terminal_padding_x: px(10.),
             terminal_padding_y: px(6.),

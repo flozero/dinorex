@@ -10,6 +10,7 @@ mod carry;
 mod close;
 mod filter;
 mod held_key;
+mod host;
 mod keys;
 mod only_tab;
 mod panes;
@@ -30,6 +31,7 @@ use crate::activity::ActivityPopup;
 use crate::core::{self, Core};
 use crate::failure;
 use crate::hints::Hints;
+use crate::hosts::{self, HostId};
 use crate::hover_card::HoverCard;
 use crate::keymap::{self, Keys};
 use crate::palette::{Openers, Palette};
@@ -42,20 +44,24 @@ use carry::Sent;
 use dinorex_term_view::TerminalView;
 use dinorex_ui::{Notice, NoticeArea, Settings, Target, ToolbarPlacement};
 use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, Focusable, Pixels, Size, Task, WeakEntity,
-    Window,
+    App, AppContext, Context, Entity, FocusHandle, Focusable, Pixels, Size, Subscription, Task,
+    WeakEntity, Window,
 };
 use held_key::HeldKey;
 use rename::known_tab;
 use rex_client::{BlockId, BlockSpec, Made, Server, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 pub struct Workspace {
+    /// The host on screen.
     core: Entity<Core>,
+    _core: Subscription,
+    /// The other hosts that were on screen.
+    left: HashMap<HostId, host::Left>,
     focus: FocusHandle,
     /// The terminal of the focused pane, if there is one on screen.
     keyboard: Option<FocusHandle>,
@@ -131,8 +137,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let placement = Settings::get(cx).toolbar_placement;
-        cx.observe_in(&core, window, |this, _, window, cx| this.follow(window, cx))
-            .detach();
+        let observed = Self::observe_core(&core, window, cx);
+        let hosts = hosts::shared(cx).clone();
+        cx.observe_in(&hosts, window, |this, _, window, cx| {
+            this.follow_hosts(window, cx)
+        })
+        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             this.stop_sequence(cx);
             this.forget_tab_keys(cx);
@@ -168,6 +178,8 @@ impl Workspace {
         windows::set(id, remembered.clone(), cx);
         let mut this = Self {
             core,
+            _core: observed,
+            left: HashMap::new(),
             focus: cx.focus_handle(),
             keyboard: None,
             session: remembered.session.as_deref().map(SessionId::new),
@@ -658,7 +670,9 @@ impl Workspace {
 
     /// Notes what the next run needs, when it has changed.
     pub fn remember(&mut self, cx: &mut Context<Self>) {
+        let host = self.host(cx);
         let memory = WindowMemory {
+            host: (*host != hosts::HERE).then(|| host.to_string()),
             session: self.session.as_ref().map(ToString::to_string),
             tab: self.tab.as_ref().map(ToString::to_string),
             collapsed_sessions: self.collapsed.clone(),

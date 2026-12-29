@@ -33,6 +33,7 @@ pub use tab::Tab;
 pub use titles::{Title, short_path};
 
 use crate::failure;
+use crate::hosts::{self, HostId};
 use crate::windows;
 use dinorex_ui::Settings;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, SharedString};
@@ -52,6 +53,7 @@ const LATE_UNDO: Duration = Duration::from_secs(10);
 pub struct Core {
     rex: Rex,
     address: Address,
+    host: HostId,
     same_computer: bool,
     state: Arc<State>,
     home: String,
@@ -121,7 +123,19 @@ pub fn shell(cx: &App) -> BlockSpec {
 }
 
 impl Core {
+    /// The client of the server of this computer.
     pub fn start(options: Options, marks: Marks, cx: &mut App) -> Result<Entity<Self>> {
+        Self::start_host(options, hosts::HERE, marks, cx)
+    }
+
+    /// The client of one of the hosts. Several can be there at the same time.
+    pub fn start_host(
+        options: Options,
+        host: HostId,
+        marks: Marks,
+        cx: &mut App,
+    ) -> Result<Entity<Self>> {
+        let is_remote = host != hosts::HERE;
         let shown = Shown::new(Settings::get(cx));
         let address = options.address.clone();
         let same_computer = options.same_computer;
@@ -130,8 +144,13 @@ impl Core {
             state: rex.state(),
             rex,
             address,
+            host,
             same_computer,
-            home: std::env::var("HOME").unwrap_or_default(),
+            // Only this computer has the folders of this user.
+            home: match is_remote {
+                true => String::new(),
+                false => std::env::var("HOME").unwrap_or_default(),
+            },
             shell_titles: Default::default(),
             marks,
             shown,
@@ -144,7 +163,7 @@ impl Core {
             created: Default::default(),
             first_ids: Default::default(),
             server_start: Default::default(),
-            welcomed: false,
+            welcomed: is_remote,
             folder_to_open: None,
             is_first_run: false,
             started: SystemTime::now(),
@@ -189,6 +208,10 @@ impl Core {
 
     pub fn address(&self) -> &Address {
         &self.address
+    }
+
+    pub fn host(&self) -> &HostId {
+        &self.host
     }
 
     pub fn rex(&self) -> &Rex {

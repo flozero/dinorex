@@ -7,6 +7,7 @@ pub use memory::{Memory, WindowMemory, is_first_run};
 
 use crate::core::Core;
 use crate::drag::drag;
+use crate::hosts::{self, HostId};
 use crate::palette::recent_paths;
 use dinorex_ui::Settings;
 use gpui::{AnyWindowHandle, App, BorrowAppContext, Entity, Global, Window, WindowId};
@@ -52,7 +53,19 @@ pub fn restore(core: Entity<Core>, memory: Memory, cx: &mut App) {
 }
 
 fn open(memory: WindowMemory, cx: &mut App) {
-    let core = cx.global::<Windows>().core.clone();
+    let host = memory.host.clone().map(HostId::from);
+    let host = host.and_then(|host| hosts::get(&host, cx)?.core.clone());
+    let memory = match (&host, &memory.host) {
+        // It is not connected any more: its ids mean nothing here.
+        (None, Some(_)) => WindowMemory {
+            host: None,
+            session: None,
+            tab: None,
+            ..memory
+        },
+        _ => memory,
+    };
+    let core = host.unwrap_or_else(|| cx.global::<Windows>().core.clone());
     crate::shell::open(core, memory, cx);
 }
 
@@ -181,6 +194,7 @@ pub fn save(cx: &mut App) {
         return;
     };
     let marks = windows.core.read(cx).marks().clone();
+    let hosts = hosts::shared(cx).read(cx).marks(cx);
     let settings = Settings::get(cx);
     let sidebar_width = settings.sidebar_width.into();
     let recent_paths = recent_paths::get(cx).to_vec();
@@ -198,6 +212,7 @@ pub fn save(cx: &mut App) {
             sidebar_width: Some(sidebar_width),
             recent_paths,
             marks,
+            hosts,
         };
         if memory != windows.saved {
             windows.saved = memory.clone();

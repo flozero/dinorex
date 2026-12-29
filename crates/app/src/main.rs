@@ -12,6 +12,7 @@ mod failure;
 mod files;
 mod gpu;
 mod hints;
+mod hosts;
 mod hover_card;
 mod instance;
 mod keymap;
@@ -123,6 +124,8 @@ fn open(memory: Memory, server: rex_client::Options, start: Start, cx: &mut App)
                 core.folder_to_open = start.folder;
                 core.is_first_run = start.is_first_run;
             });
+            let saved = hosts::File::of_the_user();
+            hosts::start(core.clone(), saved, memory.hosts.clone(), cx);
             notify::start(&core, cx);
             keymap::start(&core, keymap::own_path(), cx);
             remote::start(&core, cx);

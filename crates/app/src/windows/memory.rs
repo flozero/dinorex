@@ -5,7 +5,7 @@ use crate::core::Marks;
 use dinorex_ui::{Settings, Stored, ToolbarPlacement, settings, update_settings};
 use gpui::App;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
@@ -24,11 +24,15 @@ pub struct Memory {
     pub recent_paths: Vec<String>,
     /// What the user has seen of the programs.
     pub marks: Marks,
+    /// The same for each remote host, by its id.
+    pub hosts: BTreeMap<String, Marks>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowMemory {
+    /// The host of the session. `None` for this computer.
+    pub host: Option<String>,
     pub session: Option<String>,
     pub tab: Option<String>,
     pub collapsed_sessions: BTreeSet<String>,

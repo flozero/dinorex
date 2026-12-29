@@ -16,6 +16,7 @@ mod unavailable;
 
 pub use places::{Places, even_ratios, split_around};
 
+use crate::core::Core;
 use crate::drag::{Carried, LIFTED_OPACITY, drag, zone};
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::settings::ShownWhen;
@@ -50,6 +51,8 @@ pub struct Room {
 
 pub struct PaneArea {
     workspace: Entity<Workspace>,
+    /// Whose tabs these are.
+    core: Entity<Core>,
     room: Room,
     tabs: Vec<TabPanes>,
     shown: Option<WindowId>,
@@ -66,8 +69,10 @@ impl PaneArea {
         .detach();
         cx.observe(&drag(cx), |this, _, cx| this.follow_carried(cx))
             .detach();
+        let core = workspace.read(cx).core().clone();
         let mut this = Self {
             workspace,
+            core,
             room: Room::default(),
             tabs: Vec::new(),
             shown: None,
@@ -104,6 +109,13 @@ impl PaneArea {
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         let workspace = self.workspace.clone();
+        if workspace.read(cx).core() != &self.core {
+            // Another host can have the same ids.
+            self.core = workspace.read(cx).core().clone();
+            self.tabs.clear();
+            self.drawn = None;
+            self.drag = None;
+        }
         let state = workspace.read(cx).core().read(cx).state().clone();
         let exists = |id: &WindowId| {
             let mut sessions = state.sessions.iter();

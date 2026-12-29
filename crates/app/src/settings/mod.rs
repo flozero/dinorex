@@ -33,6 +33,7 @@ pub use mistakes::follow as follow_mistakes;
 pub use route::Route;
 pub use screen::Screen;
 
+use crate::hosts;
 use crate::window_frame::content_size;
 use crate::workspace::Workspace;
 use dinorex_ui::settings::list::Page;
@@ -104,7 +105,8 @@ impl Workspace {
     ) {
         self.close_popup(window, cx);
         self.stop_sequence(cx);
-        let core = self.core().clone();
+        // The page of the server is about this computer, whatever host is on screen.
+        let core = hosts::here(cx).unwrap_or(self.core()).clone();
         let screen = self.panel.screen.get_or_insert_with(|| {
             load_fonts(cx);
             let workspace = cx.weak_entity();

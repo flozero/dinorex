@@ -83,6 +83,8 @@ impl<'a> TestApp<'a> {
             crate::tunnels::init(cx);
             crate::sound::init(cx);
             let core = Core::start(options, Default::default(), cx).unwrap();
+            let hosts = crate::hosts::File::default();
+            crate::hosts::start(core.clone(), hosts, Default::default(), cx);
             crate::keymap::start(&core, file, cx);
             crate::remote::start(&core, cx);
             crate::prompts::start(&core, cx);

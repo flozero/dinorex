@@ -1,7 +1,7 @@
 //! The other pages. Most of them come later.
 
 use super::{Control, Page, Section, choice, choices, field, number, range, setting, switch};
-use crate::settings::{ActivityGrouping, Density, NoticePosition, Sound};
+use crate::settings::{ActivityGrouping, Density, NoticePosition, Sound, SshAgent};
 
 pub const SECTIONS: &[Section] = &[
     Section {
@@ -257,25 +257,21 @@ pub const SECTIONS: &[Section] = &[
         page: Page::RemoteHosts,
         title: "SSH",
         settings: &[
-            choices(
-                "remote_hosts.ssh.agent",
-                "SSH agent",
-                &[
-                    choice("system", "The one of the system"),
-                    choice("1password", "1Password"),
-                    choice("bitwarden", "Bitwarden"),
-                    choice("yubikey_agent", "yubikey-agent"),
-                    choice("gpg_agent", "gpg-agent"),
-                    choice("custom", "Another one"),
-                ],
+            choices("remote_hosts.ssh.agent", "SSH agent", SshAgent::CHOICES)
+                .about("What holds the keys that open your hosts.")
+                .words("keys")
+                .feature("ssh-ssh-agent")
+                .ready(field!(ssh_agent)),
+            setting(
+                "remote_hosts.ssh.custom_path",
+                "Socket of the agent",
+                Control::Text,
             )
-            .words("keys")
-            .feature("ssh-ssh-agent")
-            .later(5),
-            setting("remote_hosts.ssh.custom_path", "Socket", Control::Text)
-                .words("ssh agent path")
-                .feature("ssh-ssh-agent-socket")
-                .later(5),
+            .about("For another agent: the path that it gives in SSH_AUTH_SOCK.")
+            .words("ssh agent path")
+            .feature("ssh-ssh-agent-socket")
+            .ready(field!(ssh_agent_socket))
+            .only_if(|settings| settings.ssh_agent == SshAgent::Custom),
         ],
         more: None,
     },

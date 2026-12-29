@@ -60,6 +60,17 @@ macro_rules! choices {
 }
 
 choices! {
+    /// Which program holds the keys of `ssh`.
+    pub enum SshAgent {
+        #[default]
+        System = "system", "The one of the system";
+        OnePassword = "1password", "1Password";
+        Bitwarden = "bitwarden", "Bitwarden";
+        YubikeyAgent = "yubikey_agent", "yubikey-agent";
+        GpgAgent = "gpg_agent", "gpg-agent";
+        Custom = "custom", "Another one";
+    }
+
     pub enum ColorScheme {
         /// Follows the system.
         #[default]
