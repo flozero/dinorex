@@ -43,10 +43,11 @@ impl TerminalView {
     /// Opens the find bar with the selected text, or with the last search. If it is open, it gets
     /// the keyboard.
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_find_bar(Toward::Older, window, cx);
         if self.has_selection() {
+            self.show_find_bar(window, cx);
             self.find_selection(window, cx);
         }
+        self.open_find_bar(Toward::Older, window, cx);
     }
 
     /// Looks for the selected text, and leaves the keyboard where it is.
@@ -73,7 +74,7 @@ impl TerminalView {
             return;
         };
         bar.is_open = false;
-        if bar.field.focus_handle(cx).is_focused(window) {
+        if self.is_typing_search(window, cx) {
             self.focus(window, cx);
         }
         self.terminal.search("");
@@ -86,6 +87,11 @@ impl TerminalView {
 }
 
 impl TerminalView {
+    pub(crate) fn is_typing_search(&self, window: &Window, cx: &App) -> bool {
+        let field = self.find_bar.as_ref().map(|bar| bar.field.focus_handle(cx));
+        field.is_some_and(|field| field.is_focused(window))
+    }
+
     fn find_toward(&mut self, toward: Toward, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_finding() {
             self.terminal.go_to_match(toward);
@@ -94,13 +100,14 @@ impl TerminalView {
         }
     }
 
-    /// Opens the bar and gives it the keyboard, with its text selected.
+    /// Opens the bar with the last search, and gives it the keyboard.
     pub(crate) fn open_find_bar(
         &mut self,
         toward: Toward,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.show_last_search(window, cx);
         let bar = self.show_find_bar(window, cx);
         bar.toward = toward;
         bar.field.clone().update(cx, |field, cx| {
@@ -109,23 +116,22 @@ impl TerminalView {
         });
     }
 
-    /// Opens the bar with the last search.
-    pub(crate) fn show_find_bar(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> &mut FindBar {
-        let is_new = !self.is_finding();
-        if self.find_bar.is_none() {
-            self.find_bar = Some(FindBar::new(window, cx));
-        }
-        if is_new {
+    /// Does nothing if the bar is open.
+    pub(crate) fn show_last_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_finding() {
+            self.show_find_bar(window, cx);
             let last = cx.default_global::<LastSearch>().0.clone();
             self.set_search(last, window, cx);
         }
-        let bar = self.find_bar.as_mut().expect("it was just made");
-        bar.is_open = true;
+    }
+
+    /// Opens the bar, empty if it is a new one.
+    fn show_find_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> &mut FindBar {
         cx.notify();
+        let bar = self
+            .find_bar
+            .get_or_insert_with(|| FindBar::new(window, cx));
+        bar.is_open = true;
         bar
     }
 
@@ -135,11 +141,10 @@ impl TerminalView {
         cx.spawn_in(window, async move |view, cx| {
             // The field has one line, and so does a match.
             let text = text.await.filter(|text| !text.contains('\n'));
-            let Some(text) = text else {
-                return;
-            };
             let _ = view.update_in(cx, |view, window, cx| {
-                view.set_search(text.into(), window, cx);
+                let last = || cx.default_global::<LastSearch>().0.clone();
+                let text = text.map_or_else(last, Into::into);
+                view.set_search(text, window, cx);
             });
         })
         .detach();

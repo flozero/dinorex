@@ -31,6 +31,24 @@
 //! - [`TerminalView::set_padding`] when the header of the pane is hidden: the view then needs some
 //!   space above the text.
 //!
+//! # To find, to jump and to copy
+//!
+//! No key is bound to these methods: the app has them as actions.
+//!
+//! - [`TerminalView::find`] opens the find bar, with the selection or the last search. Then
+//!   [`TerminalView::find_next`] goes up and [`TerminalView::find_previous`] goes down. Also
+//!   [`TerminalView::use_selection_for_find`], [`TerminalView::close_find`] and
+//!   [`TerminalView::is_finding`].
+//! - The field of the bar has a focus of its own. Ask [`TerminalView::has_focus`] to know if the
+//!   user types in this pane, and call [`TerminalView::focus`] when another pane gets the keyboard.
+//! - [`TerminalView::previous_prompt`] and [`TerminalView::next_prompt`], for shells that mark
+//!   their prompts (OSC 133).
+//! - [`TerminalView::enter_copy_mode`], [`TerminalView::leave_copy_mode`] and
+//!   [`TerminalView::is_copying`]. [`TerminalView::copy_mode_action`] does what a key does there.
+//!   [`COPY_MODE_KEYS`] has the default keys, one line for each: a key mode can replace them. The
+//!   key context then has [`COPY_MODE_CONTEXT`] too, for the shortcuts of the app that must leave
+//!   their keys to the mode.
+//!
 //! # Animations of panes
 //!
 //! The size of the view is the size of the terminal: programs redraw when it changes. Give it its

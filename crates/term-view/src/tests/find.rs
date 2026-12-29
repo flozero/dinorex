@@ -33,6 +33,8 @@ fn finds_what_is_typed_and_gives_the_keyboard_back(cx: &mut TestAppContext) {
     let ([side, _], cx) = open([&numbers(), ""], cx);
     find(&side, cx);
     assert!(!has_focus(&side, cx));
+    let view = side.view.clone();
+    assert!(cx.update(|window, cx| view.read(cx).has_focus(window, cx)));
     cx.simulate_input("7");
     side.wait(cx, |view| found(view) == Some((1, 20)));
     cx.simulate_keystrokes("enter");

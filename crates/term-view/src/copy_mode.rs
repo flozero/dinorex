@@ -136,7 +136,7 @@ impl TerminalView {
     }
 
     fn search_on(&mut self, toward: Toward, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_find_bar(window, cx);
+        self.show_last_search(window, cx);
         self.terminal.go_to_match(toward);
     }
 

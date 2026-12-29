@@ -229,6 +229,11 @@ impl TerminalView {
         window.focus(&self.focus, cx);
     }
 
+    /// The user types in this pane: in the terminal, or in its find bar.
+    pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.is_focused(window) || self.is_typing_search(window, cx)
+    }
+
     /// Say false when the tab of the terminal is hidden.
     pub fn set_visible(&mut self, visible: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.visible == visible {
