@@ -311,7 +311,8 @@ impl Step {
         rect.size = rect.size.max(&Size::default());
         let done = smooth(progress);
         let content = match self.role {
-            Role::Stays => from.rect.size.max(&to.content),
+            // From the size it has, also when this motion interrupts another one.
+            Role::Stays => from.content.max(&to.content),
             Role::Enters(_) => to.content,
             Role::Leaves(_) => from.content,
         };
@@ -515,6 +516,16 @@ mod tests {
         motion.go_to(target(block("a"), None), true);
         assert_eq!(find(&motion.frames_at(0.), "a").bounds, before);
         assert!(find(&motion.frames_at(0.5), "right").leaving);
+    }
+
+    #[test]
+    fn an_interrupted_pane_keeps_its_content_until_the_end() {
+        let mut motion = PaneMotion::new(target(block("a"), None));
+        motion.go_to(target(two(), None), true);
+        motion.frames_at(0.6);
+        motion.go_to(target(three(), None), true);
+        let full = size(px(208.), px(108.));
+        assert_eq!(find(&motion.frames_at(0.5), "a").content, full);
     }
 
     #[test]

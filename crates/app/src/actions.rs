@@ -96,6 +96,8 @@ pub const ACTIONS: &[Action] = &[
     action("pane.resize.down", "Resize Pane Down", &[], |w, _, cx| w.resize_pane(Down, cx)),
     action("pane.balance", "Balance Splits", &[], |w, _, cx| w.balance(cx)),
     action("pane.zoom", "Zoom Pane", &["ctrl-shift-enter"], |w, _, cx| w.with_pane(cx, Workspace::toggle_zoom)).once(),
+    // The same, as the menu of a zoomed pane says it.
+    action("pane.restore", "Restore Pane", &[], |w, _, cx| w.with_pane(cx, Workspace::toggle_zoom)),
     // Floating windows come later: menus show it disabled.
     action("pane.float", "Float Pane", &[], |_, _, _| {}),
     action("pane.rename", "Rename Pane", &[], rename_pane),

@@ -31,6 +31,8 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
             let session = state.session(session);
             let tab = session.and_then(|session| session.window_of(block));
             let several = tab.is_some_and(|tab| tab.blocks().count() > 1);
+            let zoomed = tab.is_some_and(|tab| tab.tiled_zoomed_block.as_ref() == Some(block));
+            let zoom = if zoomed { "pane.restore" } else { "pane.zoom" };
             vec![
                 item("pane.rename", true),
                 item("pane.reset", true),
@@ -39,7 +41,7 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
                 item("pane.split.down", true),
                 Item::Line,
                 item("pane.float", false),
-                item("pane.zoom", several),
+                item(zoom, several),
                 Item::Line,
                 item("pane.close", true),
             ]
