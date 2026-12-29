@@ -98,6 +98,7 @@ mod view;
 pub use actions::*;
 pub use copy_keys::{COPY_MODE_KEYS, CopyModeAction};
 pub use dinorex_term::{Motion, Selecting, Target, Toward};
+pub use find_bar::FindShortcuts;
 pub use grid::Padding;
 pub use input::server_key;
 pub use keys::place_name;

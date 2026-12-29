@@ -7,7 +7,7 @@ use super::{Named, Popup, Workspace};
 use crate::actions::{self, Call, NotDone};
 use crate::keymap::{self, Binding, Keymap, Keys, Press, Situation, Step};
 use crate::remote;
-use dinorex_term_view::TerminalView;
+use dinorex_term_view::{FindShortcuts, TerminalView};
 use gpui::{App, Context, Entity, KeyDownEvent, Window};
 use gpui_base::input;
 use rex_client::{KeyAction, Origin};
@@ -115,6 +115,11 @@ impl Workspace {
         let keymap = keymap::get(cx).keymap().clone();
         self.send_kept(true, cx);
         self.change_keys(cx, |keys| keys.follow(&keymap));
+        let find = FindShortcuts {
+            next: actions::shortcut("client.find.next", cx),
+            previous: actions::shortcut("client.find.previous", cx),
+        };
+        cx.set_global(find);
         let shortcut = actions::shortcut("client.notice.dismiss", cx);
         let has_errors = keymap::get(cx).has_errors();
         self.notices.update(cx, |notices, cx| {

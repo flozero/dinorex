@@ -26,9 +26,10 @@ use gpui::{
 use gpui_base::motion::transition;
 use made::new_ids;
 use motion::PaneFrame;
-use rex_client::{BlockId, Made, Session, SessionId, WindowId};
+use rex_client::{BlockId, Made, Node, Session, SessionId, Window as Tab, WindowId};
+use std::collections::HashMap;
 use std::sync::Arc;
-use tab::TabPanes;
+use tab::{Pane, TabPanes};
 
 /// Room for the button that opens a folded sidebar, over the header under it.
 pub const FOLDED_BUTTON_ROOM: Pixels = px(34.);
@@ -138,7 +139,9 @@ impl PaneArea {
                 let panes = TabPanes::new(tab.id.clone(), layout.clone());
                 self.tabs.push(panes);
             }
+            let moved = self.moved_here(&session.id, tab, layout, cx);
             if let Some(panes) = self.tab(&tab.id) {
+                panes.arriving.extend(moved);
                 let follows = panes.follow(&workspace, &session.id, tab, layout, window, cx);
                 keyboard = follows.then(|| panes.keyboard(tab, cx));
             }
@@ -159,6 +162,26 @@ impl PaneArea {
         }
         self.tabs
             .retain(|tab| exists(&tab.id) || made(&tab.id) == Made::Waiting);
+    }
+
+    /// Takes the panes of this tab that were in another one. They keep what they had on screen:
+    /// the place in the scrollback, the find bar or copy mode.
+    fn moved_here(
+        &mut self,
+        session: &SessionId,
+        tab: &Tab,
+        layout: &Node,
+        cx: &App,
+    ) -> HashMap<BlockId, Pane> {
+        let mut moved = HashMap::new();
+        for other in self.tabs.iter_mut().filter(|other| other.id != tab.id) {
+            for block in layout.blocks() {
+                if let Some(pane) = other.give(block, session, cx) {
+                    moved.insert(block.clone(), pane);
+                }
+            }
+        }
+        moved
     }
 
     fn tab(&mut self, id: &WindowId) -> Option<&mut TabPanes> {

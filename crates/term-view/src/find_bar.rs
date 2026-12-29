@@ -29,6 +29,15 @@ struct LastSearch(SharedString);
 
 impl Global for LastSearch {}
 
+/// What the tooltips of the bar say. The app knows the shortcuts.
+#[derive(Clone, Default)]
+pub struct FindShortcuts {
+    pub next: Option<SharedString>,
+    pub previous: Option<SharedString>,
+}
+
+impl Global for FindShortcuts {}
+
 pub struct FindBar {
     field: Entity<InputState>,
     /// False while it fades out.
@@ -243,18 +252,22 @@ impl TerminalView {
             None => found.total.to_string(),
         });
         let surfaces = Theme::get(cx).surfaces.clone();
-        let arrow = |id: &'static str, icon, tooltip: &'static str, toward| {
+        let shortcuts = cx.try_global::<FindShortcuts>().cloned();
+        let FindShortcuts { next, previous } = shortcuts.unwrap_or_default();
+        let next = Tooltip::new("Find Next").shortcut(next);
+        let previous = Tooltip::new("Find Previous").shortcut(previous);
+        let arrow = |id: &'static str, icon, tooltip: Tooltip, toward| {
             icon_button(id, icon)
                 .pane_header()
                 .disabled(!has_match)
-                .tooltip(Tooltip::new(tooltip))
+                .tooltip(tooltip)
                 .on_click(cx.listener(move |view, _, _, _| view.terminal.go_to_match(toward)))
         };
-        let up = arrow("up", Icon::ChevronUp, "Find Next", Toward::Older);
-        let down = arrow("down", Icon::ChevronDown, "Find Previous", Toward::Newer);
+        let up = arrow("up", Icon::ChevronUp, next, Toward::Older);
+        let down = arrow("down", Icon::ChevronDown, previous, Toward::Newer);
         let close = icon_button("close", Icon::Close)
             .pane_header()
-            .tooltip(Tooltip::new("Close"))
+            .tooltip(Tooltip::new("Close").shortcut(Some("Esc".into())))
             .on_click(cx.listener(|view, _, window, cx| view.close_find(window, cx)));
 
         let bar = div()

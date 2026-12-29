@@ -9,6 +9,7 @@ mod server;
 mod arrange;
 mod clipboard;
 mod drops;
+mod find_and_copy;
 mod held_keys;
 mod hints;
 mod keys;

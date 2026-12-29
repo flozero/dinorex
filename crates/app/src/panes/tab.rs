@@ -22,6 +22,8 @@ pub struct TabPanes {
     layout: Node,
     zoomed: Option<BlockId>,
     panes: HashMap<BlockId, Pane>,
+    /// From another tab. They wait here until this one has the layout with them.
+    pub arriving: HashMap<BlockId, Pane>,
     /// `None` until the first drawing gives the size.
     pub motion: Option<PaneMotion>,
     moving: bool,
@@ -35,6 +37,7 @@ impl TabPanes {
             layout,
             zoomed: None,
             panes: HashMap::new(),
+            arriving: HashMap::new(),
             motion: None,
             moving: false,
             visible: true,
@@ -43,6 +46,13 @@ impl TabPanes {
 
     pub fn pane(&self, block: &BlockId) -> Option<&Pane> {
         self.panes.get(block)
+    }
+
+    /// Gives a pane to another tab of the same session.
+    pub fn give(&mut self, block: &BlockId, session: &SessionId, cx: &App) -> Option<Pane> {
+        let is_same = |pane: &Pane| pane.content.read(cx).state().session == *session;
+        self.pane(block).filter(|pane| is_same(pane))?;
+        self.panes.remove(block)
     }
 
     /// Takes what the server says about the tab now. False when it must wait for an answer, with
@@ -60,6 +70,7 @@ impl TabPanes {
         if !self.take_layout(&rex, layout, window, cx) {
             return false;
         }
+        self.panes.extend(self.arriving.drain());
         // The zoom of a floating pane does not concern the layout.
         self.zoomed = tab.tiled_zoomed_block.clone();
 
