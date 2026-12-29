@@ -18,12 +18,14 @@ pub enum Request {
     OpenFolder(PathBuf),
     ToggleQuickTerminal,
     ToggleVisibility,
+    NewWindow,
     /// Shows a place of the app.
     OpenLink(RexLink),
 }
 
 const QUICK_TERMINAL: &[u8] = b"quick-terminal";
 const TOGGLE: &[u8] = b"toggle";
+const NEW_WINDOW: &[u8] = b"new-window";
 
 /// The longest message: a folder and a token.
 pub const LONGEST: u64 = 8 * 1024;
@@ -36,6 +38,7 @@ impl Request {
             Self::OpenFolder(folder) => open_folder(folder, cx),
             Self::ToggleQuickTerminal => quick_terminal::toggle(cx),
             Self::ToggleVisibility => windows::toggle_visibility(cx),
+            Self::NewWindow => new_window(cx),
             Self::OpenLink(link) => open_link(link, cx),
         }
     }
@@ -57,6 +60,14 @@ fn open_folder(folder: PathBuf, cx: &mut App) {
         core.update(cx, |core, _| core.folder_to_open = Some(folder));
     }
     windows::show(cx);
+}
+
+/// Beside the window used last. Without one, the first window is the new one.
+fn new_window(cx: &mut App) {
+    match windows::last_normal(cx) {
+        Some(window) => windows::open_beside(window.window_id(), cx),
+        None => windows::show(cx),
+    }
 }
 
 fn open_link(link: RexLink, cx: &mut App) {
@@ -98,6 +109,7 @@ impl Message {
             Request::OpenFolder(folder) => folder.as_os_str().as_bytes(),
             Request::ToggleQuickTerminal => QUICK_TERMINAL,
             Request::ToggleVisibility => TOGGLE,
+            Request::NewWindow => NEW_WINDOW,
             Request::OpenLink(place) => {
                 link = place.to_string();
                 link.as_bytes()
@@ -115,6 +127,7 @@ impl Message {
             b"" => Request::Show,
             QUICK_TERMINAL => Request::ToggleQuickTerminal,
             TOGGLE => Request::ToggleVisibility,
+            NEW_WINDOW => Request::NewWindow,
             folder if folder.starts_with(b"/") => {
                 Request::OpenFolder(OsStr::from_bytes(folder).into())
             }
@@ -145,6 +158,7 @@ mod tests {
             Request::OpenFolder("/tmp/a\nb".into()),
             Request::ToggleQuickTerminal,
             Request::ToggleVisibility,
+            Request::NewWindow,
             Request::OpenLink(RexLink::read("rex://tab/12").unwrap()),
         ];
         for request in requests {
