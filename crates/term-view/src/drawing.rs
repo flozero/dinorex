@@ -17,6 +17,7 @@ use crate::fonts::Fonts;
 use crate::grid::{Grid, Padding};
 use crate::mouse;
 use crate::paint::{MatchColors, Preedit, Scene, SceneCursor};
+use crate::program_color::Edges;
 use crate::row::{self, Dim};
 use crate::scroll;
 use crate::selection::Selection;
@@ -126,12 +127,15 @@ impl TerminalView {
         self.rows.keep(&frame);
         let grid = self.grid.unwrap_or_default().scrolled(frame.scroll);
         let background = row::color(frame.colors.background);
+        let edges = Edges::of(&frame, settings.padding_color);
         let changed = !frame.lines.is_empty() && background != hue(colors.background);
         Scene {
             rows,
             grid,
             images: self.images.textures(&frame, window, cx),
             background: changed.then_some(color(background)),
+            around: edges.color.map(|around| color(row::color(around))),
+            spreads: edges.spread,
             selection: selection.map(color),
             cursor_line,
             cursor_radius,
@@ -319,7 +323,7 @@ fn hue(value: u32) -> Hsla {
 }
 
 /// The look of a pane without the focus.
-fn dim(cx: &App) -> Dim {
+pub fn dim(cx: &App) -> Dim {
     let surfaces = &Theme::get(cx).surfaces;
     Dim {
         // Text is mixed with a solid color, also over a window that is not.

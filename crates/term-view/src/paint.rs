@@ -30,6 +30,9 @@ pub struct Scene {
     pub images: Vec<Option<Arc<RenderImage>>>,
     /// `None` when it is the one the app paints behind.
     pub background: Option<Hsla>,
+    /// The colors of the program in the space around the cells.
+    pub around: Option<Hsla>,
+    pub spreads: bool,
     pub selection: Selection,
     /// Painted on the selection just after a copy.
     pub flash: Option<Hsla>,
@@ -84,6 +87,12 @@ impl Scene {
         if let Some(background) = self.background {
             window.paint_quad(fill(bounds, background));
         }
+        if let Some(around) = self.around {
+            window.paint_quad(fill(bounds, around));
+        }
+        if self.spreads {
+            self.paint_edges(bounds, window);
+        }
         let clip = ContentMask {
             bounds: self.grid.bounds(),
         };
@@ -115,6 +124,40 @@ impl Scene {
         for (row, drawing) in self.lines() {
             for (columns, color) in &drawing.backgrounds {
                 window.paint_quad(fill(self.grid.cells(columns, row), *color));
+            }
+        }
+    }
+
+    /// The backgrounds at the edges of the grid go on to the edges of the view.
+    fn paint_edges(&self, bounds: Bounds<Pixels>, window: &mut Window) {
+        let grid = self.grid.bounds();
+        let last = self.rows.len().saturating_sub(1) as i32;
+        for (row, drawing) in self.lines() {
+            let backgrounds = drawing.backgrounds.iter();
+            // A single cell of a color is a mark, not the end of a surface.
+            for (columns, color) in backgrounds.filter(|(columns, _)| columns.len() > 1) {
+                let cells = self.grid.cells(columns, row);
+                let (mut from, mut to) = (cells.origin, cells.bottom_right());
+                from.y = from.y.max(grid.top());
+                to.y = to.y.min(grid.bottom());
+                let is_left = columns.start == 0;
+                let is_right = columns.end >= self.frame.columns;
+                if !(is_left || is_right || row == 0 || row == last) {
+                    continue;
+                }
+                if is_left {
+                    from.x = bounds.left();
+                }
+                if is_right {
+                    to.x = bounds.right();
+                }
+                if row == 0 {
+                    from.y = bounds.top();
+                }
+                if row == last {
+                    to.y = bounds.bottom();
+                }
+                window.paint_quad(fill(Bounds::from_corners(from, to), *color));
             }
         }
     }

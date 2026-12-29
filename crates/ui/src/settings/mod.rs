@@ -232,6 +232,9 @@ pub struct Settings {
 
     pub terminal_padding_x: Pixels,
     pub terminal_padding_y: Pixels,
+    pub padding_color: PaddingColor,
+    /// The header of the pane takes the color of the program too.
+    pub program_color_in_header: bool,
     /// A terminal that opens faster shows nothing meanwhile.
     pub terminal_opening_grace: Duration,
     /// After this long without output, a terminal has failed to open.
@@ -348,6 +351,8 @@ impl Default for Settings {
 
             terminal_padding_x: px(10.),
             terminal_padding_y: px(6.),
+            padding_color: PaddingColor::default(),
+            program_color_in_header: true,
             terminal_opening_grace: Duration::from_millis(400),
             terminal_opening_limit: Duration::from_secs(10),
         }

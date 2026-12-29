@@ -273,6 +273,10 @@ impl PaneArea {
                 header.on_mouse_down(MouseButton::Left, press)
             })
             .child(pane.header.clone().cached(full.clone()));
+        let program = pane.content.read(cx).program_color(cx);
+        let program = program.filter(|_| content_top > px(0.));
+        let header_fill =
+            program.map(|color| div().absolute().top_0().w_full().h(header).bg(color));
         let content = div()
             .absolute()
             .top(content_top)
@@ -324,6 +328,7 @@ impl PaneArea {
                     .opacity(frame.content_opacity)
                     .child(content)
                     .children(over)
+                    .children(header_fill)
                     .child(header_view),
             )
             .children(edge)

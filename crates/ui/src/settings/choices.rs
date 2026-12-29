@@ -118,6 +118,15 @@ choices! {
         Hidden = "hidden", "Never";
     }
 
+    /// When the space around a terminal takes the colors at the edges of its program.
+    pub enum PaddingColor {
+        Off = "off", "Never";
+        /// When a program that fills the terminal paints all of it.
+        #[default]
+        Automatic = "automatic", "Automatic";
+        Always = "always", "Always";
+    }
+
     /// Accent and text are the ones of the interface, the others the ones of the theme.
     pub enum HighlightColor {
         #[default]

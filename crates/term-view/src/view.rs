@@ -4,10 +4,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dinorex_term::{CursorDefaults, CursorShape, Frame, ScrollTo, Status, Terminal, Toward};
-use dinorex_ui::{CursorStyle, Settings, TerminalColors, Theme};
+use dinorex_term::{CursorDefaults, CursorShape, Frame, Rgb, ScrollTo, Status, Terminal, Toward};
+use dinorex_ui::{CursorStyle, PaddingColor, Settings, TerminalColors, Theme};
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyContext,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, IntoElement, KeyContext,
     ParentElement, Pixels, Point, Render, Styled, Subscription, Task, Window, canvas, div,
     prelude::*,
 };
@@ -20,6 +20,7 @@ use crate::clipboard_read;
 use crate::copy_mode::CopyMode;
 use crate::cursor_glide::CursorGlide;
 use crate::drag_out::DragOut;
+use crate::drawing::dim;
 use crate::files::ServerFiles;
 use crate::find_bar::FindBar;
 use crate::font_size;
@@ -31,8 +32,9 @@ use crate::leader::{leader, set_leader};
 use crate::links::Links;
 use crate::mouse::Mouse;
 use crate::opening::Opening;
+use crate::program_color::Edges;
 use crate::prompt::Question;
-use crate::row::RowCache;
+use crate::row::{self, RowCache};
 use crate::scroll::{Glide, Scrollbar};
 use crate::shape::Shaper;
 
@@ -68,6 +70,8 @@ pub enum TerminalEvent {
     CopyModeCharacter(char),
     /// The user clicked on the pane: give it the focus of the layout.
     Focused,
+    /// See [`TerminalView::program_color`].
+    ProgramColor,
     /// The program ended, with this code. The screen stays.
     Exited(i64),
     /// Nothing more will come from the block. The text says why, if it is an error.
@@ -95,6 +99,8 @@ pub struct TerminalView {
     /// Where the cells were in the last drawing.
     pub(crate) grid: Option<Grid>,
 
+    /// The one that the program gives to all of the terminal.
+    program_color: Option<Rgb>,
     visible: bool,
     pub(crate) inactive: bool,
     pub(crate) moving: bool,
@@ -210,6 +216,7 @@ impl TerminalView {
             rows: RowCache::default(),
             images: ImageCache::default(),
             grid: None,
+            program_color: None,
             visible: true,
             inactive: false,
             moving: false,
@@ -257,6 +264,7 @@ impl TerminalView {
         self.leaving_copy_mode = None;
         self.search_again(cx);
         self.watch_status(cx);
+        self.watch_color(cx);
         self.wait_for_output(cx);
         cx.notify();
     }
@@ -340,6 +348,16 @@ impl TerminalView {
         Some(grid.place(f32::from(column) + 0.5, f32::from(row) + 0.5))
     }
 
+    /// The background of a program that paints the whole terminal, or that changes the color of the
+    /// terminal. It is already faded in a pane without the focus.
+    pub fn program_color(&self, cx: &App) -> Option<Hsla> {
+        let color = row::color(self.program_color?);
+        Some(match self.inactive {
+            true => dim(cx).apply(color),
+            false => color,
+        })
+    }
+
     pub fn block(&self) -> &BlockId {
         &self.block
     }
@@ -406,6 +424,7 @@ impl TerminalView {
         self.rows.set_ink(Ink::new(settings, Theme::get(cx)));
         let fonts = Fonts::new(settings, cx.text_system());
         self.shaper.take_if(|shaper| *shaper.fonts() != fonts);
+        self.watch_color(cx);
         let cursor = cursor_defaults(cx);
         if self.cursor_defaults != cursor {
             self.cursor_defaults = cursor;
@@ -467,7 +486,23 @@ impl TerminalView {
 
     fn frame_arrived(&mut self, cx: &mut Context<Self>) {
         self.watch_status(cx);
+        self.watch_color(cx);
         cx.notify();
+    }
+
+    fn watch_color(&mut self, cx: &mut Context<Self>) {
+        let setting = Settings::get(cx).padding_color;
+        let frame = self.terminal.peek();
+        let own = frame.colors.background;
+        let is_own = !frame.lines.is_empty()
+            && setting != PaddingColor::Off
+            && row::color(own) != gpui::rgb(Theme::get(cx).terminal.background).into();
+        let edges = Edges::of(&frame, setting);
+        let color = edges.color.or(is_own.then_some(own));
+        if self.program_color != color {
+            self.program_color = color;
+            cx.emit(TerminalEvent::ProgramColor);
+        }
     }
 
     /// Keeps the frame that is drawn now, and tells the app what is new in it.

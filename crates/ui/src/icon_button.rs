@@ -3,9 +3,9 @@
 use crate::controls::focus_ring;
 use crate::{AnimationStyle, Icon, Metrics, Motion, Theme, Tooltip};
 use gpui::{
-    App, ClickEvent, Div, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Pixels, RenderOnce, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
-    px,
+    App, ClickEvent, Div, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Pixels, RenderOnce, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder, px,
 };
 use gpui_base::motion::transition;
 
@@ -33,6 +33,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: Icon) -> IconButton {
         id: id.into(),
         icon,
         place: Place::Bar,
+        ink: None,
         active: false,
         accent: false,
         disabled: false,
@@ -47,6 +48,7 @@ pub struct IconButton {
     id: ElementId,
     icon: Icon,
     place: Place,
+    ink: Option<Hsla>,
     active: bool,
     accent: bool,
     disabled: bool,
@@ -71,6 +73,12 @@ impl IconButton {
     /// As small, beside the controls of a page. Tab reaches it.
     pub fn page(mut self) -> Self {
         self.place = Place::Page;
+        self
+    }
+
+    /// Another color than the one of its place.
+    pub fn ink(mut self, ink: Hsla) -> Self {
+        self.ink = Some(ink);
         self
     }
 
@@ -133,6 +141,7 @@ impl RenderOnce for IconButton {
         let color = match (self.active, self.place) {
             _ if self.accent => theme.palette.accent,
             (true, _) => theme.surfaces.text,
+            _ if self.ink.is_some() => self.ink.unwrap_or_default(),
             (false, Place::Bar | Place::Sidebar | Place::Page) => theme.surfaces.bar_icon,
             (false, Place::PaneHeader) => theme.palette.content_secondary,
         };

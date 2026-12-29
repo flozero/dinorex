@@ -3,7 +3,7 @@
 use super::{
     Control, Field, Page, Section, choice, choices, field, number, range, setting, switch,
 };
-use crate::settings::{HighlightAnimation, HighlightColor, LastTab, Stored};
+use crate::settings::{HighlightAnimation, HighlightColor, LastTab, PaddingColor, Stored};
 
 const LAST_TAB: Field = Field::Ready {
     get: |settings| {
@@ -109,19 +109,21 @@ pub const SECTIONS: &[Section] = &[
             choices(
                 "interface.pane_padding.color",
                 "Fill with the colors of programs",
-                &[
-                    choice("off", "Never"),
-                    choice("automatic", "Automatic"),
-                    choice("always", "Always"),
-                ],
+                PaddingColor::CHOICES,
             )
-            .words("padding background full screen")
-            .feature("padding-fill-with-program-colors"),
+            .about("Automatic: when a program paints the whole terminal, as an editor does.")
+            .words("padding background full screen extend")
+            .feature("padding-fill-with-program-colors")
+            .ready(field!(padding_color)),
             switch(
                 "interface.pane_padding.program_background",
                 "Fill the pane header too",
             )
-            .feature("padding-include-pane-header"),
+            .words("padding title program background")
+            .feature("padding-include-pane-header")
+            .checked("the changelog of the Windows app")
+            .ready(field!(program_color_in_header))
+            .only_if(|settings| settings.padding_color != PaddingColor::Off),
         ],
         more: None,
     },

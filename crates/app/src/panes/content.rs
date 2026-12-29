@@ -16,9 +16,9 @@ use crate::server_view::message;
 use crate::welcome::Welcome;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::{Target, TerminalEvent, TerminalView};
-use dinorex_ui::{Icon, Notice, NoticeKind};
+use dinorex_ui::{Icon, Notice, NoticeKind, Settings};
 use gpui::{
-    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Pixels, Point, Subscription,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Hsla, Pixels, Point, Subscription,
     Window, div, prelude::*,
 };
 use rex_client::{BlockId, Needs, SessionId, Update};
@@ -101,6 +101,14 @@ impl PaneContent {
             Shown::Terminal { view, .. } => Some(view),
             Shown::Welcome(_) | Shown::Nothing(_) => None,
         }
+    }
+
+    /// The background of the program, for the header of the pane.
+    pub fn program_color(&self, cx: &App) -> Option<Hsla> {
+        let terminal = self
+            .terminal()
+            .filter(|_| Settings::get(cx).program_color_in_header)?;
+        terminal.read(cx).program_color(cx)
     }
 
     /// The mouse is doing something else now.
@@ -269,6 +277,7 @@ impl PaneContent {
                     workspace.copy_mode_character(*character, window, cx)
                 });
             }
+            TerminalEvent::ProgramColor => cx.notify(),
             TerminalEvent::PasteFailed(error) => {
                 crate::failure::tell_copy("Nothing Arrived", error, cx)
             }

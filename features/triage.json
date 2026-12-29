@@ -320,7 +320,7 @@
  "action:action-client-setting-interface-pane-padding-color": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-interface-pane-padding-horizontal": {
   "lot": 4,
@@ -330,7 +330,7 @@
  "action:action-client-setting-interface-pane-padding-program-background": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-interface-pane-padding-vertical": {
   "lot": 4,
@@ -2278,7 +2278,7 @@
   "lot": 4,
   "same_as": "setting:setting-padding-fill-with-program-colors",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:3963f45f71": {
   "lot": 4,
@@ -2570,7 +2570,7 @@
   "lot": 4,
   "same_as": "setting:setting-padding-include-pane-header",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:4860222d84": {
   "lot": "skip",
@@ -3213,7 +3213,7 @@
  "log:mac:6de089671b": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:6e000e53be": {
   "lot": "server",
@@ -4376,7 +4376,7 @@
   "lot": 4,
   "same_as": "setting:setting-padding-fill-with-program-colors",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:b0a5af4f2b": {
   "lot": "server",
@@ -7930,7 +7930,7 @@
   "lot": 4,
   "same_as": "log:mac:b0a61c1a8b",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:25aadea524": {
   "lot": "skip",
@@ -8954,7 +8954,7 @@
   "lot": 4,
   "same_as": "setting:setting-padding-include-pane-header",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:b7040e85b3": {
   "lot": 3,
@@ -9090,7 +9090,7 @@
   "lot": 4,
   "same_as": "setting:setting-padding-fill-with-program-colors",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:c47b0a5ccd": {
   "lot": "skip",
@@ -9831,12 +9831,12 @@
  "setting:setting-padding-fill-with-program-colors": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-padding-include-pane-header": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-padding-padding-x": {
   "lot": 4,

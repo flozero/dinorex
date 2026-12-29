@@ -122,7 +122,8 @@ impl TabPanes {
                 None => {
                     let content =
                         cx.new(|cx| PaneContent::new(workspace.clone(), state, window, cx));
-                    let header = cx.new(|cx| PaneHeader::new(workspace.clone(), look, cx));
+                    let header =
+                        cx.new(|cx| PaneHeader::new(workspace.clone(), &content, look, cx));
                     let pane = Pane { content, header };
                     self.panes.insert(block.clone(), pane);
                 }
