@@ -24,6 +24,7 @@ pub use rename::Named;
 use crate::core::Core;
 use crate::failure;
 use crate::windows::{self, WindowMemory};
+use carry::Sent;
 use dinorex_ui::{Notice, NoticeArea, Settings, Target, ToolbarPlacement};
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Task, Window};
 use rename::{Rename, known_tab};
@@ -42,6 +43,8 @@ pub struct Workspace {
     tab: Option<WindowId>,
     /// A session created here, or a tab reopened here, to show as soon as the state has it.
     awaited: Option<(SessionId, Option<WindowId>)>,
+    /// The last tab sent to another session, until the server has answered.
+    sent: Option<Sent>,
     /// As the last connection told it. Each connection makes a new one.
     server: Option<Arc<Server>>,
     /// The sessions shown before, the last one at the end.
@@ -108,6 +111,7 @@ impl Workspace {
             session: remembered.session.as_deref().map(SessionId::new),
             tab: remembered.tab.as_deref().map(WindowId::new),
             awaited: None,
+            sent: None,
             server: None,
             recent: Vec::new(),
             selection: Selection::default(),
@@ -231,6 +235,7 @@ impl Workspace {
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.core.read(cx).state().clone();
         self.take_known_ids(cx);
+        self.follow_sent(cx);
         self.drop_old_undo(cx);
         self.recent.retain(|id| state.session(id).is_some());
         self.selection.retain(|id| {

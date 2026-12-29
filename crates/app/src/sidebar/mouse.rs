@@ -149,6 +149,12 @@ impl Sidebar {
         }
     }
 
+    /// The row glides back. False when none was moving.
+    pub fn cancel_drag(&mut self, cx: &mut Context<Self>) -> bool {
+        cx.notify();
+        self.drag.take().is_some_and(|(_, drag)| drag.started)
+    }
+
     /// The heights of the things that change places during this drag.
     pub(super) fn drag_sizes(&self, cx: &App) -> Vec<Pixels> {
         let metrics = Metrics::get(cx);

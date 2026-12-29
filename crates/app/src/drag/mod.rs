@@ -16,7 +16,7 @@ mod marks;
 mod zone;
 mod zones;
 
-pub use follow::{layer, on_escape};
+pub use follow::layer;
 pub use marks::{LINE, drop_area, drop_line};
 pub use zone::{Zone, zone};
 pub use zones::{PaneSpot, Spot, before_gap, edge_push, pane_spot, preview, spot};

@@ -86,6 +86,12 @@ impl TabBar {
         }
     }
 
+    /// The tab glides back. False when none was moving.
+    pub fn cancel_drag(&mut self, cx: &mut Context<Self>) -> bool {
+        cx.notify();
+        self.drag.take().is_some_and(|drag| drag.started)
+    }
+
     pub(super) fn drop_tab(&mut self, cx: &mut Context<Self>) {
         let Some(drag) = self.drag.take() else { return };
         cx.notify();

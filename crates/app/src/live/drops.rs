@@ -1,0 +1,156 @@
+//! What is left on the server and on screen after a drop, also when the server refuses it.
+
+use super::*;
+use crate::drag::{Carried, PaneSpot, Target};
+use gpui::Point;
+
+impl TestApp<'_> {
+    /// Releases this in a window, as at the end of a drag from the window `from`.
+    fn drop_from(&mut self, from: Place, to: Place, carried: Carried, target: Target) {
+        let load = self.workspace(from, |workspace, _, cx| {
+            workspace.load(carried, Point::default(), cx)
+        });
+        self.workspace(to, |workspace, window, cx| {
+            workspace.land(load, target, window, cx)
+        });
+        self.rest();
+    }
+
+    /// The panes of each tab of a session on the server.
+    fn server_panes(rex: &Rex, session: &SessionId) -> Vec<Vec<BlockId>> {
+        let view = rex.call("session.view", serde_json::json!({ "session_id": session }));
+        let view: Session = serde_json::from_value(view.wait().unwrap()).unwrap();
+        let panes = |tab: &rex_client::Window| {
+            let layout = tab.tiled().and_then(|layer| layer.layout.as_ref());
+            let blocks = layout.map(|layout| layout.blocks().into_iter().cloned().collect());
+            blocks.unwrap_or_default()
+        };
+        view.windows.iter().map(panes).collect()
+    }
+}
+
+/// An app on a session with this many tabs, the first one with two panes.
+fn open<'a>(
+    server: &Server,
+    rex: &Rex,
+    tabs: usize,
+    windows: usize,
+    cx: &'a mut TestAppContext,
+) -> (TestApp<'a>, SessionId, Vec<Vec<BlockId>>) {
+    let (session, _) = session(rex, tabs);
+    let first = TestApp::server_panes(rex, &session)[0][0].clone();
+    let split = NewSplit {
+        anchor: Anchor::Block(first),
+        direction: Direction::Horizontal,
+        side: Side::After,
+        ratio: 0.5,
+        block: cat(),
+        focus: false,
+    };
+    rex.split(&session, &split).unwrap();
+    let mut app = TestApp::open(&server.socket(), vec![showing(&session); windows], cx);
+    app.rest();
+    let panes = TestApp::server_panes(rex, &session);
+    assert_eq!(panes[0].len(), 2);
+    (app, session, panes)
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_pane_dropped_between_tabs_gets_its_own(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (mut app, session, panes) = open(&server, &rex, 2, 1, cx);
+    let second = TestApp::server_tabs(&rex, &session).unwrap()[1].clone();
+    let carried = Carried::Pane(session.clone(), panes[0][1].clone());
+    app.drop_from(0, 0, carried, Target::Gap(session.clone(), Some(second)));
+
+    let [kept, moved] = [0, 1].map(|index| vec![panes[0][index].clone()]);
+    let found = TestApp::server_panes(&rex, &session);
+    assert_eq!(found, [kept, moved, panes[1].clone()]);
+    let tabs = TestApp::server_tabs(&rex, &session).unwrap();
+    assert_eq!(app.tab(0).as_ref(), Some(&tabs[1]), "its tab is on screen");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_pane_goes_along_all_the_others_or_swaps(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (mut app, session, panes) = open(&server, &rex, 1, 1, cx);
+    let [one, two] = [0, 1].map(|index| panes[0][index].clone());
+    let carried = Carried::Pane(session.clone(), one.clone());
+    let swap = Target::Panes(PaneSpot::Swap(two.clone()));
+    app.drop_from(0, 0, carried.clone(), swap);
+    let swapped = vec![two.clone(), one.clone()];
+    assert_eq!(TestApp::server_panes(&rex, &session), [swapped]);
+
+    let along = Target::Panes(PaneSpot::Along(Toward::Left));
+    app.drop_from(0, 0, carried, along);
+    assert_eq!(TestApp::server_panes(&rex, &session), [vec![one, two]]);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn picked_tabs_become_panes_in_their_order(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (mut app, session, panes) = open(&server, &rex, 3, 1, cx);
+    let tabs = TestApp::server_tabs(&rex, &session).unwrap();
+    let carried = Carried::Tabs(session.clone(), tabs[1..].to_vec());
+    let last = PaneSpot::Along(Toward::Right);
+    app.drop_from(0, 0, carried, Target::Panes(last));
+    assert_eq!(TestApp::server_panes(&rex, &session), [panes.concat()]);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_torn_tab_has_its_window_and_comes_back(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (mut app, session, panes) = open(&server, &rex, 2, 1, cx);
+    let tabs = TestApp::server_tabs(&rex, &session).unwrap();
+    let carried = Carried::Tabs(session.clone(), vec![tabs[0].clone()]);
+    app.workspace(0, |workspace, _, cx| {
+        workspace.tear_off(carried.clone(), cx)
+    });
+    app.rest();
+    app.windows = app.cx.windows();
+    assert_eq!(app.window_count(), 2);
+    let shown = [app.tab(0), app.tab(1)];
+    assert!(shown.contains(&Some(tabs[0].clone())));
+    assert!(shown.contains(&Some(tabs[1].clone())), "{shown:?}");
+    assert_eq!(TestApp::server_panes(&rex, &session), panes);
+
+    let from = usize::from(shown[1].as_ref() == Some(&tabs[0]));
+    let end = Target::Gap(session.clone(), None);
+    app.drop_from(from, 1 - from, carried, end);
+    assert_eq!(app.tab(1 - from), Some(tabs[0].clone()));
+    assert_eq!(app.tab(from), Some(tabs[1].clone()));
+    let order = TestApp::server_tabs(&rex, &session).unwrap();
+    assert_eq!(order, [tabs[1].clone(), tabs[0].clone()]);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_refused_drop_leaves_everything_as_it_was(cx: &mut TestAppContext) {
+    // The other session is full: it refuses the tabs, and the pane that would be a tab.
+    let server = Server::with(&["--max-windows", "2"]);
+    let rex = TestApp::other(&server);
+    let (full, _) = session(&rex, 2);
+    let (mut app, session, panes) = open(&server, &rex, 2, 1, cx);
+    let tabs = TestApp::server_tabs(&rex, &session).unwrap();
+    let full_panes = TestApp::server_panes(&rex, &full);
+
+    let pane = Carried::Pane(session.clone(), panes[0][1].clone());
+    let both = Carried::Tabs(session.clone(), tabs.clone());
+    for carried in [pane, both] {
+        app.drop_from(0, 0, carried, Target::Session(full.clone()));
+        assert_eq!(TestApp::server_panes(&rex, &session), panes);
+        assert_eq!(TestApp::server_tabs(&rex, &session).unwrap(), tabs);
+        assert_eq!(TestApp::server_panes(&rex, &full), full_panes);
+        assert_eq!(app.state().session(&session).unwrap().windows.len(), 2);
+        assert!(app.notice(0).is_some(), "the user is told");
+        assert_eq!(app.tab(0).as_ref(), Some(&tabs[0]), "back on its tab");
+    }
+}

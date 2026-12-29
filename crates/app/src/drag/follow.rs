@@ -7,8 +7,8 @@ use crate::workspace::Workspace;
 use dinorex_ui::{Metrics, Motion, Settings};
 use gpui::{
     AnyElement, App, Bounds, CursorStyle, Entity, FileDropEvent, Hitbox, HitboxBehavior,
-    KeyDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, canvas,
-    deferred, div, prelude::*,
+    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, canvas, deferred, div,
+    prelude::*,
 };
 use gpui_base::motion::Presence;
 use std::time::Duration;
@@ -140,7 +140,7 @@ fn release(workspace: &Entity<Workspace>, at: Point<Pixels>, window: &mut Window
 }
 
 /// The compositor says the same for an Escape and for a release where nothing takes the drag. The
-/// key arrives just after, and then [`on_escape`] cancels.
+/// key arrives just after, and then the window cancels.
 fn end_outside(workspace: Entity<Workspace>, cx: &mut App) {
     let state = drag(cx);
     let (count, out) = {
@@ -163,13 +163,6 @@ fn end_outside(workspace: Entity<Workspace>, cx: &mut App) {
         });
     })
     .detach();
-}
-
-/// Escape puts everything back.
-pub fn on_escape(event: &KeyDownEvent, _: &mut Window, cx: &mut App) {
-    if event.keystroke.key == "escape" && drag(cx).update(cx, |drag, cx| drag.cancel(cx)) {
-        cx.stop_propagation();
-    }
 }
 
 fn chip_view(state: &Entity<Drag>, window: &mut Window, cx: &mut App) -> Option<AnyElement> {

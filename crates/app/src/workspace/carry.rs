@@ -7,8 +7,16 @@ use crate::drag::{self, Carried, Chip, Load, PaneSpot, Spot, Target};
 use crate::windows;
 use gpui::{App, Context, Pixels, Point, Window};
 use rex_client::{
-    Anchor, BlockId, Content, Place, Rex, Session, SessionId, Toward, Window as Tab, WindowId,
+    Anchor, BlockId, Content, Made, Place, Rex, Session, SessionId, Toward, Window as Tab, WindowId,
 };
+
+/// A tab on its way to another session, and what was on screen before.
+pub(super) struct Sent {
+    tab: WindowId,
+    to: SessionId,
+    from: SessionId,
+    shown: Option<WindowId>,
+}
 
 /// A share of a pane that autobalance then evens.
 const HALF: f64 = 0.5;
@@ -239,7 +247,37 @@ impl Workspace {
             Carried::Pane(from, pane) => core.pane_to_tab(from, pane, to, before.as_ref(), cx),
         });
         if let Some(tab) = shown {
+            let from = carried.session().clone();
+            if from != *to && self.session.as_ref() == Some(&from) {
+                self.sent = Some(Sent {
+                    tab: tab.clone(),
+                    to: to.clone(),
+                    from,
+                    shown: self.tab.clone(),
+                });
+            }
             self.go_to(to, &tab, cx);
+        }
+    }
+
+    /// Comes back when the other session has refused the tab.
+    pub(super) fn follow_sent(&mut self, cx: &mut Context<Self>) {
+        let Some(sent) = &self.sent else { return };
+        let Some(to) = self.find(&sent.to, cx) else {
+            self.sent = None;
+            return;
+        };
+        let rex = self.core.read(cx).rex();
+        let has_arrived = to.window(&known_tab(rex, sent.tab.clone())).is_some();
+        if rex.made_window(&sent.tab) == Made::Waiting || (has_arrived && !to.settled) {
+            return;
+        }
+        let Some(sent) = self.sent.take() else { return };
+        if !has_arrived
+            && self.session.as_ref() == Some(&sent.to)
+            && let Some(tab) = &sent.shown
+        {
+            self.go_to(&sent.from, tab, cx);
         }
     }
 

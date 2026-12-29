@@ -15,9 +15,10 @@ use dinorex_ui::{
     follow_system_appearance, icon_button, scaled,
 };
 use gpui::{
-    AnyElement, App, Bounds, Context, Edges, Entity, IntoElement, MouseButton, ParentElement,
-    Pixels, Render, Size, StyleRefinement, Styled, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowDecorations, WindowOptions, deferred, div, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Edges, Entity, IntoElement, KeyDownEvent, MouseButton,
+    ParentElement, Pixels, Render, Size, StyleRefinement, Styled, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions, deferred, div,
+    prelude::*, px, size,
 };
 use gpui_base::motion::{Presence, transition};
 
@@ -138,6 +139,21 @@ impl Shell {
             sidebar: cx.new(|cx| Sidebar::new(workspace.clone(), cx)),
             panes: cx.new(|cx| PaneArea::new(workspace.clone(), window, cx)),
             workspace,
+        }
+    }
+
+    /// Escape puts back what the mouse holds.
+    fn escape(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key != "escape" {
+            return;
+        }
+        let in_bar = self.bar.update(cx, |bar, cx| bar.cancel_drag(cx));
+        let in_sidebar = self
+            .sidebar
+            .update(cx, |sidebar, cx| sidebar.cancel_drag(cx));
+        let carried = drag::drag(cx).update(cx, |drag, cx| drag.cancel(cx));
+        if in_bar || in_sidebar || carried {
+            cx.stop_propagation();
         }
     }
 
@@ -377,7 +393,7 @@ impl Render for Shell {
             .children(bar)
             .children(popup)
             .children(drag::layer(&self.workspace, window, cx))
-            .capture_key_down(drag::on_escape);
+            .capture_key_down(cx.listener(Self::escape));
         let focus = self.workspace.read(cx).focus_handle().clone();
         let content = self
             .workspace

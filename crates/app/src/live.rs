@@ -6,6 +6,8 @@
 #[allow(dead_code)]
 mod server;
 
+mod drops;
+
 use crate::actions::{self, Run};
 use crate::core::Core;
 use crate::shell::Shell;
