@@ -165,7 +165,7 @@ impl<'a> TestApp<'a> {
     }
 
     /// Lets the animations end.
-    fn animate(&mut self, window: Place) {
+    pub fn animate(&mut self, window: Place) {
         for _ in 0..2 {
             self.workspace(window, |_, window, _| window.refresh());
             self.cx.run_until_parked();

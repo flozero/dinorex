@@ -26,6 +26,7 @@
 //! ones to show are in [`crate::keymap::Shortcuts::server_actions`].
 
 mod args;
+pub mod copy_mode;
 mod do_it;
 mod list;
 mod needs;

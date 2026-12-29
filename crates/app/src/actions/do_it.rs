@@ -1,11 +1,12 @@
 //! What the actions of the list do, when it takes more than a line, and why some cannot act.
 
-use super::Args;
+use super::{Args, copy_mode};
 use crate::core::Core;
 use crate::failure;
 use crate::keymap::{self, Key};
 use crate::panes::split_around;
 use crate::workspace::{Named, Workspace, side};
+use dinorex_term_view::TerminalView;
 use dinorex_ui::{Notice, NoticeKind, Settings};
 use gpui::{App, ClipboardItem, Context, Focusable, Window};
 use rex_client::{BlockId, Input, KeyAction, SessionId, Toward};
@@ -295,16 +296,46 @@ pub fn to_terminal(w: &Workspace, action: &dyn gpui::Action, window: &mut Window
     }
 }
 
-pub fn scroll_pages(w: &Workspace, pages: f64, cx: Cx) {
+/// Calls the terminal view of the current pane.
+pub fn in_terminal(
+    w: &Workspace,
+    cx: Cx,
+    act: impl FnOnce(&mut TerminalView, &mut Context<TerminalView>),
+) {
     if let Some(terminal) = w.terminal(cx) {
-        terminal.update(cx, |terminal, cx| terminal.scroll_pages(pages, cx));
+        terminal.update(cx, act);
     }
 }
 
+pub fn scroll_pages(w: &Workspace, pages: f64, cx: Cx) {
+    in_terminal(w, cx, |terminal, cx| terminal.scroll_pages(pages, cx));
+}
+
 pub fn scroll_lines(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
-    if let (Some(terminal), Some(count)) = (w.terminal(cx), args.whole("count")) {
-        terminal.update(cx, |terminal, cx| terminal.scroll_lines(count as f64, cx));
-    }
+    let count = args.whole("count").unwrap_or_default();
+    in_terminal(w, cx, |terminal, cx| {
+        terminal.scroll_lines(count as f64, cx)
+    });
+}
+
+pub fn copy_mode(name: &str, w: &Workspace, args: &Args, window: &mut Window, cx: Cx) {
+    let Some(action) = copy_mode::read(name, args) else {
+        return;
+    };
+    let count = args
+        .whole("count")
+        .map(|count| count.clamp(1, i64::from(u32::MAX)));
+    in_terminal(w, cx, |terminal, cx| {
+        if let Some(count) = count {
+            terminal.set_copy_mode_count(count as u32);
+        }
+        terminal.copy_mode_action(action, window, cx);
+    });
+}
+
+pub fn not_a_digit(args: &Args, _: &Workspace, _: &App) -> WhyNot {
+    let digit = args.whole("digit")?;
+    (!(0..10).contains(&digit)).then_some("A digit goes from 0 to 9.")
 }
 
 // Modes

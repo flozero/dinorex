@@ -18,6 +18,7 @@ pub enum Need {
     /// Panes side by side on screen: a zoomed one hides the others.
     NoZoom,
     Terminal,
+    CopyMode,
     Sidebar,
     Notice,
     Mode,
@@ -56,6 +57,10 @@ impl Need {
                 "A zoomed pane fills this tab.",
             ),
             Self::Terminal => (workspace.terminal(cx).is_some(), "There is no terminal."),
+            Self::CopyMode => (
+                workspace.is_copying(cx),
+                "The terminal is not in copy mode.",
+            ),
             Self::Sidebar => (
                 Settings::get(cx).toolbar_placement.is_sidebar(),
                 "The tabs are not in a sidebar.",

@@ -42,6 +42,10 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// The mode of the keys of copy mode, as `copy/h` in `init.lua`. The terminal is in it, not the
+/// window.
+pub const COPY_MODE: &str = "copy";
+
 /// The notice about mistakes in the shortcuts.
 pub const TOPIC: &str = "shortcuts";
 
@@ -265,11 +269,12 @@ impl Shortcuts {
 
     /// Our actions, our default shortcuts and the ones of our file.
     fn offer(&self) -> Value {
-        let layer = |name: &str, key: fn(&defaults::Default) -> Option<&'static str>| {
+        let layer = |name: &str, key: fn(&defaults::Default) -> Option<&str>| {
             let binding = |row: &defaults::Default| {
-                let Call { name, args } = row.call();
+                let Call { name, args } = &row.call;
                 Some(json!({
                     "keys": own_file::spelled(key(row)?), "action": name.as_ref(), "args": args,
+                    "mode": row.mode,
                 }))
             };
             let bindings: Vec<_> = defaults::DEFAULTS.iter().filter_map(binding).collect();
@@ -278,7 +283,7 @@ impl Shortcuts {
         json!({
             "actions": actions::offered(),
             "server_actions": "all",
-            "defaults": [layer(MAC, |row| row.mac), layer(DEFAULT, |row| Some(row.keys))],
+            "defaults": [layer(MAC, |row| row.mac.as_deref()), layer(DEFAULT, |row| Some(&row.keys))],
             "overrides": [self.own.layer()],
         })
     }

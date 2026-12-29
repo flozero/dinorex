@@ -375,7 +375,8 @@ fn the_shortcuts_of_init_lua(cx: &mut TestAppContext) {
     assert_eq!((test.count(), test.is_zoomed()), (5, true));
     test.press("alt-e ctrl-alt-x ctrl-alt-x");
     assert_eq!(test.text(), "xx");
-    test.press("enter ctrl-alt-z");
+    test.press("enter");
+    test.press("ctrl-alt-z");
     assert_eq!(test.text(), "");
 }
 
@@ -387,10 +388,12 @@ fn typed_text_stays_in_order_around_a_sequence(cx: &mut TestAppContext) {
     test.app.rest();
     assert_eq!(test.text(), "ajbjjc");
     // The function does not want the key: the program gets it.
-    test.press("enter ctrl-g");
+    test.press("enter");
+    test.press("ctrl-g");
     test.press("b");
     assert_eq!(test.text(), "^Gb");
-    test.press("enter j k");
+    test.press("enter");
+    test.press("j k");
     assert_eq!(test.count(), 2);
     // Another pane gets the focus: the first one gets its text.
     test.press("ctrl-alt-left");
@@ -532,4 +535,111 @@ fn the_shortcuts_of_init_lua_come_back_with_the_connection(cx: &mut TestAppConte
         ["pane.zoom", "client.tab.new"].map(|action| actions::shortcut(action, cx).unwrap())
     });
     assert_eq!(shown.map(|keys| keys.to_string()), ["Alt+J", "Alt+T"]);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn copy_mode_has_its_keys(cx: &mut TestAppContext) {
+    let init = r#"
+        rex.bind("copy/x", "pane.copy_mode.exit")
+        rex.unbind("copy/shift+4")
+        rex.unbind("copy/l")
+    "#;
+    let mut test = Keyboard::start(init, 1, cx);
+    test.press("o n e space t w o");
+    let copying = |test: &mut Keyboard| {
+        test.app
+            .workspace(0, |workspace, _, cx| workspace.is_copying(cx))
+    };
+    let copied = |test: &mut Keyboard| {
+        let item = test.app.cx.read_from_clipboard();
+        item.and_then(|item| item.text()).unwrap_or_default()
+    };
+    // Its keys select, and win over the shortcuts of the window.
+    test.press("ctrl-shift-m");
+    assert!(copying(&mut test));
+    test.press("0 v e y");
+    assert_eq!(copied(&mut test), "one");
+    assert!(!copying(&mut test));
+    test.press("ctrl-shift-m 0 ctrl-shift-right enter");
+    assert_eq!(copied(&mut test), "one two");
+    // The character to go to is not a shortcut, and a count is for the next motion.
+    test.press("ctrl-shift-m 0 v f x f o h 2 b 2 e y");
+    assert_eq!(copied(&mut test), "one two");
+
+    // What init.lua changed: a key more, one less, and another action.
+    test.press("ctrl-shift-m x");
+    assert!(!copying(&mut test));
+    test.press("ctrl-shift-m 0 v l y");
+    assert_eq!(copied(&mut test), "o");
+    test.press("ctrl-shift-m 0 v $ y");
+    assert_eq!(copied(&mut test), "o");
+    test.press("ctrl-shift-m z alt-t");
+    assert_eq!(
+        TestApp::server_tabs(&test.rex, &test.session)
+            .unwrap()
+            .len(),
+        2
+    );
+    test.press("ctrl-shift-tab");
+    test.press("escape");
+    assert!(!copying(&mut test));
+    assert_eq!(test.text(), "one two");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_find_bar_leaves_the_keyboard_to_the_next_pane(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.press("alt-d");
+    test.press("ctrl-alt-left");
+    let finding = |test: &mut Keyboard| {
+        test.app.workspace(0, |workspace, window, cx| {
+            let terminal = workspace.terminal(cx).unwrap();
+            let terminal = terminal.read(cx);
+            (terminal.is_finding(), terminal.has_focus(window, cx))
+        })
+    };
+    test.press("ctrl-shift-f");
+    assert_eq!(finding(&mut test), (true, true));
+    test.press("a b");
+    // The text is in the field.
+    assert_eq!(test.text(), "");
+    test.app
+        .cx
+        .update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("pasted".into())));
+    test.press("ctrl-shift-v alt-g ctrl-shift-g");
+    assert_eq!(test.text(), "");
+    test.press("ctrl-shift-a ctrl-shift-x");
+    let item = test.app.cx.read_from_clipboard();
+    assert_eq!(item.and_then(|item| item.text()).unwrap(), "abpasted");
+
+    test.press("ctrl-alt-right");
+    assert_eq!(finding(&mut test), (false, true));
+    test.press("c");
+    assert_eq!(test.text(), "c");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_shortcuts_jump_between_prompts(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let mark = r#"for n in 1 2 3; do printf '\033]133;A\007prompt %s\r\n' $n; seq 60; done"#;
+    let block = BlockSpec::command(&["sh", "-c", &format!("{mark}; exec cat")]);
+    let session = test.session.clone();
+    test.rex.new_window(&session, &block, true).unwrap();
+    test.app.rest();
+    test.app.animate(0);
+    test.app.rest();
+    let top = |test: &mut Keyboard, keys| {
+        test.press(keys);
+        test.app.animate(0);
+        test.app.workspace(0, |workspace, _, cx| {
+            let terminal = workspace.terminal(cx).unwrap();
+            terminal.read(cx).first_line()
+        })
+    };
+    assert_eq!(top(&mut test, "ctrl-shift-up"), 122.);
+    assert_eq!(top(&mut test, "ctrl-shift-up"), 61.);
+    assert_eq!(top(&mut test, "ctrl-shift-down"), 122.);
 }

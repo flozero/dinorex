@@ -151,24 +151,25 @@ impl Merged {
                 block_type: None,
             });
         }
-        for row in DEFAULTS {
-            for (keys, source) in [(Some(row.keys), DEFAULT), (row.mac, MAC)] {
-                let Some(keys) = keys.map(spelled) else {
+        for row in DEFAULTS.iter() {
+            for (keys, source) in [(Some(&row.keys), DEFAULT), (row.mac.as_ref(), MAC)] {
+                let Some(keys) = keys.map(|keys| spelled(keys)) else {
                     continue;
                 };
                 let is_removed = own.removed.iter().any(|removed| {
                     let action = removed.action.as_deref();
-                    let is_action = action.is_none_or(|action| *action == *row.call().name);
-                    is_action && removed.mode.is_none() && spelled(&removed.keys) == keys
+                    let is_action = action.is_none_or(|action| *action == *row.call.name);
+                    is_action
+                        && removed.mode.as_deref() == row.mode
+                        && spelled(&removed.keys) == keys
                 });
                 if !is_removed {
-                    let Call { name, args } = row.call();
                     bindings.push(RawBinding {
                         keys,
-                        action: name.to_string(),
-                        args,
+                        action: row.call.name.to_string(),
+                        args: row.call.args.clone(),
                         source: source.to_owned(),
-                        mode: None,
+                        mode: row.mode.map(str::to_owned),
                         block_type: None,
                     });
                 }
@@ -192,20 +193,20 @@ impl From<Merged> for Keymap {
         }
         let defaults: Vec<_> = merged.bindings.iter().filter(is_default).collect();
         // In the order of our list: the first keys of an action are the ones to show.
-        for row in DEFAULTS {
-            let call = row.call();
+        for row in DEFAULTS.iter() {
             let is_row = |raw: &RawBinding, keys: &str| {
                 let keys = Key::parse(keys).map(|key| key.to_string());
-                raw.action == *call.name
-                    && raw.args == call.args
+                raw.action == *row.call.name
+                    && raw.args == row.call.args
+                    && raw.mode.as_deref() == row.mode
                     && raw.keys.len() == 1
                     && raw.keys.first() == keys.as_ref()
             };
-            let removed_as_mac = row.mac.is_some_and(|mac| {
+            let removed_as_mac = row.mac.as_ref().is_some_and(|mac| {
                 let mut macs = merged.bindings.iter().filter(|raw| raw.source == MAC);
                 !macs.any(|raw| is_row(raw, mac))
             });
-            let found = defaults.iter().find(|raw| is_row(raw, row.keys));
+            let found = defaults.iter().find(|raw| is_row(raw, &row.keys));
             if let Some(raw) = found.filter(|_| !removed_as_mac) {
                 bindings.extend(read(raw));
             }
@@ -300,14 +301,16 @@ mod tests {
     fn merged(above: Value, removed: &[&str]) -> Keymap {
         let mut bindings = above.as_array().unwrap().clone();
         for row in DEFAULTS.iter().rev() {
-            for (keys, source) in [(Some(row.keys), DEFAULT), (row.mac, MAC)] {
-                let Some(keys) = keys.filter(|keys| !removed.contains(keys)) else {
+            for (keys, source) in [(Some(&row.keys), DEFAULT), (row.mac.as_ref(), MAC)] {
+                let is_left = |keys: &&String| !removed.contains(&keys.as_str());
+                let Some(keys) = keys.filter(is_left) else {
                     continue;
                 };
                 let keys = Key::parse(keys).unwrap().to_string();
-                let Call { name, args } = row.call();
+                let Call { name, args } = &row.call;
                 bindings.push(json!({
                     "keys": [keys], "action": name.as_ref(), "args": args, "source": source,
+                    "mode": row.mode,
                 }));
             }
         }

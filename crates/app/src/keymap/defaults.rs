@@ -4,29 +4,79 @@
 //! Add a line here when an action has a default shortcut. The first line of an action is the one
 //! that tooltips show.
 
-use crate::actions::Call;
+use super::COPY_MODE;
+use super::server_key::without_shift;
+use crate::actions::{Call, copy_mode};
+use dinorex_term_view::COPY_MODE_KEYS;
+use std::sync::LazyLock;
 
 pub struct Default {
     /// `None`: only here.
-    pub mac: Option<&'static str>,
-    pub keys: &'static str,
+    pub mac: Option<String>,
+    pub keys: String,
+    pub call: Call,
+    pub mode: Option<&'static str>,
+}
+
+/// All of them, with the ones of copy mode.
+pub static DEFAULTS: LazyLock<Vec<Default>> = LazyLock::new(|| {
+    let copy_mode = COPY_MODE_KEYS.iter().map(|(key, action)| Default {
+        mac: Some(mac_key(key)),
+        keys: our_key(key),
+        call: copy_mode::write(*action),
+        mode: Some(COPY_MODE),
+    });
+    LINES.iter().map(Line::read).chain(copy_mode).collect()
+});
+
+struct Line {
+    mac: Option<&'static str>,
+    keys: &'static str,
     action: &'static str,
     /// For Go to Tab.
     index: Option<i64>,
 }
 
-impl Default {
-    pub fn call(&self) -> Call {
+impl Line {
+    fn read(&self) -> Default {
         let call = Call::from(self.action);
-        match self.index {
-            Some(index) => call.with("index", index),
-            None => call,
+        Default {
+            mac: self.mac.map(str::to_owned),
+            keys: self.keys.to_owned(),
+            call: match self.index {
+                Some(index) => call.with("index", index),
+                None => call,
+            },
+            mode: None,
         }
     }
 }
 
-const fn both(mac: &'static str, keys: &'static str, action: &'static str) -> Default {
-    Default {
+/// From the names of the terminal view: `ctrl-u`, `W`, `$`. A sign stays as it is typed: it is not
+/// on the same key everywhere.
+fn our_key(name: &str) -> String {
+    match name.chars().next() {
+        Some(letter) if name.len() == 1 && letter.is_ascii_uppercase() => {
+            format!("shift+{}", letter.to_ascii_lowercase())
+        }
+        Some(_) if name.len() == 1 => name.to_owned(),
+        _ if name == "escape" => "esc".to_owned(),
+        _ => name.replace('-', "+"),
+    }
+}
+
+/// As the Mac app writes it: the signs by their key on a US keyboard.
+fn mac_key(name: &str) -> String {
+    let mut signs = name.chars().filter(|_| name.len() == 1);
+    let sign = signs.next().filter(|sign| !sign.is_alphanumeric());
+    match sign.map(|sign| (sign, without_shift(sign))) {
+        Some((sign, key)) if sign != key => format!("shift+{key}"),
+        _ => our_key(name).replace("ctrl+shift+", "shift+cmd+"),
+    }
+}
+
+const fn both(mac: &'static str, keys: &'static str, action: &'static str) -> Line {
+    Line {
         mac: Some(mac),
         keys,
         action,
@@ -34,8 +84,8 @@ const fn both(mac: &'static str, keys: &'static str, action: &'static str) -> De
     }
 }
 
-const fn ours(keys: &'static str, action: &'static str) -> Default {
-    Default {
+const fn ours(keys: &'static str, action: &'static str) -> Line {
+    Line {
         mac: None,
         keys,
         action,
@@ -43,8 +93,8 @@ const fn ours(keys: &'static str, action: &'static str) -> Default {
     }
 }
 
-const fn tab(mac: &'static str, keys: &'static str, index: i64) -> Default {
-    Default {
+const fn tab(mac: &'static str, keys: &'static str, index: i64) -> Line {
+    Line {
         mac: Some(mac),
         keys,
         action: "client.tab.goto",
@@ -53,7 +103,7 @@ const fn tab(mac: &'static str, keys: &'static str, index: i64) -> Default {
 }
 
 #[rustfmt::skip]
-pub const DEFAULTS: &[Default] = &[
+const LINES: &[Line] = &[
     both("shift+cmd+n", "ctrl+shift+n", "client.window.new"),
     both("shift+cmd+w", "ctrl+shift+w", "client.window.close"),
     both("ctrl+cmd+f", "f11", "client.window.fullscreen.toggle"),
@@ -112,6 +162,12 @@ pub const DEFAULTS: &[Default] = &[
     ours("paste", "pane.paste"),
     both("cmd+x", "ctrl+shift+x", "dinorex.cut"),
     both("cmd+a", "ctrl+shift+a", "pane.select_all"),
+    both("cmd+f", "ctrl+shift+f", "client.find.open"),
+    both("cmd+g", "alt+g", "client.find.next"),
+    both("shift+cmd+g", "ctrl+shift+g", "client.find.previous"),
+    both("cmd+up", "ctrl+shift+up", "client.prompt.previous"),
+    both("cmd+down", "ctrl+shift+down", "client.prompt.next"),
+    both("shift+cmd+c", "ctrl+shift+m", "pane.copy_mode.enter"),
     both("cmd+pageup", "shift+pageup", "client.scroll.page_up"),
     both("cmd+pagedown", "shift+pagedown", "client.scroll.page_down"),
     both("cmd+home", "ctrl+shift+home", "client.scroll.top"),
@@ -139,23 +195,38 @@ mod tests {
 
     #[test]
     fn default_shortcuts_are_read_and_have_an_action() {
-        for row in DEFAULTS {
+        for row in DEFAULTS.iter() {
             // The server gives the keys back in this spelling.
-            let same = |keys: &str| Key::parse(keys).unwrap().to_string() == keys;
-            assert!(same(row.keys), "{}", row.keys);
-            assert!(row.mac.is_none_or(|mac| Key::parse(mac).is_some()));
-            let call = row.call();
-            let action = actions::find(&call.name).expect(row.action);
-            assert_eq!(action.check(&call.args), Ok(()));
+            assert_eq!(Key::parse(&row.keys).unwrap().to_string(), row.keys);
+            let mac = row.mac.as_ref();
+            assert!(mac.is_none_or(|mac| Key::parse(mac).is_some()));
+            let action = actions::find(&row.call.name).expect(&row.call.name);
+            assert_eq!(action.check(&row.call.args), Ok(()));
         }
     }
 
     #[test]
     fn a_key_has_one_default_shortcut() {
-        let rows = DEFAULTS.iter().filter(|row| row.action != "client.close");
         let mut keys = HashSet::new();
-        for row in rows {
-            assert!(keys.insert(row.keys), "{} is there twice", row.keys);
+        for row in DEFAULTS.iter() {
+            if row.call.name != "client.close" {
+                let is_new = keys.insert((row.mode, &row.keys));
+                assert!(is_new, "{} is there twice", row.keys);
+            }
         }
+    }
+
+    #[test]
+    fn copy_mode_has_the_keys_of_the_mac() {
+        let find = |keys: &str| {
+            let mut rows = DEFAULTS.iter().filter(|row| row.mode.is_some());
+            let row = rows.find(|row| row.keys == keys).unwrap();
+            row.mac.as_deref().unwrap()
+        };
+        assert_eq!(find("^"), "shift+6");
+        assert_eq!(find("shift+w"), "shift+w");
+        assert_eq!(find("/"), "/");
+        assert_eq!(find("ctrl+shift+left"), "shift+cmd+left");
+        assert_eq!(find("ctrl+u"), "ctrl+u");
     }
 }

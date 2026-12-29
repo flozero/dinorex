@@ -64,6 +64,16 @@ impl Press {
         }
     }
 
+    /// A character without a key: an input method wrote it, or it took two keys.
+    pub fn written(character: char) -> Self {
+        let name = Name::Char(character);
+        let mods = Mods::default();
+        Self {
+            names: vec![Key { mods, name }],
+            held: false,
+        }
+    }
+
     /// Whether it belongs to what the user types, and does not look like a shortcut.
     pub fn is_plain(&self) -> bool {
         let mods = self.names[0].mods;

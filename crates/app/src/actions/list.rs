@@ -1,11 +1,12 @@
 //! The list. How to add an action: see the top of `mod.rs`.
 
 use super::args::{Kind, Param, may_have, needs};
+use super::copy_mode::names as motions;
 use super::do_it::*;
 use super::needs::Need::{self, *};
 use super::{Action, Category, Refuse, Run};
 use crate::workspace::Workspace;
-use dinorex_term_view as term;
+use dinorex_term_view::{self as term, TerminalView};
 use rex_client::Toward::{Down, Left, Right, Up};
 
 const fn action(
@@ -70,6 +71,8 @@ const SPLIT: Param = needs(
     Kind::OneOf(&["right", "down", "left", "up", "auto"]),
 );
 const WAY: Param = needs("direction", Kind::OneOf(&["backward", "forward"]));
+const AGAIN: Param = needs("direction", Kind::OneOf(&["same", "opposite"]));
+const MOTIONS: &[&str] = &motions();
 const SESSION: Param = may_have("session_id", Kind::Text);
 
 #[rustfmt::skip]
@@ -167,6 +170,25 @@ pub const ACTIONS: &[Action] = &[
     action("dinorex.link.open", "Open Link", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::OpenLink, window, cx)).needs(&[Terminal]).menu_only(),
     action("dinorex.link.copy", "Copy Link", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::CopyLink, window, cx)).needs(&[Terminal]).menu_only(),
     action("dinorex.link.reveal", "Show in File Manager", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::RevealLink, window, cx)).needs(&[Terminal]).menu_only(),
+
+    // Find and copy mode
+    action("client.find.open", "Find…", Category::Pane, "search text scrollback look for", |w, _, window, cx| in_terminal(w, cx, |terminal, cx| terminal.find(window, cx))).needs(&[Terminal]),
+    action("client.find.next", "Find Next", Category::Pane, "search match again up", |w, _, window, cx| in_terminal(w, cx, |terminal, cx| terminal.find_next(window, cx))).needs(&[Terminal]).repeats(),
+    action("client.find.previous", "Find Previous", Category::Pane, "search match back down", |w, _, window, cx| in_terminal(w, cx, |terminal, cx| terminal.find_previous(window, cx))).needs(&[Terminal]).repeats(),
+    action("client.prompt.previous", "Jump to Previous Prompt", Category::Pane, "scroll command shell up", |w, _, _, cx| in_terminal(w, cx, TerminalView::previous_prompt)).needs(&[Terminal]).repeats(),
+    action("client.prompt.next", "Jump to Next Prompt", Category::Pane, "scroll command shell down", |w, _, _, cx| in_terminal(w, cx, TerminalView::next_prompt)).needs(&[Terminal]).repeats(),
+    action("pane.copy_mode.enter", "Enter Copy Mode", Category::Pane, "keyboard select text vim cursor", |w, _, _, cx| in_terminal(w, cx, TerminalView::enter_copy_mode)).needs(&[Terminal]),
+    action("pane.copy_mode.exit", "Exit Copy Mode", Category::Pane, "leave stop", |w, args, window, cx| copy_mode("pane.copy_mode.exit", w, args, window, cx)).needs(&[CopyMode]),
+    action("pane.copy_mode.move", "Move Copy Mode Cursor", Category::Pane, "word line page scroll", |w, args, window, cx| copy_mode("pane.copy_mode.move", w, args, window, cx)).takes(&[needs("to", Kind::OneOf(MOTIONS)), may_have("count", Kind::Whole), may_have("select", Kind::Yes)]).needs(&[CopyMode]).repeats(),
+    action("pane.copy_mode.select", "Select in Copy Mode", Category::Pane, "visual character line rectangle", |w, args, window, cx| copy_mode("pane.copy_mode.select", w, args, window, cx)).takes(&[needs("mode", Kind::OneOf(&["char", "line", "block"]))]).needs(&[CopyMode]),
+    action("pane.copy_mode.swap_ends", "Swap Copy Mode Selection Ends", Category::Pane, "other side start", |w, args, window, cx| copy_mode("pane.copy_mode.swap_ends", w, args, window, cx)).needs(&[CopyMode]),
+    action("pane.copy_mode.yank", "Yank Copy Mode Selection", Category::Pane, "clipboard", |w, args, window, cx| copy_mode("pane.copy_mode.yank", w, args, window, cx)).needs(&[CopyMode]),
+    action("pane.copy_mode.copy_to_line_end", "Yank to End of Line in Copy Mode", Category::Pane, "clipboard rest", |w, args, window, cx| copy_mode("pane.copy_mode.copy_to_line_end", w, args, window, cx)).needs(&[CopyMode]),
+    action("pane.copy_mode.search", "Search in Copy Mode", Category::Pane, "find text", |w, args, window, cx| copy_mode("pane.copy_mode.search", w, args, window, cx)).takes(&[WAY]).needs(&[CopyMode]),
+    action("pane.copy_mode.search_again", "Repeat Copy Mode Search", Category::Pane, "find next match", |w, args, window, cx| copy_mode("pane.copy_mode.search_again", w, args, window, cx)).takes(&[AGAIN]).needs(&[CopyMode]).repeats(),
+    action("pane.copy_mode.find", "Find Character in Copy Mode", Category::Pane, "line jump", |w, args, window, cx| copy_mode("pane.copy_mode.find", w, args, window, cx)).takes(&[WAY, may_have("till", Kind::Yes)]).needs(&[CopyMode]),
+    action("pane.copy_mode.find_again", "Repeat Copy Mode Character Find", Category::Pane, "line jump", |w, args, window, cx| copy_mode("pane.copy_mode.find_again", w, args, window, cx)).takes(&[AGAIN]).needs(&[CopyMode]).repeats(),
+    action("pane.copy_mode.count", "Type Copy Mode Count", Category::Pane, "number repeat digit", |w, args, window, cx| copy_mode("pane.copy_mode.count", w, args, window, cx)).takes(&[needs("digit", Kind::Whole)]).needs(&[CopyMode]).only_if(not_a_digit),
 
     // Keys
     action("client.mode.enter", "Enter Mode", Category::Keys, "shortcuts table modal", enter_mode).takes(&[needs("name", Kind::Text), may_have("once", Kind::Yes)]).only_if(no_such_mode),

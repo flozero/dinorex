@@ -32,7 +32,10 @@ use crate::windows::{self, WindowMemory};
 use carry::Sent;
 use dinorex_term_view::TerminalView;
 use dinorex_ui::{Notice, NoticeArea, Settings, Target, ToolbarPlacement};
-use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Task, WeakEntity, Window};
+use gpui::{
+    App, AppContext, Context, Entity, FocusHandle, Focusable, Pixels, Size, Task, WeakEntity,
+    Window,
+};
 use rename::{Rename, known_tab};
 use rex_client::{BlockId, BlockSpec, Made, Server, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
@@ -188,7 +191,8 @@ impl Workspace {
         focus.focus(window, cx);
     }
 
-    /// The keys go to this terminal from now on, unless the user is writing somewhere else.
+    /// The keys go to this terminal from now on, unless the user is writing somewhere else. The
+    /// find bar of the terminal before belongs to its pane: typing there does not go on.
     pub fn set_keyboard(
         &mut self,
         keyboard: Option<FocusHandle>,
@@ -200,9 +204,13 @@ impl Workspace {
         }
         self.stop_sequence(cx);
         let before = std::mem::replace(&mut self.keyboard, keyboard);
-        let free = window
-            .focused(cx)
-            .is_none_or(|focused| focused == self.focus || Some(focused) == before);
+        let pane_before = self.terminals().into_iter().find(|terminal| {
+            Some(terminal.focus_handle(cx)) == before && terminal.read(cx).has_focus(window, cx)
+        });
+        let free = pane_before.is_some()
+            || window
+                .focused(cx)
+                .is_none_or(|focused| focused == self.focus || Some(focused) == before);
         if free {
             self.take_focus(window, cx);
         }

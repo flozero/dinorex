@@ -27,14 +27,11 @@ use std::sync::LazyLock;
 
 /// Default shortcuts of the Mac app whose action comes later here, when their key does not follow
 /// the rule. Move each one to `defaults.rs` with its action.
-const LATER: [(&str, &str); 3] = [
-    ("cmd+f", "ctrl+shift+f"),
-    ("shift+cmd+c", "ctrl+shift+m"),
-    ("cmd+y", "ctrl+shift+y"),
-];
+const LATER: [(&str, &str); 1] = [("cmd+y", "ctrl+shift+y")];
 
 static KNOWN: LazyLock<HashMap<Key, Key>> = LazyLock::new(|| {
-    let defaults = DEFAULTS.iter().filter_map(|row| Some((row.mac?, row.keys)));
+    let outside = DEFAULTS.iter().filter(|row| row.mode.is_none());
+    let defaults = outside.filter_map(|row| Some((row.mac.as_deref()?, row.keys.as_str())));
     let mut known = HashMap::new();
     for (mac, keys) in defaults.chain(LATER) {
         let read = |text| Key::parse(text).expect("a test reads the keys of our lists");

@@ -2,9 +2,11 @@
 //!
 //! Give each press to [`Keys::press`] and do what the [`Step`] says.
 
-use super::key::Key;
-use super::merged::{Binding, Keymap, Mode};
+use super::COPY_MODE;
+use super::key::{Key, Mods, Name};
+use super::merged::{Binding, DEFAULT, Keymap, Mode};
 use super::press::Press;
+use crate::actions::Args;
 
 /// What to do with a key.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,7 +19,7 @@ pub enum Step {
     Wait,
     /// The sequence ends without a shortcut. What was typed since its start is text after all.
     GiveBack,
-    Run(Binding),
+    Run(Box<Binding>),
 }
 
 /// The state of the keys of a window.
@@ -50,6 +52,9 @@ pub trait Situation {
     /// Whether the user writes in a field of the app, or answers a question of it. Only keys that
     /// type nothing are shortcuts then, and the modes wait.
     fn is_in_field(&self) -> bool;
+    /// Whether the terminal is in copy mode. Its keys are in the mode `copy`, under the modes of
+    /// the window.
+    fn is_copying(&self) -> bool;
 }
 
 /// What the shortcuts of one place, a mode or outside of them, say about a key.
@@ -74,7 +79,7 @@ impl Keys {
         };
         self.down = match &step {
             Step::Pass => None,
-            Step::Run(binding) => Some(Down(Some(binding.clone()))),
+            Step::Run(binding) => Some(Down(Some(Binding::clone(binding)))),
             _ => Some(Down(None)),
         };
         step
@@ -133,7 +138,7 @@ impl Keys {
         match &self.down {
             None => Step::Pass,
             Some(Down(Some(binding))) if now.repeats(binding) && now.is_available(binding) => {
-                Step::Run(binding.clone())
+                Step::Run(Box::new(binding.clone()))
             }
             Some(_) => Step::Ignore,
         }
@@ -165,6 +170,12 @@ impl Keys {
                 return Step::Ignore;
             }
         }
+        if now.is_copying()
+            && !now.is_in_field()
+            && let Some(step) = self.copy(press, keymap, now)
+        {
+            return step;
+        }
         let found = self.find(press, None, keymap, now);
         if let Some(step) = self.take(found, press) {
             return step;
@@ -181,6 +192,24 @@ impl Keys {
         }
     }
 
+    /// The keys of copy mode. `None` when it does not have this one.
+    fn copy(&mut self, press: &Press, keymap: &Keymap, now: &impl Situation) -> Option<Step> {
+        let found = self.find(press, Some(COPY_MODE), keymap, now);
+        let step = self.take(found, press);
+        // The terminal keeps nothing: it types nothing in this mode.
+        self.is_text = false;
+        if step.is_some() {
+            return step;
+        }
+        let mode = keymap.mode(COPY_MODE);
+        if mode.is_some_and(|mode| self.is_blocked(press, mode) || mode.exclusive) {
+            self.stop_sequence();
+            return Some(Step::Ignore);
+        }
+        (self.pending.is_empty() && press.is_escape())
+            .then(|| Step::Run(Box::new(leave_copy_mode())))
+    }
+
     /// `None` when the shortcuts there do not have this key.
     fn take(&mut self, found: Found, press: &Press) -> Option<Step> {
         let step = match found {
@@ -191,7 +220,7 @@ impl Keys {
                 self.pending = keys;
                 return Some(Step::Wait);
             }
-            Found::Run(binding) => Step::Run(binding.clone()),
+            Found::Run(binding) => Step::Run(Box::new(binding.clone())),
             Found::Busy => Step::Ignore,
         };
         self.stop_sequence();
@@ -233,6 +262,22 @@ impl Keys {
     }
 }
 
+/// Escape leaves a mode that has no other use for it.
+fn leave_copy_mode() -> Binding {
+    Binding {
+        keys: vec![Key {
+            mods: Mods::default(),
+            name: Name::Named("esc"),
+        }],
+        written: None,
+        action: "pane.copy_mode.exit".to_owned(),
+        args: Args::default(),
+        source: DEFAULT.to_owned(),
+        mode: Some(COPY_MODE.to_owned()),
+        block_type: None,
+    }
+}
+
 /// What the highest shortcut on these keys does. When it cannot act, only the ones of the same
 /// place can take over: what the user binds replaces what is under it.
 fn find<'a>(
@@ -266,7 +311,10 @@ mod tests {
     use crate::keymap::merged::binding;
 
     /// Actions whose name starts with `no.` cannot act, and `again.` ones repeat.
-    struct Now(bool);
+    struct Now {
+        in_field: bool,
+        copying: bool,
+    }
 
     impl Situation for Now {
         fn is_available(&self, binding: &Binding) -> bool {
@@ -278,12 +326,17 @@ mod tests {
         }
 
         fn is_in_field(&self) -> bool {
-            self.0
+            self.in_field
+        }
+
+        fn is_copying(&self) -> bool {
+            self.copying
         }
     }
 
     struct Test {
         in_field: bool,
+        copying: bool,
         keys: Keys,
         keymap: Keymap,
     }
@@ -307,6 +360,7 @@ mod tests {
         }
         Test {
             in_field: false,
+            copying: false,
             keys: Keys::default(),
             keymap,
         }
@@ -328,7 +382,11 @@ mod tests {
         }
 
         fn send(&mut self, press: &Press) -> String {
-            match self.keys.press(press, &self.keymap, &Now(self.in_field)) {
+            let now = Now {
+                in_field: self.in_field,
+                copying: self.copying,
+            };
+            match self.keys.press(press, &self.keymap, &now) {
                 Step::Run(binding) => binding.action,
                 step => format!("{step:?}").to_lowercase(),
             }
@@ -406,6 +464,28 @@ mod tests {
         assert_eq!(test.all("left g g x"), ["a", "wait", "b", "pass"]);
         assert_eq!(test.all("g esc left"), ["wait", "ignore", "a"]);
         assert_eq!(test.all("esc esc left"), ["ignore", "pass", "c"]);
+    }
+
+    #[test]
+    fn copy_mode_is_under_the_modes_of_the_window() {
+        let bindings = [
+            ("copy/h", "a"),
+            ("copy/g>g", "b"),
+            ("h", "c"),
+            ("alt+t", "d"),
+            ("resize/h", "e"),
+        ];
+        let mut test = with(&bindings);
+        assert_eq!(test.press("h"), "c");
+        test.copying = true;
+        assert_eq!(test.all("h g g alt+t x"), ["a", "wait", "b", "d", "pass"]);
+        assert_eq!(test.press("g"), "wait");
+        assert!(!test.keys.is_text());
+        assert_eq!(test.all("x esc"), ["ignore", "pane.copy_mode.exit"]);
+        test.keys.enter("resize", false);
+        assert_eq!(test.all("h esc h"), ["e", "ignore", "a"]);
+        test.in_field = true;
+        assert_eq!(test.press("h"), "pass");
     }
 
     #[test]

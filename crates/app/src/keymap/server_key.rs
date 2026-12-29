@@ -47,7 +47,7 @@ fn named_place(name: &str) -> String {
     }
 }
 
-fn without_shift(character: char) -> char {
+pub fn without_shift(character: char) -> char {
     let pairs: Vec<char> = SHIFTED.chars().collect();
     let mut pairs = pairs.chunks(2);
     let pair = pairs.find(|pair| pair[1] == character);

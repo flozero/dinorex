@@ -10,6 +10,7 @@ use crate::remote;
 use crate::session_popup;
 use dinorex_term_view::TerminalView;
 use gpui::{App, Context, Entity, KeyDownEvent, Window};
+use gpui_base::input;
 use rex_client::{KeyAction, Origin};
 use std::sync::Arc;
 
@@ -23,6 +24,7 @@ struct Now<'a> {
 impl Situation for Now<'_> {
     fn is_available(&self, binding: &Binding) -> bool {
         remote::is_function(binding)
+            || self.in_field && edit_in_field(&binding.action).is_some()
             || actions::why_not(&binding.call(), self.workspace, self.cx).is_none()
     }
 
@@ -33,6 +35,10 @@ impl Situation for Now<'_> {
 
     fn is_in_field(&self) -> bool {
         self.in_field
+    }
+
+    fn is_copying(&self) -> bool {
+        self.workspace.is_copying(self.cx)
     }
 }
 
@@ -60,7 +66,12 @@ impl Workspace {
         })
     }
 
-    fn terminals(&self) -> Vec<Entity<TerminalView>> {
+    pub fn is_copying(&self, cx: &App) -> bool {
+        let terminal = self.terminal(cx);
+        terminal.is_some_and(|terminal| terminal.read(cx).is_copying())
+    }
+
+    pub(super) fn terminals(&self) -> Vec<Entity<TerminalView>> {
         let terminals = self.terminals.iter();
         terminals
             .filter_map(|terminal| terminal.upgrade())
@@ -72,7 +83,10 @@ impl Workspace {
         self.terminals.retain(|other| other.upgrade().is_some());
         self.terminals.push(terminal.downgrade());
         let ignores = self.ignores_text;
-        terminal.update(cx, |terminal, _| terminal.ignore_text(ignores));
+        terminal.update(cx, |terminal, _| {
+            terminal.ignore_text(ignores);
+            terminal.leave_copy_keys();
+        });
     }
 
     /// In some modes, an input method must not write in the terminals.
@@ -119,32 +133,55 @@ impl Workspace {
 
     pub fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let press = Press::new(event, window);
-        if self.sessions_are_open()
-            && let Some(place) = digit_with_control(&press)
-        {
+        if self.press(&press, Some(event), window, cx) {
             cx.stop_propagation();
-            return session_popup::choose(self, place, window, cx);
+        }
+    }
+
+    /// A character of an input method while the terminal is in copy mode.
+    pub fn copy_mode_character(
+        &mut self,
+        character: char,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.press(&Press::written(character), None, window, cx);
+    }
+
+    /// Returns whether the key goes no further. `event` is what the keyboard said.
+    fn press(
+        &mut self,
+        press: &Press,
+        event: Option<&KeyDownEvent>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.sessions_are_open()
+            && let Some(place) = digit_with_control(press)
+        {
+            session_popup::choose(self, place, window, cx);
+            return true;
         }
         let keymap = keymap::get(cx).keymap().clone();
         let in_field = self.is_in_field(window, cx);
-        let step = match self.step(&press, &keymap, in_field, cx) {
-            Step::GiveBack => self.step(&press, &keymap, in_field, cx),
+        let step = match self.step(press, &keymap, in_field, cx) {
+            Step::GiveBack => self.step(press, &keymap, in_field, cx),
             step => step,
         };
         match step {
             // A second one cannot come: no sequence is left.
-            Step::Pass | Step::GiveBack => return,
+            Step::Pass | Step::GiveBack => return false,
             Step::Wait if self.keys.is_text() => {
                 // The terminal gets the key, but does not send it yet.
                 if let Some(terminal) = self.terminal(cx) {
                     terminal.update(cx, |terminal, _| terminal.keep_keys());
                 }
-                return;
+                return false;
             }
             Step::Wait | Step::Ignore => {}
-            Step::Run(binding) => self.run_shortcut(&binding, &press, event, window, cx),
+            Step::Run(binding) => self.run_shortcut(&binding, press, event, window, cx),
         }
-        cx.stop_propagation();
+        true
     }
 
     /// Asks what the key does, and tells the terminals what becomes of the keys before it.
@@ -178,36 +215,45 @@ impl Workspace {
     fn is_in_field(&self, window: &Window, cx: &App) -> bool {
         let focused = window.focused(cx);
         let is_ours = |focus| focus == self.focus || Some(&focus) == self.keyboard.as_ref();
-        let asks = self.terminal(cx);
-        let asks = asks.is_some_and(|terminal| terminal.read(cx).is_asking());
-        asks || !focused.is_none_or(is_ours)
+        let terminal = self.terminal(cx);
+        let takes_keys = terminal.is_some_and(|terminal| {
+            let terminal = terminal.read(cx);
+            terminal.is_asking() || terminal.waits_for_character()
+        });
+        takes_keys || !focused.is_none_or(is_ours)
     }
 
     fn run_shortcut(
         &mut self,
         binding: &Binding,
         press: &Press,
-        event: &KeyDownEvent,
+        event: Option<&KeyDownEvent>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if !self.popup_lets(&binding.action) {
             return;
         }
+        if self.is_in_field(window, cx)
+            && let Some(edit) = edit_in_field(&binding.action)
+        {
+            return window.dispatch_action(edit, cx);
+        }
         if !remote::is_function(binding) {
             // What it needs was there a moment ago.
             let _ = actions::perform_from(Origin::Key, self, &binding.call(), window, cx);
             return;
         }
-        let action = match event.is_held {
+        let action = match press.held {
             true => KeyAction::Repeat,
             false => KeyAction::Press,
         };
         let last = binding.server_keys().last();
         // The key as the keyboard gave it, when the server can recognize it.
         let is_exact = binding.written.is_none() && last == press.names.first();
-        let key = is_exact.then(|| dinorex_term_view::server_key(event, window));
-        let key = key.flatten().or_else(|| Some(last?.for_server(action)));
+        let key = event.filter(|_| is_exact);
+        let key = key.and_then(|event| dinorex_term_view::server_key(event, window));
+        let key = key.or_else(|| Some(last?.for_server(action)));
         if let Some(key) = key {
             remote::send_key(self, binding, &key, cx);
         }
@@ -247,4 +293,15 @@ fn digit_with_control(press: &Press) -> Option<usize> {
         _ => None,
     });
     digit.filter(|digit| *digit > 0)
+}
+
+/// The shortcuts that edit text do it in the field that has the focus.
+fn edit_in_field(action: &str) -> Option<Box<dyn gpui::Action>> {
+    Some(match action {
+        "pane.copy" => Box::new(input::Copy),
+        "pane.paste" => Box::new(input::Paste),
+        "dinorex.cut" => Box::new(input::Cut),
+        "pane.select_all" => Box::new(input::SelectAll),
+        _ => return None,
+    })
 }

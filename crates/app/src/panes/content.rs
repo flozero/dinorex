@@ -162,6 +162,11 @@ impl PaneContent {
             TerminalEvent::Written => self
                 .workspace
                 .update(cx, |workspace, cx| workspace.stop_sequence(cx)),
+            TerminalEvent::CopyModeCharacter(character) => {
+                self.workspace.update(cx, |workspace, cx| {
+                    workspace.copy_mode_character(*character, window, cx)
+                });
+            }
             TerminalEvent::PasteFailed(error) => crate::failure::tell(error, cx),
             // Titles, bells and ends of programs are in the state of the core.
             _ => {}
