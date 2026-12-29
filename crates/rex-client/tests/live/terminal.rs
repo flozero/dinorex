@@ -55,11 +55,15 @@ fn a_stream_has_the_screen_then_everything_in_order() {
     let size = rex.terminal_size(&session, &block).wait().unwrap();
     assert_eq!((size.columns, size.rows), (91, 27));
 
-    let command = "printf 'a%s' b; exit 3".to_owned();
-    rex.input(&session, &block, &Input::Paste(command)).unwrap();
-    rex.input(&session, &block, &Input::Key(Key::press("enter")))
-        .unwrap();
+    let run = |command: &str| {
+        let command = Input::Paste(command.to_owned());
+        rex.input(&session, &block, &command).unwrap();
+        rex.input(&session, &block, &Input::Key(Key::press("enter")))
+            .unwrap();
+    };
+    run("printf 'a%s' b");
     read_until(&mut terminal, "ab");
+    run("exit 3");
     loop {
         match next(&mut terminal) {
             TerminalOutput::Bytes(_) => {}
@@ -67,11 +71,13 @@ fn a_stream_has_the_screen_then_everything_in_order() {
                 assert_eq!(code, 3);
                 break;
             }
+            // The server closes it itself when the shell was there for some time.
+            TerminalOutput::Ended(None) => return,
             other => panic!("unexpected {other:?}"),
         }
     }
-    // A command's terminal stays after its end.
-    rex.close_block(&session, &block, Duration::ZERO).unwrap();
+    // The terminal of a program that fails at its start stays.
+    let _ = rex.close_block(&session, &block, Duration::ZERO);
     while next(&mut terminal) != TerminalOutput::Ended(None) {}
 }
 
@@ -237,8 +243,8 @@ fn a_terminal_that_was_there_opens_without_asking_for_a_ticket() {
     // The ticket was for one use.
     drop(terminal);
     let mut terminal = second.rex.open_terminal(&session, &block).unwrap();
-    // It is tried again when the server has not seen the end of the first one.
-    while !matches!(next(&mut terminal), TerminalOutput::Snapshot(_)) {}
+    assert!(matches!(next(&mut terminal), TerminalOutput::Snapshot(_)));
+    // It is asked again when the server has not seen the end of the first one.
     assert!(asked() >= 1);
 }
 

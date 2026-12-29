@@ -64,7 +64,7 @@ RESUME needs no ticket and no control connection. It replays only the missed byt
 
 | Close | Do |
 | --- | --- |
-| 4000 `block closed` | Stop |
+| 4000 `block closed` | Stop. The server closes a block when its program ends, except one that fails in its first moments (0.1 s stays, 0.4 s does not, P). The last output can be missing then |
 | 1013 | New ticket (D) |
 | 1001, or dropped | RESUME, else new ticket |
 | 1008 `data provider unavailable` | Wrong `data_ref_id` for this block (P) |

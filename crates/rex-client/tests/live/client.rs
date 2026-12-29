@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use rex_client::*;
 
-const PATIENCE: Duration = Duration::from_secs(15);
+const PATIENCE: Duration = Duration::from_secs(30);
 
 pub struct Client {
     pub rex: Rex,
