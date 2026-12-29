@@ -74,6 +74,7 @@ pub struct Settings {
 
     pub toolbar_placement: ToolbarPlacement,
     pub toolbar_visibility: Visibility,
+    /// Tabs share the whole bar instead of stopping at their largest width.
     pub tabs_fill_space: bool,
     /// Pane icons shown by one tab, 0 to 5.
     pub tab_icon_count: usize,
@@ -108,7 +109,7 @@ impl Default for Settings {
 
             toolbar_placement: ToolbarPlacement::default(),
             toolbar_visibility: Visibility::default(),
-            tabs_fill_space: true,
+            tabs_fill_space: false,
             tab_icon_count: 5,
             scroll_blocked_message: true,
             sidebar_width: px(240.),
@@ -134,6 +135,13 @@ impl Default for Settings {
 }
 
 impl Global for Settings {}
+
+impl ToolbarPlacement {
+    /// Whether the tabs are in a sidebar.
+    pub fn is_sidebar(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+}
 
 impl Settings {
     pub fn get(cx: &App) -> &Self {

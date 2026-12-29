@@ -1,32 +1,43 @@
 //! The look of dinorex: theme, settings, motion, icons and the small shared pieces.
 
 mod assets;
+mod fading_edges;
 mod fading_text;
 mod icon;
 mod icon_button;
 mod keycap;
+mod marquee;
 mod metrics;
 mod motion;
 mod popup;
+mod program_tile;
 mod scaled;
 mod settings;
+mod text_field;
 mod theme;
+mod ticks;
 mod tooltip;
 mod typography;
+mod working;
 
 pub use assets::Assets;
+pub use fading_edges::{FadingEdges, fading_edges};
 pub use fading_text::{FadingText, fading_text};
-pub use icon::Icon;
+pub use icon::{Glyph, Icon};
 pub use icon_button::{IconButton, icon_button};
 pub use keycap::keycap;
+pub use marquee::{Marquee, marquee};
 pub use metrics::Metrics;
 pub use motion::Motion;
 pub use popup::{Elevation, hairline, popup};
+pub use program_tile::{Tile, deck_width, tile_deck};
 pub use scaled::{Scaled, scaled};
 pub use settings::*;
+pub use text_field::{text_field, text_field_colored};
 pub use theme::{Palette, Surfaces, Theme};
 pub use tooltip::Tooltip;
 pub use typography::{TextRole, Typography, UI_FONT, ui_font_size};
+pub use working::{Working, working};
 
 use gpui::{App, Window};
 

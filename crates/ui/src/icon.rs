@@ -1,77 +1,121 @@
-//! The icons, from Lucide (assets/icons/LICENSE), drawn with a thinner stroke.
+//! The icons, from Lucide (assets/icons/LICENSE).
+//!
+//! `Icon` is for buttons and menus, with a thin stroke. `Glyph` stands for a program,
+//! with a stroke that stays visible on a small tile.
 
 use gpui::{Pixels, SharedString, Styled, Svg, svg};
 
-macro_rules! icons {
-    ($($name:ident => $file:literal,)*) => {
+macro_rules! svg_set {
+    ($set:ident in $folder:literal { $($name:ident => $file:literal,)* }) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        pub enum Icon {
+        pub enum $set {
             $($name,)*
         }
 
-        impl Icon {
+        impl $set {
             pub const ALL: &[Self] = &[$(Self::$name,)*];
 
-            fn file(self) -> &'static str {
+            fn path(self) -> SharedString {
                 match self {
-                    $(Self::$name => $file,)*
+                    $(Self::$name => concat!($folder, "/", $file, ".svg").into(),)*
                 }
             }
 
             fn bytes(self) -> &'static [u8] {
                 match self {
-                    $(Self::$name => include_bytes!(concat!("../assets/icons/", $file, ".svg")),)*
+                    $(Self::$name => include_bytes!(concat!("../assets/", $folder, "/", $file, ".svg")),)*
                 }
+            }
+
+            /// The icon as an element. It takes the color of `text_color`.
+            pub fn view(self, size: Pixels) -> Svg {
+                svg().path(self.path()).flex_none().size(size)
+            }
+
+            pub(crate) fn load(path: &str) -> Option<&'static [u8]> {
+                let icon = Self::ALL.iter().find(|icon| icon.path() == path)?;
+                Some(icon.bytes())
             }
         }
     };
 }
 
-icons! {
+svg_set! { Icon in "icons" {
     Activity => "eye",
     ActivityOpen => "eye-filled",
     Check => "check",
     ChevronDown => "chevron-down",
     ChevronRight => "chevron-right",
     ChevronUp => "chevron-up",
+    ClearText => "circle-x",
     Close => "x",
     Command => "command",
     Done => "circle-check",
-    Filter => "list-filter",
+    Filter => "filter-circle",
     Float => "picture-in-picture-2",
     Globe => "globe",
+    HostPlus => "globe-plus",
     Info => "info",
     Laptop => "laptop",
     Minus => "minus",
     Move => "move",
+    MoveDown => "arrow-down",
+    MoveUp => "arrow-up",
+    Pencil => "pencil",
+    Plug => "plug",
     Plus => "plus",
     Restore => "minimize-2",
     Search => "search",
     Server => "server",
+    Retry => "rotate-cw",
     Session => "gallery-vertical-end",
+    SessionPlus => "session-plus",
     Sidebar => "panel-left",
+    SidebarRight => "panel-right",
     SplitDown => "rows-2",
     SplitRight => "columns-2",
     Terminal => "square-terminal",
     Warning => "triangle-alert",
     Zoom => "maximize-2",
-}
+}}
 
-impl Icon {
-    /// The icon as an element. It takes the color of `text_color`.
-    pub fn view(self, size: Pixels) -> Svg {
-        svg().path(self.path()).flex_none().size(size)
-    }
-
-    fn path(self) -> SharedString {
-        format!("icons/{}.svg", self.file()).into()
-    }
-
-    pub(crate) fn load(path: &str) -> Option<&'static [u8]> {
-        let icon = Self::ALL.iter().find(|icon| icon.path() == path)?;
-        Some(icon.bytes())
-    }
-}
+svg_set! { Glyph in "glyphs" {
+    Agent => "bot",
+    Asterisk => "asterisk",
+    Bolt => "zap",
+    Book => "book-open",
+    Braces => "braces",
+    Branch => "git-branch",
+    Cloud => "cloud",
+    Coffee => "coffee",
+    Container => "container",
+    Database => "database",
+    Document => "file-text",
+    Download => "download",
+    Feather => "feather",
+    File => "file-pen-line",
+    Files => "folder-tree",
+    Flask => "flask-conical",
+    Gear => "cog",
+    Gem => "gem",
+    Globe => "globe",
+    Graph => "activity",
+    Hammer => "hammer",
+    Hexagon => "hexagon",
+    Key => "key-round",
+    Layers => "layers",
+    Log => "scroll-text",
+    Moon => "moon",
+    Package => "package",
+    Play => "play",
+    Rocket => "rocket",
+    Search => "search",
+    Server => "server",
+    Snowflake => "snowflake",
+    Sparkles => "sparkles",
+    Terminal => "terminal",
+    Worm => "worm",
+}}
 
 #[cfg(test)]
 mod tests {
@@ -82,6 +126,10 @@ mod tests {
         for icon in Icon::ALL {
             let svg = Icon::load(&icon.path()).expect("known path");
             assert!(svg.starts_with(b"<!-- @license lucide"), "{icon:?}");
+        }
+        for glyph in Glyph::ALL {
+            let svg = Glyph::load(&glyph.path()).expect("known path");
+            assert!(svg.starts_with(b"<!-- @license lucide"), "{glyph:?}");
         }
         assert!(Icon::load("icons/unknown.svg").is_none());
     }
