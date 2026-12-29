@@ -151,6 +151,23 @@ fn a_large_paste_arrives_in_one_piece() {
     }
     assert!(std::fs::read(&file).unwrap() == text.as_bytes());
 
+    // The longest one that goes as an input, of characters that take more room on their way.
+    let mut size = 600_000;
+    while !client.rex.takes_paste(&"\"".repeat(size)) {
+        size -= 100;
+    }
+    assert!(size > 500_000);
+    let longest = Input::Paste("\"".repeat(size));
+    client.rex.input(&session, &block, &longest).unwrap();
+    let whole = (text.len() + size) as u64;
+    while std::fs::metadata(&file).unwrap().len() < whole {
+        assert!(
+            std::time::Instant::now() < end,
+            "the longest one did not come"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
     let paste = client.rex.paste_large(&session, &block, lines(2_200_000));
     assert_eq!(paste.wait().unwrap_err().code(), Some("refused"));
 }

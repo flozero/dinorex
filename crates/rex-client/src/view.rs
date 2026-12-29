@@ -77,7 +77,8 @@ pub struct Session {
     /// The tabs, in order.
     #[serde(default, deserialize_with = "or_default")]
     pub windows: Vec<Window>,
-    /// This is what the server has. False while a change made here waits for its answer.
+    /// This is what the server has, and will have. False while a change made here waits for its
+    /// answer, or can still be undone because the server refuses what goes with it.
     #[serde(skip)]
     pub settled: bool,
 }

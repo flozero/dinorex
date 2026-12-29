@@ -5,7 +5,7 @@ use std::os::unix::fs::{DirBuilderExt, FileTypeExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -110,8 +110,25 @@ type Streams = Arc<Mutex<Vec<UnixStream>>>;
 pub struct Proxy {
     pub socket: PathBuf,
     streams: Streams,
-    /// While true, the server does not get what the client says.
-    muted: Arc<AtomicBool>,
+    fate: Arc<Mutex<Fate>>,
+}
+
+/// What happens to the messages of the client.
+#[derive(Clone, Copy)]
+enum Fate {
+    Arrives,
+    /// Each one takes this long.
+    Late(Duration),
+    Lost,
+    /// This many more arrive, then the connection is cut: before the last one, or before the
+    /// answer to it.
+    CutAfter(usize, Lost),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lost {
+    Request,
+    Answer,
 }
 
 impl Proxy {
@@ -121,29 +138,39 @@ impl Proxy {
         let streams = Streams::default();
         let target = server.socket();
         let open = streams.clone();
-        let muted = Arc::<AtomicBool>::default();
-        let mute = muted.clone();
+        let fate = Arc::new(Mutex::new(Fate::Arrives));
+        let requests = fate.clone();
         std::thread::spawn(move || {
             for client in listener.incoming() {
                 let Ok(client) = client else { return };
                 let Ok(server) = UnixStream::connect(&target) else {
                     continue;
                 };
-                copy(&client, &server, mute.clone());
-                copy(&server, &client, Arc::default());
+                copy(&client, &server, Some(requests.clone()));
+                copy(&server, &client, None);
                 open.lock().unwrap().extend([client, server]);
             }
         });
         Proxy {
             socket,
             streams,
-            muted,
+            fate,
         }
     }
 
     /// Loses what the client says from now on, until the cut.
     pub fn mute(&self) {
-        self.muted.store(true, Ordering::SeqCst);
+        *self.fate.lock().unwrap() = Fate::Lost;
+    }
+
+    /// Makes each message of the client take this long.
+    pub fn slow_down(&self, delay: Duration) {
+        *self.fate.lock().unwrap() = Fate::Late(delay);
+    }
+
+    /// Cuts the connection at one of the next messages of the client.
+    pub fn cut_after(&self, messages: usize, lost: Lost) {
+        *self.fate.lock().unwrap() = Fate::CutAfter(messages, lost);
     }
 
     /// Cuts every connection without a word, as a network does.
@@ -151,20 +178,48 @@ impl Proxy {
         for stream in self.streams.lock().unwrap().drain(..) {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         }
-        self.muted.store(false, Ordering::SeqCst);
+        *self.fate.lock().unwrap() = Fate::Arrives;
     }
 }
 
-fn copy(from: &UnixStream, to: &UnixStream, muted: Arc<AtomicBool>) {
-    let mut from = from.try_clone().unwrap();
-    let mut to = to.try_clone().unwrap();
+/// `fate` is the one of the messages, when the client sends them.
+fn copy(from: &UnixStream, to: &UnixStream, fate: Option<Arc<Mutex<Fate>>>) {
+    let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
     std::thread::spawn(move || {
         let mut buffer = [0; 64 * 1024];
         while let Ok(count @ 1..) = from.read(&mut buffer) {
-            if !muted.load(Ordering::SeqCst) && to.write_all(&buffer[..count]).is_err() {
+            let now = fate
+                .as_ref()
+                .map(|fate| next_fate(&mut fate.lock().unwrap()));
+            match now.unwrap_or(Fate::Arrives) {
+                Fate::Lost => continue,
+                Fate::Late(delay) => sleep(delay),
+                Fate::CutAfter(0, Lost::Request) => break,
+                Fate::CutAfter(0, Lost::Answer) => {
+                    let _ = from.shutdown(std::net::Shutdown::Write);
+                    let _ = to.write_all(&buffer[..count]);
+                    // The server has the time to do it.
+                    sleep(Duration::from_millis(30));
+                    break;
+                }
+                Fate::Arrives | Fate::CutAfter(..) => {}
+            }
+            if to.write_all(&buffer[..count]).is_err() {
                 break;
             }
         }
+        let _ = from.shutdown(std::net::Shutdown::Both);
         let _ = to.shutdown(std::net::Shutdown::Both);
     });
+}
+
+/// The fate of this message. Changes the one of the next.
+fn next_fate(fate: &mut Fate) -> Fate {
+    let now = *fate;
+    match now {
+        Fate::CutAfter(0, _) => *fate = Fate::Arrives,
+        Fate::CutAfter(left, lost) => *fate = Fate::CutAfter(left - 1, lost),
+        _ => {}
+    }
+    now
 }

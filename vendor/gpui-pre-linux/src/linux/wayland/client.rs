@@ -429,11 +429,14 @@ struct DragState<DataOffer = wl_data_offer::WlDataOffer, Window = WaylandWindowS
     window: Option<Window>,
     position: Point<Pixels>,
     uri_read_generation: u64,
+    /// HERDR (dinorex): the button was released before the data was read.
+    dropped: bool,
 }
 
 impl<DataOffer, Window> DragState<DataOffer, Window> {
     fn begin_uri_read(&mut self) -> u64 {
         self.invalidate_uri_read();
+        self.dropped = false;
         self.uri_read_generation
     }
 
@@ -473,6 +476,10 @@ where
     Window: Clone,
 {
     fn handle_leave(&mut self) -> Option<(Window, PlatformInput)> {
+        // HERDR (dinorex): some compositors also say it after a drop.
+        if self.dropped {
+            return None;
+        }
         self.invalidate_uri_read();
         let window = self.window.clone()?;
         let data_offer = self.data_offer.clone()?;
@@ -483,6 +490,11 @@ where
     }
 
     fn handle_drop(&mut self) -> Option<(Window, PlatformInput)> {
+        // HERDR (dinorex): see `complete_drop`.
+        if self.window.is_none() {
+            self.dropped = true;
+            return None;
+        }
         self.invalidate_uri_read();
         let window = self.window.clone()?;
         let data_offer = self.data_offer.clone()?;
@@ -519,6 +531,12 @@ where
             Dragged::Item(item) => FileDropEvent::ItemEntered { position, item },
         };
         Some((window, PlatformInput::FileDrop(input)))
+    }
+
+    /// HERDR (dinorex): once the data is read, does the drop that came before it.
+    fn complete_drop(&mut self) -> Option<(Window, PlatformInput)> {
+        let was_dropped = std::mem::take(&mut self.dropped);
+        was_dropped.then(|| self.handle_drop()).flatten()
     }
 }
 
@@ -1120,6 +1138,7 @@ impl WaylandConnection {
                 window: None,
                 position: Point::default(),
                 uri_read_generation: 0,
+                dropped: false,
             },
             external_drag: None,
             window_drag: None,
@@ -2614,7 +2633,8 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                         state.click.last_mouse_button = Some(button);
                         state.click.last_location = state.mouse_location.unwrap();
 
-                        state.button_pressed = Some(button);
+                        // HERDR (dinorex): a click of another button does not end a drag.
+                        state.button_pressed.get_or_insert(button);
 
                         if let Some(window) = state.mouse_focused_window.clone() {
                             let input = PlatformInput::MouseDown(MouseDownEvent {
@@ -2629,7 +2649,8 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                         }
                     }
                     wl_pointer::ButtonState::Released => {
-                        state.button_pressed = None;
+                        // HERDR (dinorex)
+                        state.button_pressed.take_if(|pressed| *pressed == button);
 
                         if let Some(window) = state.mouse_focused_window.clone() {
                             let input = PlatformInput::MouseUp(MouseUpEvent {
@@ -2967,7 +2988,13 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
             } => {
                 state.serial_tracker.update(SerialKind::DataDevice, serial);
                 if let Some(data_offer) = data_offer {
+                    // HERDR (dinorex): from here it belongs to the drag, that destroys it. The
+                    // list keeps the one of the clipboard.
+                    let mut offers = state.data_offers.iter();
+                    let place = offers.position(|offer| offer.inner == data_offer);
+                    let known = place.map(|place| state.data_offers.remove(place));
                     let Some(drag_window) = get_window(&mut state, &surface.id()) else {
+                        data_offer.destroy();
                         return;
                     };
                     // HERDR (dinorex): a drag of this app.
@@ -2983,9 +3010,8 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                         return;
                     }
                     let uri_read_generation = state.drag.begin_uri_read();
+                    state.drag.position = Point::new(x.into(), y.into());
                     // HERDR (dinorex): without files, the drag gives its text or its image.
-                    let mut offers = state.data_offers.iter();
-                    let known = offers.find(|offer| offer.inner == data_offer).cloned();
                     let known = known.unwrap_or_else(|| DataOffer::new(data_offer.clone()));
                     let has_files = known.has_mime_type(FILE_LIST_MIME_TYPE);
 
@@ -3027,12 +3053,18 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                                     return;
                                 }
                             };
-                            let position = Point::new(x.into(), y.into());
                             let Some(client) = this.0.upgrade() else {
                                 data_offer.destroy();
                                 return;
                             };
                             let mut state = client.borrow_mut();
+                            // HERDR (dinorex): the window and the pointer can have changed.
+                            let mut windows = state.windows.values();
+                            if !windows.any(|window| window.ptr_eq(&drag_window)) {
+                                data_offer.destroy();
+                                return;
+                            }
+                            let position = state.drag.position;
                             let input = state.drag.complete_uri_read(
                                 uri_read_generation,
                                 data_offer,
@@ -3041,8 +3073,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                                 dragged,
                             );
 
+                            let dropped = match input {
+                                Some(_) => state.drag.complete_drop(),
+                                None => None,
+                            };
                             drop(state);
-                            if let Some((drag_window, input)) = input {
+                            for (drag_window, input) in input.into_iter().chain(dropped) {
                                 drag_window.handle_input(input);
                             }
                         })
@@ -3060,11 +3096,11 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     }
                     return;
                 }
+                let position = Point::new(x.into(), y.into());
+                state.drag.position = position;
                 let Some(drag_window) = state.drag.window.clone() else {
                     return;
                 };
-                let position = Point::new(x.into(), y.into());
-                state.drag.position = position;
 
                 let input = PlatformInput::FileDrop(FileDropEvent::Pending { position });
                 drop(state);
@@ -3348,6 +3384,7 @@ mod tests {
             window: None,
             position: Point::default(),
             uri_read_generation: 0,
+            dropped: false,
         }
     }
 
@@ -3395,25 +3432,43 @@ mod tests {
     }
 
     #[test]
-    fn drop_then_leave_discards_pending_drag_uri_read() {
+    fn a_drop_before_the_end_of_the_read_comes_after_it() {
         let mut drag = drag_state();
         let data_offer = FakeDataOffer::new("A");
         let generation = drag.begin_uri_read();
-        let mut entered_windows = Vec::new();
 
-        record_entered(drag.handle_drop(), &mut entered_windows);
-        assert_ne!(drag.uri_read_generation, generation);
-        record_entered(drag.handle_leave(), &mut entered_windows);
-        record_entered(
-            complete_drag_uri_read(&mut drag, generation, data_offer.clone(), "window A"),
-            &mut entered_windows,
-        );
+        assert!(drag.handle_drop().is_none());
+        assert!(drag.handle_leave().is_none());
+        let entered =
+            complete_drag_uri_read(&mut drag, generation, data_offer.clone(), "window A");
+        let entered = entered.map(|(window, _)| window);
+        assert_eq!(entered, Some("window A"));
+        let Some((window, PlatformInput::FileDrop(FileDropEvent::Submit { .. }))) =
+            drag.complete_drop()
+        else {
+            panic!("the drop is lost");
+        };
 
-        assert!(entered_windows.is_empty());
-        assert!(!data_offer.finished.get());
+        assert_eq!(window, "window A");
+        assert!(data_offer.finished.get());
         assert!(data_offer.destroyed.get());
         assert!(drag.data_offer.is_none());
         assert!(drag.window.is_none());
+        assert!(drag.complete_drop().is_none());
+    }
+
+    #[test]
+    fn a_drop_without_data_does_not_land_the_next_drag() {
+        let mut drag = drag_state();
+        drag.begin_uri_read();
+        assert!(drag.handle_drop().is_none());
+
+        let generation = drag.begin_uri_read();
+        let data_offer = FakeDataOffer::new("B");
+        complete_drag_uri_read(&mut drag, generation, data_offer.clone(), "window B");
+        assert!(drag.complete_drop().is_none());
+        assert!(!data_offer.finished.get());
+        assert!(drag.handle_leave().is_some());
     }
 
     #[test]

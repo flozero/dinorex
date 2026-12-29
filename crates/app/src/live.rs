@@ -7,6 +7,7 @@
 mod server;
 
 mod arrange;
+mod clipboard;
 mod drops;
 
 use crate::actions::{self, Run};

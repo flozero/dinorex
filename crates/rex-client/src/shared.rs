@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc, watch};
 
+use crate::chain;
 use crate::control::{Answer, Control};
 use crate::events::BlockEvent;
 use crate::ids::*;
@@ -160,7 +161,10 @@ impl Shared {
         mut op: Op,
         change: impl FnOnce(&mut Model, OpId),
     ) -> Result<()> {
-        let link = self.link()?;
+        let link = match &op.chain {
+            Some(step) => step.link(),
+            None => self.link()?,
+        };
         op.session = Some(session.clone());
         self.edit(|model| {
             change(model, op.id);
@@ -172,6 +176,9 @@ impl Shared {
     /// Sends a request after the ones before it, if this connection is still there then.
     pub fn queue(&self, link: Link, mut op: Op) -> Result<()> {
         op.link = Some(link);
+        let Some(op) = chain::put_off(op) else {
+            return Ok(());
+        };
         let task = Task::Send(Box::new(op));
         self.outbox.send(task).map_err(|_| Error::Closed)
     }

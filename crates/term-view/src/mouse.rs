@@ -69,7 +69,7 @@ impl TerminalView {
         let Some(button) = server_button(event.button) else {
             return;
         };
-        if self.prompt.is_some() {
+        if self.question.is_some() {
             return;
         }
         let had_focus = self.focus.is_focused(window);

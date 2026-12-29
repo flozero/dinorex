@@ -473,3 +473,19 @@ fn a_session_is_settled_once_the_server_has_every_change() {
     assert!(test.model.publish());
     assert!(test.shown().settled);
 }
+
+#[test]
+fn a_session_is_not_settled_before_the_end_of_a_chain() {
+    let mut test = Test::new(view(1, &["a"], "a"));
+    let sessions = [test.session.clone()];
+    test.model.hold(&sessions);
+    test.change(1, Change::CloseWindow(window("w1")));
+    test.confirm(1, 2);
+    test.model.set_view(view(2, &["a"], "a"));
+    assert!(!test.shown().settled, "it can still be put back");
+    test.model.view_changed(&sessions[0], Some(3));
+    test.model.let_go(&sessions);
+    assert!(!test.shown().settled, "the server has something newer");
+    test.model.set_view(view(3, &["a"], "a"));
+    assert!(test.shown().settled);
+}

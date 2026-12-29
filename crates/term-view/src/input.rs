@@ -21,8 +21,8 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        if self.prompt.is_some() {
-            self.prompt_key(&event.keystroke, cx);
+        if self.question.is_some() {
+            self.prompt_key(event, cx);
             self.last_key = Some(Instant::now());
             return;
         }
@@ -94,7 +94,7 @@ impl TerminalView {
         self.link_key_changed(event.modifiers, window, cx);
         let raw = gpui::raw_key().filter(|raw| keys::is_modifier(*raw));
         if let Some(raw) = raw
-            && self.prompt.is_none()
+            && self.question.is_none()
         {
             let action = if raw.pressed {
                 KeyAction::Press
@@ -149,7 +149,7 @@ impl EntityInputHandler for TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.preedit.clear();
-        if !text.is_empty() && self.prompt.is_none() {
+        if !text.is_empty() && self.question.is_none() {
             self.type_input(Input::Text(text.to_string()), cx);
         }
         cx.notify();

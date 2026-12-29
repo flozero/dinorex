@@ -10,6 +10,7 @@ use tokio::sync::oneshot;
 use crate::ids::*;
 use crate::outbox::{Op, send_again};
 use crate::rex::{Reply, Rex};
+use crate::shared::RETRY_TIMEOUT;
 use crate::spec::BlockSpec;
 use crate::status::{Processes, Program};
 use crate::view::or_default;
@@ -103,7 +104,8 @@ impl Rex {
             let link = shared.link()?;
             let mut answer = link.control.call(METHOD, &payload).await;
             if answer.as_ref().is_err_and(Error::is_connection) {
-                answer = send_again(&shared, METHOD, &payload, Some(&link.instance_id)).await;
+                let run = Some(link.instance_id.as_str());
+                answer = send_again(&shared, METHOD, &payload, run, RETRY_TIMEOUT).await;
             }
             let created: Created = parse(METHOD, answer?.payload)?;
             Ok(created.session_id)

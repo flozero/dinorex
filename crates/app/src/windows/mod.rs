@@ -6,6 +6,7 @@ mod memory;
 pub use memory::{Memory, WindowMemory};
 
 use crate::core::Core;
+use crate::drag::drag;
 use crate::options::placement_name;
 use dinorex_ui::Settings;
 use gpui::{AnyWindowHandle, App, BorrowAppContext, Entity, Global, Window, WindowId};
@@ -32,6 +33,7 @@ pub fn restore(core: Entity<Core>, memory: Memory, cx: &mut App) {
     });
     cx.on_window_closed(|cx, id| {
         cx.update_global(|windows: &mut Windows, _| windows.list.close(id, Instant::now()));
+        drag(cx).update(cx, |drag, cx| drag.window_closed(id, cx));
         save(cx);
         tell_all(cx);
     })

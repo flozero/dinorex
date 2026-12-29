@@ -88,6 +88,11 @@ impl Control {
         })
     }
 
+    /// The size of the largest request, in bytes.
+    pub fn max_message(&self) -> usize {
+        self.max_message
+    }
+
     pub fn is_open(&self) -> bool {
         !self.requests.is_closed()
     }

@@ -13,9 +13,6 @@ use crate::paste;
 use crate::prompt::Prompt;
 use crate::view::{TerminalEvent, TerminalView};
 
-/// The server does not take a larger one as an input: it goes another way.
-const LARGEST_INPUT: usize = 1_000_000;
-
 impl TerminalView {
     pub(crate) fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         let text = self.terminal.selected_text();
@@ -83,7 +80,7 @@ impl TerminalView {
     /// Does the next steps, up to a paste that must be read or a question to the user.
     pub(crate) fn go_on(&mut self, cx: &mut Context<Self>) {
         while self.steps.reading.is_none()
-            && self.prompt.is_none()
+            && self.question.is_none()
             && let Some(step) = self.steps.waiting.pop_front()
         {
             let (text, key) = match step {
@@ -97,6 +94,11 @@ impl TerminalView {
                 let text = text.await;
                 let _ = view.update(cx, |view, cx| {
                     view.steps.reading = None;
+                    if view.question.is_some() {
+                        let again = Step::Paste(Task::ready(text), key);
+                        view.steps.waiting.push_front(again);
+                        return;
+                    }
                     view.paste_text(text, key, cx);
                     view.go_on(cx);
                 });
@@ -112,8 +114,7 @@ impl TerminalView {
             return;
         };
         if paste::is_risky(&text, self.frame.modes.bracketed_paste) {
-            self.prompt = Some(Prompt::Paste(text));
-            cx.notify();
+            self.ask(Prompt::Paste(text), cx);
         } else {
             self.paste_now(text, cx);
         }
@@ -122,7 +123,7 @@ impl TerminalView {
     /// Nothing is asked any more.
     pub(crate) fn paste_now(&mut self, text: String, cx: &mut Context<Self>) {
         self.before_typing(cx);
-        if text.len() <= LARGEST_INPUT {
+        if self.rex.takes_paste(&text) {
             return self.terminal.input(&Input::Paste(text));
         }
         self.terminal.clear_selection();

@@ -1,26 +1,35 @@
 //! Carrying panes and windows: what the client shows, what the server has, and what stays when
 //! the server refuses.
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use rex_client::*;
 
 use crate::client::*;
 use crate::panes::beside;
-use crate::server::Server;
+use crate::server::{Lost, Proxy, Server};
 
 /// Sessions `a`, with a window of three panes and a window of one, and `b`, with one of two.
 struct Scene {
     client: Client,
     a: SessionId,
     b: SessionId,
+    /// The panes of each session at the start.
+    first_ids: HashMap<SessionId, Vec<BlockId>>,
+    proxy: Proxy,
     _server: Server,
 }
 
 impl Scene {
     fn new() -> Self {
-        let server = Server::start();
-        let client = Client::connect(&server.socket());
+        Self::with(&[])
+    }
+
+    fn with(options: &'static [&'static str]) -> Self {
+        let server = Server::with(options);
+        let proxy = Proxy::start(&server);
+        let client = Client::connect(&proxy.socket);
         let cat = BlockSpec::command(&["cat"]);
         let (a, first) = client.session("a", &cat);
         let second = client.rex.split(&a, &beside(&first)).unwrap();
@@ -33,13 +42,19 @@ impl Scene {
         client.rex.new_window(&a, &cat, false).unwrap();
         let (b, only) = client.session("b", &cat);
         client.rex.split(&b, &beside(&only)).unwrap();
-        let scene = Self {
+        let mut scene = Self {
             client,
             a,
             b,
+            first_ids: HashMap::new(),
+            proxy,
             _server: server,
         };
         scene.settle();
+        for id in [scene.a.clone(), scene.b.clone()] {
+            let blocks = scene.blocks(&id).concat();
+            scene.first_ids.insert(id, blocks);
+        }
         scene
     }
 
@@ -248,12 +263,10 @@ fn a_refused_move_leaves_everything_as_it_was() {
             ));
         }
     }
-    for to in [b, &nowhere] {
-        moves.push((
-            "windows beside a pane that is gone",
-            Box::new(|| rex.carry_windows_into(a, &windows, to, &gone).unwrap()),
-        ));
-    }
+    moves.push((
+        "windows beside a pane that is gone",
+        Box::new(|| rex.carry_windows_into(a, &windows, b, &gone).unwrap()),
+    ));
     moves.push((
         "windows to a session that is gone",
         Box::new(|| {
@@ -261,19 +274,236 @@ fn a_refused_move_leaves_everything_as_it_was() {
                 .unwrap()
         }),
     ));
-    let places = |shown: &[String; 2]| {
-        let lines = shown.iter().flat_map(|text| text.lines());
-        let panes = lines.filter(|line| line.starts_with("  "));
-        panes.map(str::to_owned).collect::<Vec<_>>()
-    };
     for (name, carry) in moves {
         carry();
         scene.settle();
-        assert_eq!(places(&scene.shown()), places(&before), "{name}");
-        let server = [a, b].map(|id| shape(&scene.client.server_view(id)));
-        assert_eq!(places(&server), places(&before), "{name}");
+        assert_eq!(scene.shown(), before, "{name}");
+        scene.check(before.clone());
         assert_eq!(scene.failures().len(), 1, "{name}: told one time");
-        let now: Vec<_> = scene.client.view(a).windows.len().to_string().into_bytes();
-        assert_eq!(now, b"2", "{name}");
     }
+    let lost = rex.carry_windows_into(a, &windows, &nowhere, &gone);
+    assert_eq!(lost, Err(Error::Unknown("session")));
+    scene.check(before);
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_merge_refused_halfway_puts_every_pane_back() {
+    // The target has two panes, and room for some of the four that come.
+    let scene = Scene::with(&["--max-panes", "5"]);
+    let (rex, a, b) = (scene.rex(), &scene.a, &scene.b);
+    // The same in the session of the tabs.
+    let cat = BlockSpec::command(&["cat"]);
+    let (_, near) = rex.new_window(a, &cat, false).unwrap();
+    rex.split(a, &beside(&near)).unwrap();
+    scene.settle();
+    let near = scene.blocks(a)[2][0].clone();
+    let far = scene.blocks(b)[0][1].clone();
+    let before = scene.shown();
+    let ids = || -> Vec<_> { scene.client.view(a).windows.iter().map(id_of).collect() };
+    let windows = ids();
+    for (to, anchor) in [(a, near), (b, far)] {
+        for side in [Side::Before, Side::After] {
+            let into = place(Anchor::Block(anchor.clone()), side);
+            rex.carry_windows_into(a, &windows[..2], to, &into).unwrap();
+            scene.check(before.clone());
+            assert_eq!(ids(), windows, "the same tabs");
+            assert_eq!(scene.failures(), ["session.move_block"]);
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn some_tabs_that_a_full_session_refuses_all_stay() {
+    let scene = Scene::with(&["--max-windows", "2"]);
+    let (rex, a, b) = (scene.rex(), &scene.a, &scene.b);
+    let windows: Vec<_> = scene.client.view(a).windows.iter().map(id_of).collect();
+    let before = scene.shown();
+    // There is room for one.
+    rex.carry_windows(a, &windows, b, None, true).unwrap();
+    scene.check(before);
+    assert_eq!(scene.failures().len(), 1);
+}
+
+/// The kinds, the bounds and the panes of the layers of each window.
+fn layers(view: &Session) -> Vec<Vec<(String, Rect, Vec<BlockId>)>> {
+    let panes = |layer: &Layer| layer.blocks.iter().map(|block| block.id.clone()).collect();
+    let layer = |layer: &Layer| (layer.kind.clone(), layer.bounds, panes(layer));
+    let window = |window: &Window| window.layers.iter().map(layer).collect();
+    view.windows.iter().map(window).collect()
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_floating_pane_is_not_its_whole_window() {
+    let scene = Scene::with(&["--max-panes", "5"]);
+    let (rex, a, b) = (scene.rex(), &scene.a, &scene.b);
+    let tab = scene.client.view(a).windows[1].clone();
+    let layer = serde_json::json!({
+        "session_id": a, "window_id": tab.id, "bounds": [0.1, 0.2, 0.5, 0.4],
+        "layout": {"block": {"flavor": SHELL_FLAVOR, "options": {"command": ["cat"]}}},
+    });
+    rex.call("session.new_layer", layer).wait().unwrap();
+    scene.settle();
+    let view = scene.client.view(a);
+    let floating = view.windows[1].layers[1].blocks[0].id.clone();
+    let before = [a, b].map(|id| layers(&scene.client.view(id)));
+
+    // Refused, it floats again at its place.
+    let gone = place(Anchor::Block(BlockId::new("block:gone")), Side::After);
+    rex.carry_block(a, &floating, b, &gone).unwrap();
+    scene.settle();
+    let now = [a, b].map(|id| layers(&scene.client.server_view(id)));
+    assert_eq!(now, before);
+    // With its tab too: the last of the six panes has no room.
+    let windows: Vec<_> = view.windows.iter().map(id_of).collect();
+    let into = place(Anchor::Block(scene.blocks(b)[0][0].clone()), Side::After);
+    rex.carry_windows_into(a, &windows, b, &into).unwrap();
+    scene.settle();
+    let now = [a, b].map(|id| layers(&scene.client.server_view(id)));
+    assert_eq!(now, before);
+    assert_eq!(scene.failures().len(), 2);
+
+    rex.carry_block_out(a, &floating, a, None, true).unwrap();
+    scene.settle();
+    let own = tab.focused_block.unwrap();
+    assert_eq!(scene.blocks(a)[1..], [vec![own], vec![floating]]);
+    assert!(scene.failures().is_empty());
+}
+
+/// Cuts the connection at each request of a carry, before the server gets it or before its
+/// answer. Everything must then be as before, or at its new place.
+#[track_caller]
+fn check_cuts(carry: impl Fn(&Scene)) {
+    let panes = |scene: &Scene| {
+        [&scene.a, &scene.b].map(|id| {
+            let shape = shape(&scene.client.server_view(id));
+            let panes = shape.lines().map(|line| match line.starts_with("active") {
+                true => "tab",
+                false => line,
+            });
+            panes.collect::<Vec<_>>().join("\n")
+        })
+    };
+    for lost in [Lost::Request, Lost::Answer] {
+        let mut scene = Scene::new();
+        let mut cuts = 0;
+        for message in 0.. {
+            let before = panes(&scene);
+            scene.proxy.cut_after(message, lost);
+            carry(&scene);
+            std::thread::sleep(Duration::from_millis(100));
+            // Not for what follows, if it was a longer way than that.
+            scene.proxy.cut_after(usize::MAX, lost);
+            let is_cut = !scene.client.rex.state().is_connected() || !scene.failures().is_empty();
+            scene.client.wait("the end", |state| {
+                state.is_connected() && state.sessions.iter().all(|session| session.settled)
+            });
+            scene.check(scene.shown());
+            let now = panes(&scene);
+            let count = now.concat().matches("block:").count();
+            assert_eq!(count, 6, "{lost:?} {message}: {now:#?}");
+            if now == before {
+                assert!(is_cut, "{lost:?} {message}");
+                cuts += 1;
+                continue;
+            }
+            // Only the focus or the end of a stand-in can still be missing.
+            let whole = Scene::new();
+            let numbers = |scene: &Scene, panes: [String; 2]| {
+                let mut panes = panes;
+                let ids = [&scene.a, &scene.b].map(|id| scene.first_ids[id].clone());
+                for (number, id) in ids.concat().iter().enumerate() {
+                    panes = panes.map(|text| text.replace(id.as_str(), &number.to_string()));
+                }
+                panes
+            };
+            carry(&whole);
+            whole.settle();
+            let expected = numbers(&whole, panes(&whole));
+            assert_eq!(numbers(&scene, now), expected, "{lost:?} {message}");
+            if !is_cut {
+                break;
+            }
+            scene = Scene::new();
+        }
+        assert!(cuts > 0);
+    }
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_cut_does_not_leave_a_pane_halfway_to_a_window() {
+    check_cuts(|scene| {
+        let pane = &scene.first_ids[&scene.a][1];
+        let sent = scene
+            .rex()
+            .carry_block_out(&scene.a, pane, &scene.b, None, true);
+        sent.unwrap();
+    });
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_cut_does_not_leave_a_pane_halfway_to_a_split() {
+    check_cuts(|scene| {
+        let pane = &scene.first_ids[&scene.a][0];
+        let view = scene.client.view(&scene.b);
+        let layout = view.windows[0].tiled().unwrap().layout.as_ref().unwrap();
+        let Content::Split(all) = &layout.content else {
+            panic!("not split");
+        };
+        let edge = place(Anchor::Split(all.id.clone()), Side::Before);
+        scene
+            .rex()
+            .carry_block(&scene.a, pane, &scene.b, &edge)
+            .unwrap();
+    });
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_cut_does_not_leave_a_merge_halfway() {
+    check_cuts(|scene| {
+        let windows: Vec<_> = scene
+            .client
+            .view(&scene.a)
+            .windows
+            .iter()
+            .map(id_of)
+            .collect();
+        let anchor = Anchor::Block(scene.first_ids[&scene.b][0].clone());
+        let into = place(anchor, Side::After);
+        let sent = scene
+            .rex()
+            .carry_windows_into(&scene.a, &windows, &scene.b, &into);
+        sent.unwrap();
+    });
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_session_is_not_settled_while_its_tabs_can_come_back() {
+    let scene = Scene::new();
+    let (rex, a, b) = (scene.rex(), &scene.a, &scene.b);
+    let windows: Vec<_> = scene.client.view(a).windows.iter().map(id_of).collect();
+    let gone = place(Anchor::Block(BlockId::new("block:gone")), Side::After);
+    // So that each step can be seen.
+    scene.proxy.slow_down(Duration::from_millis(10));
+    rex.carry_windows_into(a, &windows, b, &gone).unwrap();
+    let mut was_empty = false;
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let view = scene.client.view(a);
+        match (view.windows.is_empty(), view.settled) {
+            (is_empty, false) => was_empty |= is_empty,
+            (true, true) => panic!("the app would close it"),
+            (false, true) => break,
+        }
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(was_empty);
+    assert_eq!(scene.blocks(a).len(), 2);
 }

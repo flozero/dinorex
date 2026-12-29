@@ -22,7 +22,7 @@ use crate::leader::{leader, set_leader};
 use crate::links::Links;
 use crate::mouse::Mouse;
 use crate::opening::Opening;
-use crate::prompt::Prompt;
+use crate::prompt::Question;
 use crate::row::RowCache;
 use crate::scroll::{Glide, Scrollbar};
 use crate::shape::Shaper;
@@ -52,6 +52,8 @@ pub enum TerminalEvent {
     Closed(Option<String>),
     /// The server does not take a paste this large.
     PasteTooLarge,
+    /// The program that asked for the clipboard is not there any more: it was not given.
+    ClipboardKept,
     /// A large paste did not arrive.
     PasteFailed(rex_client::Error),
 }
@@ -93,7 +95,7 @@ pub struct TerminalView {
     /// What an input method shows before it sends it.
     pub(crate) preedit: String,
     pub(crate) opening: Opening,
-    pub(crate) prompt: Option<Prompt>,
+    pub(crate) question: Option<Question>,
     pub(crate) steps: Steps,
     pub(crate) last_key: Option<Instant>,
     pub(crate) copied: Option<Instant>,
@@ -189,7 +191,7 @@ impl TerminalView {
             pressed_keys: Vec::new(),
             preedit: String::new(),
             opening: Opening::default(),
-            prompt: None,
+            question: None,
             steps: Steps::default(),
             last_key: None,
             copied: None,

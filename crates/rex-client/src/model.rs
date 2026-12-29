@@ -51,6 +51,8 @@ struct Entry {
     stale: bool,
     /// Being closed by this client.
     closing: Option<OpId>,
+    /// How many chains of requests still change it, or put back what they changed.
+    chains: usize,
 }
 
 struct Move {
@@ -100,6 +102,7 @@ impl Entry {
             refreshing: false,
             stale: false,
             closing: None,
+            chains: 0,
         }
     }
 
@@ -108,7 +111,8 @@ impl Entry {
             return;
         };
         let mut session = base.clone();
-        session.settled = self.pending.is_empty();
+        let is_behind = self.newest > base.revision;
+        session.settled = self.pending.is_empty() && self.chains == 0 && !is_behind;
         for pending in &self.pending {
             pending.change.apply(&mut session, &self.recent);
         }
@@ -327,6 +331,26 @@ impl Model {
     }
 
     // Changes made here.
+
+    /// These sessions are not settled until `let_go`.
+    pub fn hold(&mut self, sessions: &[SessionId]) {
+        for id in sessions {
+            if let Some(entry) = self.entry(id) {
+                entry.chains += 1;
+                entry.rebuild();
+            }
+        }
+    }
+
+    pub fn let_go(&mut self, sessions: &[SessionId]) {
+        for id in sessions {
+            if let Some(entry) = self.entry(id) {
+                // The session can be newer than the chain.
+                entry.chains = entry.chains.saturating_sub(1);
+                entry.rebuild();
+            }
+        }
+    }
 
     pub fn change(&mut self, session: &SessionId, op: OpId, mut change: Change) {
         // The app may still use the id it got before the server's answer.
