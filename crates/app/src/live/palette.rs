@@ -272,9 +272,16 @@ fn a_name_that_is_not_changed_is_not_kept(cx: &mut TestAppContext) {
     let title = |test: &mut Keyboard| {
         let session = test.session.clone();
         let state = test.app.state();
-        let block = state.session(&session).unwrap().block(&pane).unwrap().clone();
+        let block = state
+            .session(&session)
+            .unwrap()
+            .block(&pane)
+            .unwrap()
+            .clone();
         let core = &test.app.core;
-        core.read_with(test.app.cx, |core, _| core.block_title(&block).text.to_string())
+        core.read_with(test.app.cx, |core, _| {
+            core.block_title(&block).text.to_string()
+        })
     };
     set_title(&mut test, "one");
     test.app.run(0, "pane.rename");
@@ -570,6 +577,52 @@ fn scripts_ask_and_get_answers(cx: &mut TestAppContext) {
     }
     test.app.rest_for(Duration::from_millis(1500));
     test.types_in_the_terminal("late");
+}
+
+/// Another app or a script can show another tab while the palette is open.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_command_is_about_what_was_there_when_the_palette_opened(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 2, cx);
+    let count = |test: &mut Keyboard, tab: usize| {
+        let state = test.app.state();
+        let session = state.session(&test.session).unwrap();
+        session
+            .window(&test.tabs[tab])
+            .map(|tab| tab.blocks().count())
+    };
+    let show = |test: &mut Keyboard, tab: usize| {
+        let shown = test.rex.focus_window(&test.session, &test.tabs[tab]);
+        shown.unwrap();
+        test.app.rest();
+        assert_eq!(test.app.tab(0).as_ref(), Some(&test.tabs[tab]));
+    };
+    show(&mut test, 0);
+    test.press("ctrl-shift-p");
+    show(&mut test, 1);
+    test.write("split pane right");
+    test.press("enter");
+    assert_eq!(
+        [count(&mut test, 0), count(&mut test, 1)],
+        [Some(2), Some(1)]
+    );
+
+    show(&mut test, 0);
+    test.press("ctrl-shift-p");
+    let none = Duration::ZERO;
+    let closed = test.rex.close_window(&test.session, &test.tabs[0], none);
+    closed.unwrap();
+    test.app.rest();
+    test.write("split pane right");
+    test.press("enter");
+    // The palette stays, and says why.
+    test.is_on("commands");
+    assert_eq!([count(&mut test, 0), count(&mut test, 1)], [None, Some(1)]);
+    // What needs no pane still runs.
+    test.press("ctrl-a");
+    test.write("toggle sidebar");
+    test.press("enter");
+    test.types_in_the_terminal("gone");
 }
 
 const ASKS: &str = r#"

@@ -175,6 +175,11 @@ pub fn opens_page(name: &str) -> bool {
     find(name).is_some_and(|action| action.opens_page)
 }
 
+/// Whether it acts on the current pane, tab or session. A script can always want to.
+pub fn needs_place(name: &str) -> bool {
+    find(name).is_none_or(|action| action.needs.iter().any(|need| need.is_place()))
+}
+
 /// Whether it can hide the open pages, or put others in their place.
 pub fn takes_over(name: &str) -> bool {
     let takes_over =

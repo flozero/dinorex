@@ -33,6 +33,16 @@ pub enum Need {
 }
 
 impl Need {
+    /// Whether it is about the pane, the tab or the session that is current.
+    pub fn is_place(self) -> bool {
+        match self {
+            Self::Session | Self::Tab | Self::Tabs | Self::Pane | Self::Panes => true,
+            Self::NoZoom | Self::Terminal | Self::CopyMode | Self::Finding => true,
+            Self::Server | Self::AllTabs | Self::Sessions | Self::Sidebar | Self::Notice => false,
+            Self::Mode | Self::Hints | Self::List => false,
+        }
+    }
+
     /// Why the action cannot act. `None`: what it needs is there.
     pub fn missing(self, workspace: &Workspace, cx: &App) -> Option<&'static str> {
         let state = workspace.core().read(cx).state();

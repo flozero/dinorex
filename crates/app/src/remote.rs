@@ -104,10 +104,7 @@ pub fn run(
 ) {
     let pane = workspace.current_pane(cx);
     let place = pane.as_ref().map(|(session, block)| (session, block));
-    let about = match pane.clone() {
-        Some((session, block)) => Some(Named::Pane(session, block)),
-        None => workspace.current_session().map(Named::Session),
-    };
+    let about = workspace.here(cx);
     let rex = workspace.core().read(cx).rex();
     let answer = rex.run_action(&call.name, &call.args.0, origin, place);
     cx.spawn_in(window, async move |workspace, cx| {
