@@ -31,8 +31,9 @@ mod value;
 pub use choices::*;
 pub use list::{Checked, Control, Field, Page, Section, Setting};
 pub use store::{
-    cancel_preview, change_setting, follow_settings_file, force_settings, keep_preview,
-    preview_settings, reset_setting, settings_problem, update_settings,
+    Store, cancel_preview, change_setting, follow_settings_file, force_settings, keep_preview,
+    preview_settings, reset_setting, reset_settings, settings_file, settings_problem,
+    update_settings,
 };
 pub use value::{Choice, Stored};
 
@@ -62,6 +63,10 @@ pub struct Settings {
     pub follow_omarchy: bool,
 
     pub toolbar_placement: ToolbarPlacement,
+    /// The bar, or the first line of the sidebar.
+    pub toolbar_shown: ShownWhen,
+    /// Buttons for the panes that had the focus before.
+    pub back_forward_buttons: bool,
     /// Tabs share the whole bar instead of stopping at their largest width.
     pub tabs_fill_space: bool,
     /// Pane icons shown by one tab, 1 to 5.
@@ -70,7 +75,9 @@ pub struct Settings {
     pub sidebar_width: Pixels,
     pub sidebar_text_size: Pixels,
 
+    pub pane_headers: ShownWhen,
     pub pane_highlight: bool,
+    pub pane_highlight_color: HighlightColor,
     pub pane_highlight_opacity: f32,
     pub pane_highlight_animation: HighlightAnimation,
     pub inactive_content_opacity: f32,
@@ -147,6 +154,11 @@ pub struct Settings {
     pub selection_background: SelectionColor,
     pub selection_rounded: bool,
 
+    /// Where the shell of a new session starts. Empty: where the server wants.
+    pub new_session_folder: SharedString,
+    /// Runs in new terminals instead of the shell of the user. Empty: the shell.
+    pub shell_command: SharedString,
+
     pub terminal_padding_x: Pixels,
     pub terminal_padding_y: Pixels,
     /// A terminal that opens faster shows nothing meanwhile.
@@ -172,13 +184,17 @@ impl Default for Settings {
             follow_omarchy: false,
 
             toolbar_placement: ToolbarPlacement::default(),
+            toolbar_shown: ShownWhen::default(),
+            back_forward_buttons: false,
             tabs_fill_space: false,
             tab_icon_count: 5,
             scroll_blocked_message: true,
             sidebar_width: px(240.),
             sidebar_text_size: px(13.),
 
+            pane_headers: ShownWhen::default(),
             pane_highlight: false,
+            pane_highlight_color: HighlightColor::default(),
             pane_highlight_opacity: 1.,
             pane_highlight_animation: HighlightAnimation::default(),
             inactive_content_opacity: 0.7,
@@ -234,6 +250,9 @@ impl Default for Settings {
             selection_foreground: SelectionColor::default(),
             selection_background: SelectionColor::default(),
             selection_rounded: false,
+
+            new_session_folder: SharedString::default(),
+            shell_command: SharedString::default(),
 
             terminal_padding_x: px(10.),
             terminal_padding_y: px(6.),

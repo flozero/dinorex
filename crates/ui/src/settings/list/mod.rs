@@ -7,46 +7,104 @@
 
 mod interface;
 mod other;
+mod tabs_and_panes;
 mod terminal;
+mod themes;
 
 use super::{Choice, Settings};
 use serde_json::Value;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
+    /// About the server. It has no settings.
+    Server,
     General,
+    RemoteHosts,
     Interface,
+    /// Opened from Interface.
+    Tabs,
+    Panes,
     Themes,
     Terminal,
-    Notifications,
+    /// Opened from Terminal.
+    Fonts,
+    /// Every action and its keys. It has no settings.
+    Shortcuts,
     Integrations,
-    RemoteHosts,
+    Notifications,
     QuickTerminal,
     Developer,
 }
 
 impl Page {
-    pub const ALL: [Self; 9] = [
-        Self::General,
-        Self::Interface,
-        Self::Themes,
-        Self::Terminal,
-        Self::Notifications,
-        Self::Integrations,
-        Self::RemoteHosts,
-        Self::QuickTerminal,
-        Self::Developer,
+    /// In the order of the Mac app, with the groups of its list.
+    pub const GROUPS: [&[Self]; 5] = [
+        &[Self::Server],
+        &[Self::General, Self::RemoteHosts],
+        &[Self::Interface, Self::Tabs, Self::Panes, Self::Themes],
+        &[
+            Self::Terminal,
+            Self::Fonts,
+            Self::Shortcuts,
+            Self::Integrations,
+            Self::Notifications,
+            Self::QuickTerminal,
+        ],
+        &[Self::Developer],
     ];
+
+    pub fn all() -> impl Iterator<Item = Self> {
+        Self::GROUPS.into_iter().flatten().copied()
+    }
+
+    /// The page that opens this one. `None` for the ones of the list.
+    pub fn parent(self) -> Option<Self> {
+        match self {
+            Self::Tabs | Self::Panes => Some(Self::Interface),
+            Self::Fonts => Some(Self::Terminal),
+            _ => None,
+        }
+    }
+
+    /// Whether there is something on it now.
+    pub fn is_ready(self) -> bool {
+        matches!(self, Self::Server | Self::Shortcuts) || settings_of(self).next().is_some()
+    }
+
+    /// For links and scripts.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Server => "server",
+            Self::General => "general",
+            Self::RemoteHosts => "remote_hosts",
+            Self::Interface => "interface",
+            Self::Tabs => "tabs",
+            Self::Panes => "panes",
+            Self::Themes => "themes",
+            Self::Terminal => "terminal",
+            Self::Fonts => "fonts",
+            Self::Shortcuts => "shortcuts",
+            Self::Integrations => "integrations",
+            Self::Notifications => "notifications",
+            Self::QuickTerminal => "quick_terminal",
+            Self::Developer => "developer",
+        }
+    }
 
     pub fn title(self) -> &'static str {
         match self {
+            Self::Server => "Server",
             Self::General => "General",
+            Self::RemoteHosts => "Remote Hosts",
             Self::Interface => "Interface",
+            Self::Tabs => "Tabs",
+            Self::Panes => "Panes",
             Self::Themes => "Themes",
             Self::Terminal => "Terminal",
-            Self::Notifications => "Notifications",
+            Self::Fonts => "Fonts",
+            Self::Shortcuts => "Shortcuts",
             Self::Integrations => "Integrations",
-            Self::RemoteHosts => "Remote Hosts",
+            Self::Notifications => "Notifications",
             Self::QuickTerminal => "Quick Terminal",
             Self::Developer => "Developer",
         }
@@ -59,6 +117,8 @@ pub struct Section {
     pub page: Page,
     pub title: &'static str,
     pub settings: &'static [Setting],
+    /// The page that a last row opens.
+    pub more: Option<Page>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -75,6 +135,8 @@ pub struct Setting {
     pub control: Control,
     pub checked: Checked,
     pub field: Field,
+    /// Whether it does something with these settings. Its row is hidden when it does not.
+    pub applies: fn(&Settings) -> bool,
 }
 
 /// What the user changes it with.
@@ -82,6 +144,8 @@ pub struct Setting {
 pub enum Control {
     Switch,
     Choices(&'static [Choice]),
+    /// The same, shown as round samples: the ones of [`crate::HighlightColor`].
+    Colors(&'static [Choice]),
     Number(Range),
     /// A number from 0 to 1, shown as a percentage.
     Share,
@@ -150,6 +214,7 @@ const fn setting(name: &'static str, title: &'static str, control: Control) -> S
         control,
         checked: Checked::Guess,
         field: Field::Later(4),
+        applies: |_| true,
     }
 }
 
@@ -204,6 +269,11 @@ impl Setting {
         self
     }
 
+    const fn only_if(mut self, applies: fn(&Settings) -> bool) -> Self {
+        self.applies = applies;
+        self
+    }
+
     const fn later(mut self, lot: u8) -> Self {
         self.field = Field::Later(lot);
         self
@@ -224,6 +294,11 @@ impl Setting {
             Field::Ready { get, .. } => Some(get(settings)),
             Field::Later(_) => None,
         }
+    }
+
+    /// Whether the user has chosen something else than the default.
+    pub fn is_changed(&self, settings: &Settings) -> bool {
+        self.value(settings) != self.default()
     }
 
     /// Back to the default value.
@@ -270,7 +345,7 @@ impl Control {
     fn wanted(&self) -> String {
         match self {
             Self::Switch => "true or false".to_owned(),
-            Self::Choices(choices) => {
+            Self::Choices(choices) | Self::Colors(choices) => {
                 let names: Vec<_> = choices.iter().map(|choice| choice.name).collect();
                 format!("one of {}", names.join(", "))
             }
@@ -285,12 +360,31 @@ impl Control {
 
 /// In the order of the pages.
 pub fn sections() -> impl Iterator<Item = &'static Section> {
-    let groups = [other::SECTIONS, interface::SECTIONS, terminal::SECTIONS];
+    let groups = [
+        other::SECTIONS,
+        interface::SECTIONS,
+        tabs_and_panes::SECTIONS,
+        themes::SECTIONS,
+        terminal::SECTIONS,
+    ];
     let on = move |page: Page| {
         let all = groups.into_iter().flatten();
         all.filter(move |section| section.page == page)
     };
-    Page::ALL.into_iter().flat_map(on)
+    Page::all().flat_map(on)
+}
+
+/// The settings of a page that work.
+pub fn settings_of(page: Page) -> impl Iterator<Item = &'static Setting> {
+    let on_page = sections().filter(move |section| section.page == page);
+    let settings = on_page.flat_map(|section| section.settings);
+    settings.filter(|setting| setting.is_ready())
+}
+
+/// Where a setting is.
+pub fn section_of(setting: &Setting) -> Option<&'static Section> {
+    let is_in = |section: &&Section| section.settings.iter().any(|it| it.name == setting.name);
+    sections().find(is_in)
 }
 
 pub fn settings() -> impl Iterator<Item = &'static Setting> {

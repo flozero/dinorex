@@ -32,6 +32,7 @@ const WAIT: Duration = Duration::from_millis(150);
 /// Names and values. `None` takes the name out of the file.
 type Changes = BTreeMap<&'static str, Option<Value>>;
 
+/// The global to observe for what is wrong in the file. See [`settings_problem`].
 #[derive(Default)]
 pub struct Store {
     /// `None`: nothing is kept.
@@ -118,6 +119,20 @@ pub fn change_setting(name: &str, value: Value, cx: &mut App) -> Result<(), Stri
 pub fn reset_setting(name: &str, cx: &mut App) -> Result<(), String> {
     let default = named(name)?.default().unwrap_or_default();
     change_setting(name, default, cx)
+}
+
+/// Gives all these settings their default values again.
+pub fn reset_settings(settings: impl Iterator<Item = &'static Setting> + Clone, cx: &mut App) {
+    update_settings(cx, |now| {
+        for setting in settings.clone() {
+            setting.reset(now);
+        }
+    });
+}
+
+/// `settings.json`, when there is one to follow.
+pub fn settings_file(cx: &App) -> Option<PathBuf> {
+    cx.global::<Store>().file.clone()
 }
 
 /// Sets what the command line asks for, without keeping it.

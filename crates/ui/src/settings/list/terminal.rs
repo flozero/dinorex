@@ -20,10 +20,14 @@ pub const SECTIONS: &[Section] = &[
                 .words("typeface family monospace")
                 .feature("typography-terminal-font")
                 .ready(field!(terminal_font)),
-            number("terminal.typography.size", "Size", range(6., 72., 1., "pt"))
-                .words("font larger smaller zoom")
-                .feature("typography-font-size")
-                .ready(field!(terminal_font_size)),
+            number(
+                "terminal.typography.size",
+                "Size",
+                range(1., 255., 1., "pt"),
+            )
+            .words("font larger smaller zoom")
+            .feature("typography-font-size")
+            .ready(field!(terminal_font_size)),
             number(
                 "terminal.typography.weight",
                 "Weight",
@@ -45,9 +49,255 @@ pub const SECTIONS: &[Section] = &[
             .feature("typography-line-height")
             .ready(field!(terminal_line_spacing)),
         ],
+        more: Some(Page::Fonts),
     },
     Section {
         page: Page::Terminal,
+        title: "Colors",
+        settings: &[
+            switch("terminal.colors.contrast", "Improve the contrast of text")
+                .about("Text too close to its background becomes lighter or darker.")
+                .words("readable legible accessibility minimum")
+                .feature("colors-improve-text-contrast")
+                .checked("the changelog of the Mac app")
+                .ready(field!(improve_contrast)),
+            switch("terminal.colors.palette", "Only the colors of the theme")
+                .about("Text of another color takes the nearest one of the theme.")
+                .words("force palette rgb truecolor")
+                .feature("colors-force-theme-palette-for-text")
+                .ready(field!(force_theme_palette)),
+            choices(
+                "terminal.colors.bold_bright",
+                "Bright colors for bold text",
+                BoldBright::CHOICES,
+            )
+            .words("ansi")
+            .feature("colors-bold-text-uses-bright-colors")
+            .ready(field!(bold_bright)),
+            switch("terminal.colors.display_p3", "Wide colors")
+                .words("display p3 gamut")
+                .feature("colors-use-display-p3-color-space"),
+        ],
+        more: None,
+    },
+    Section {
+        page: Page::Terminal,
+        title: "Cursor",
+        settings: &[
+            choices(
+                "terminal.cursor.style",
+                "Cursor style",
+                CursorStyle::CHOICES,
+            )
+            .words("shape caret beam line")
+            .feature("cursor-cursor-style")
+            .ready(field!(cursor_style)),
+            switch("terminal.cursor.force", "Keep this style")
+                .about("Programs cannot change the shape of the cursor.")
+                .words("force shape")
+                .feature("cursor-force-style")
+                .ready(field!(force_cursor_style)),
+            choices("terminal.cursor.blink", "Blinking", CursorBlink::CHOICES)
+                .words("cursor blink speed")
+                .feature("cursor-blink-speed")
+                .ready(field!(cursor_blink)),
+            number(
+                "terminal.cursor.interval",
+                "Time between blinks",
+                range(0.1, 2., 0.05, "s"),
+            )
+            .about("For the custom speed.")
+            .words("cursor blink interval")
+            .feature("cursor-blink-interval")
+            .ready(field!(cursor_blink_interval))
+            .only_if(|settings| settings.cursor_blink == CursorBlink::Custom),
+            number(
+                "terminal.cursor.thickness",
+                "Thickness",
+                range(0.5, 3., 0.5, "pt"),
+            )
+            .about("Of the bar, of the underline and of the frame.")
+            .words("cursor width stroke")
+            .feature("cursor-adjust-thickness")
+            .checked("the docs, and the changelog of the Windows app")
+            .ready(field!(cursor_thickness)),
+            switch("terminal.cursor.rounded", "Round corners")
+                .words("cursor radius")
+                .feature("cursor-rounded-corners")
+                .ready(field!(cursor_rounded)),
+            switch("terminal.cursor.smooth", "Smooth movement")
+                .words("cursor glide animation")
+                .feature("cursor-smooth-movement"),
+            switch("terminal.cursor.shaders", "Cursor trail")
+                .words("shader effect")
+                .feature("cursor-cursor-shaders"),
+            choices(
+                "terminal.cursor.shader",
+                "Effect of the trail",
+                &[
+                    choice("warp", "Warp"),
+                    choice("sweep", "Sweep"),
+                    choice("comet", "Comet"),
+                    choice("blaze", "Blaze"),
+                    choice("blaze_tapered", "Thin blaze"),
+                    choice("blaze_no_trail", "Blaze without a trail"),
+                    choice("rainbow", "Rainbow"),
+                    choice("gradient", "Gradient"),
+                    choice("frozen", "Frozen"),
+                ],
+            )
+            .words("cursor shader")
+            .feature("cursor-cursor-shader"),
+        ],
+        more: None,
+    },
+    Section {
+        page: Page::Terminal,
+        title: "Keyboard",
+        settings: &[switch(
+            "terminal.keyboard.sequence_hints",
+            "Hints for sequences of keys",
+        )
+        .words("keyboard shortcuts which key")
+        .feature("keyboard-show-key-sequence-hints")
+        .ready(field!(sequence_hints))],
+        more: None,
+    },
+    Section {
+        page: Page::Terminal,
+        title: "Scrolling",
+        settings: &[switch("terminal.scrolling.smooth", "Smooth scrolling")
+            .about("The wheel glides instead of jumping by whole lines.")
+            .words("scroll pixels wheel")
+            .feature("scrolling-smooth-scrolling")
+            .checked("the changelog of the Mac app, preview 22")
+            .ready(field!(smooth_scrolling))],
+        more: None,
+    },
+    Section {
+        page: Page::Terminal,
+        title: "Resizing",
+        settings: &[switch("terminal.resizing.smooth", "Smooth resizing")
+            .words("reflow resize")
+            .feature("resizing-smooth-terminal-resizing")
+            .checked("the changelog of the Mac app, preview 25")],
+        more: None,
+    },
+    Section {
+        page: Page::Terminal,
+        title: "Selection",
+        settings: &[
+            switch("terminal.selection.copy_on_select", "Copy what is selected")
+                .about("Without a shortcut, to the same clipboard. A middle click always works.")
+                .words("clipboard automatic")
+                .feature("selection-copy-on-selection")
+                .checked("the changelog of the Mac app")
+                .ready(field!(copy_on_selection)),
+            switch(
+                "terminal.selection.play_animation_on_copy",
+                "Flash what is copied",
+            )
+            .words("animation clipboard shine")
+            .feature("selection-play-animation-on-copy")
+            .checked("the changelog of the Mac app")
+            .ready(field!(copy_animation)),
+            choices(
+                "terminal.selection.foreground",
+                "Selected text",
+                SelectionColor::CHOICES,
+            )
+            .words("selection color foreground")
+            .feature("selection-selection-foreground")
+            .ready(field!(selection_foreground)),
+            choices(
+                "terminal.selection.background",
+                "Selection background",
+                SelectionColor::CHOICES,
+            )
+            .words("color highlight")
+            .feature("selection-selection-background")
+            .ready(field!(selection_background)),
+            switch("terminal.selection.corners", "Round corners")
+                .words("selection radius")
+                .feature("selection-rounded-corners")
+                .ready(field!(selection_rounded)),
+        ],
+        more: None,
+    },
+    Section {
+        page: Page::Terminal,
+        title: "Permissions",
+        settings: &[
+            choices(
+                "terminal.links.custom_schemes",
+                "Links that open apps",
+                ACCESS,
+            )
+            .words("url scheme permission")
+            .feature("permissions-links-that-open-apps")
+            .checked("the changelog of the Mac app: it asks"),
+            choices(
+                "terminal.clipboard.read",
+                "Programs read the clipboard",
+                ACCESS,
+            )
+            .words("osc 52 paste permission")
+            .feature("permissions-clipboard-read-access"),
+        ],
+        more: None,
+    },
+    Section {
+        page: Page::Terminal,
+        title: "Path browser",
+        settings: &[
+            switch("terminal.path_browser.recent_paths", "Recent paths first")
+                .words("insert path folder")
+                .feature("integrated-path-browser-show-recently-used-paths")
+                .ready(field!(recent_paths)),
+        ],
+        more: None,
+    },
+    Section {
+        page: Page::Terminal,
+        title: "Titles",
+        settings: &[switch(
+            "terminal.titles.prefer_generated",
+            "Name tabs after programs",
+        )
+        .words("title generated")
+        .feature("titles-prefer-generated-titles")],
+        more: None,
+    },
+    Section {
+        page: Page::Terminal,
+        title: "New sessions",
+        settings: &[setting(
+            "terminal.new_sessions.default_folder",
+            "Folder of new sessions",
+            Control::Text,
+        )
+        .words("directory path start")
+        .about("Without one, your home folder.")
+        .feature("new-sessions-default-folder")
+        .ready(field!(new_session_folder))],
+        more: None,
+    },
+    Section {
+        page: Page::Terminal,
+        title: "Shell",
+        settings: &[setting(
+            "terminal.shell.command",
+            "Command of new terminals",
+            Control::Text,
+        )
+        .words("shell bash zsh fish startup")
+        .about("Runs instead of your shell, such as fish or tmux attach.")
+        .feature("shell-startup-command")
+        .ready(field!(shell_command))],
+        more: None,
+    },
+    Section {
+        page: Page::Fonts,
         title: "More about fonts",
         settings: &[
             number(
@@ -125,204 +375,6 @@ pub const SECTIONS: &[Section] = &[
             .feature("advanced-font-settings-fallback-fonts")
             .ready(field!(terminal_fallback_fonts)),
         ],
-    },
-    Section {
-        page: Page::Terminal,
-        title: "Colors",
-        settings: &[
-            switch("terminal.colors.contrast", "Improve the contrast of text")
-                .about("Text too close to its background becomes lighter or darker.")
-                .words("readable legible accessibility minimum")
-                .feature("colors-improve-text-contrast")
-                .checked("the changelog of the Mac app")
-                .ready(field!(improve_contrast)),
-            switch("terminal.colors.palette", "Only the colors of the theme")
-                .about("Text of another color takes the nearest one of the theme.")
-                .words("force palette rgb truecolor")
-                .feature("colors-force-theme-palette-for-text")
-                .ready(field!(force_theme_palette)),
-            choices(
-                "terminal.colors.bold_bright",
-                "Bright colors for bold text",
-                BoldBright::CHOICES,
-            )
-            .words("ansi")
-            .feature("colors-bold-text-uses-bright-colors")
-            .ready(field!(bold_bright)),
-            switch("terminal.colors.display_p3", "Wide colors")
-                .words("display p3 gamut")
-                .feature("colors-use-display-p3-color-space"),
-        ],
-    },
-    Section {
-        page: Page::Terminal,
-        title: "Cursor",
-        settings: &[
-            choices(
-                "terminal.cursor.style",
-                "Cursor style",
-                CursorStyle::CHOICES,
-            )
-            .words("shape caret beam line")
-            .feature("cursor-cursor-style")
-            .ready(field!(cursor_style)),
-            switch("terminal.cursor.force", "Keep this style")
-                .about("Programs cannot change the shape of the cursor.")
-                .words("force shape")
-                .feature("cursor-force-style")
-                .ready(field!(force_cursor_style)),
-            choices("terminal.cursor.blink", "Blinking", CursorBlink::CHOICES)
-                .words("cursor blink speed")
-                .feature("cursor-blink-speed")
-                .ready(field!(cursor_blink)),
-            number(
-                "terminal.cursor.interval",
-                "Time between blinks",
-                range(0.1, 2., 0.05, "s"),
-            )
-            .about("For the custom speed.")
-            .words("cursor blink interval")
-            .feature("cursor-blink-interval")
-            .ready(field!(cursor_blink_interval)),
-            number(
-                "terminal.cursor.thickness",
-                "Thickness",
-                range(0.5, 3., 0.5, "pt"),
-            )
-            .about("Of the bar, of the underline and of the frame.")
-            .words("cursor width stroke")
-            .feature("cursor-adjust-thickness")
-            .checked("the docs, and the changelog of the Windows app")
-            .ready(field!(cursor_thickness)),
-            switch("terminal.cursor.rounded", "Round corners")
-                .words("cursor radius")
-                .feature("cursor-rounded-corners")
-                .ready(field!(cursor_rounded)),
-            switch("terminal.cursor.smooth", "Smooth movement")
-                .words("cursor glide animation")
-                .feature("cursor-smooth-movement"),
-            switch("terminal.cursor.shaders", "Cursor trail")
-                .words("shader effect")
-                .feature("cursor-cursor-shaders"),
-            choices(
-                "terminal.cursor.shader",
-                "Effect of the trail",
-                &[
-                    choice("warp", "Warp"),
-                    choice("sweep", "Sweep"),
-                    choice("comet", "Comet"),
-                    choice("blaze", "Blaze"),
-                    choice("blaze_tapered", "Thin blaze"),
-                    choice("blaze_no_trail", "Blaze without a trail"),
-                    choice("rainbow", "Rainbow"),
-                    choice("gradient", "Gradient"),
-                    choice("frozen", "Frozen"),
-                ],
-            )
-            .words("cursor shader")
-            .feature("cursor-cursor-shader"),
-        ],
-    },
-    Section {
-        page: Page::Terminal,
-        title: "Selection",
-        settings: &[
-            switch("terminal.selection.copy_on_select", "Copy what is selected")
-                .about("Without a shortcut, to the same clipboard. A middle click always works.")
-                .words("clipboard automatic")
-                .feature("selection-copy-on-selection")
-                .checked("the changelog of the Mac app")
-                .ready(field!(copy_on_selection)),
-            switch(
-                "terminal.selection.play_animation_on_copy",
-                "Flash what is copied",
-            )
-            .words("animation clipboard shine")
-            .feature("selection-play-animation-on-copy")
-            .checked("the changelog of the Mac app")
-            .ready(field!(copy_animation)),
-            choices(
-                "terminal.selection.foreground",
-                "Selected text",
-                SelectionColor::CHOICES,
-            )
-            .words("selection color foreground")
-            .feature("selection-selection-foreground")
-            .ready(field!(selection_foreground)),
-            choices(
-                "terminal.selection.background",
-                "Selection background",
-                SelectionColor::CHOICES,
-            )
-            .words("color highlight")
-            .feature("selection-selection-background")
-            .ready(field!(selection_background)),
-            switch("terminal.selection.corners", "Round corners")
-                .words("selection radius")
-                .feature("selection-rounded-corners")
-                .ready(field!(selection_rounded)),
-        ],
-    },
-    Section {
-        page: Page::Terminal,
-        title: "Behavior",
-        settings: &[
-            switch("terminal.scrolling.smooth", "Smooth scrolling")
-                .about("The wheel glides instead of jumping by whole lines.")
-                .words("scroll pixels wheel")
-                .feature("scrolling-smooth-scrolling")
-                .checked("the changelog of the Mac app, preview 22")
-                .ready(field!(smooth_scrolling)),
-            switch("terminal.resizing.smooth", "Smooth resizing")
-                .words("reflow resize")
-                .feature("resizing-smooth-terminal-resizing")
-                .checked("the changelog of the Mac app, preview 25"),
-            switch(
-                "terminal.keyboard.sequence_hints",
-                "Hints for sequences of keys",
-            )
-            .words("keyboard shortcuts which key")
-            .feature("keyboard-show-key-sequence-hints")
-            .ready(field!(sequence_hints)),
-            choices(
-                "terminal.links.custom_schemes",
-                "Links that open apps",
-                ACCESS,
-            )
-            .words("url scheme permission")
-            .feature("permissions-links-that-open-apps")
-            .checked("the changelog of the Mac app: it asks"),
-            choices(
-                "terminal.clipboard.read",
-                "Programs read the clipboard",
-                ACCESS,
-            )
-            .words("osc 52 paste permission")
-            .feature("permissions-clipboard-read-access"),
-            switch("terminal.path_browser.recent_paths", "Recent paths first")
-                .words("insert path folder")
-                .feature("integrated-path-browser-show-recently-used-paths")
-                .ready(field!(recent_paths)),
-            switch(
-                "terminal.titles.prefer_generated",
-                "Name tabs after programs",
-            )
-            .words("title generated")
-            .feature("titles-prefer-generated-titles"),
-            setting(
-                "terminal.new_sessions.default_folder",
-                "Folder of new sessions",
-                Control::Text,
-            )
-            .words("directory path start")
-            .feature("new-sessions-default-folder"),
-            setting(
-                "terminal.shell.command",
-                "Command of new terminals",
-                Control::Text,
-            )
-            .words("shell bash zsh fish startup")
-            .feature("shell-startup-command"),
-        ],
+        more: None,
     },
 ];
