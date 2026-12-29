@@ -8,6 +8,8 @@ mod demo;
 mod failure;
 mod grid;
 mod instance;
+#[cfg(test)]
+mod live;
 mod menu;
 mod options;
 mod panes;
@@ -74,7 +76,7 @@ fn start(options: Options, open: impl FnOnce(Memory, &mut App) + 'static) {
 
 fn open(memory: Memory, cx: &mut App) {
     actions::bind_keys(cx);
-    match Core::start(cx) {
+    match Core::start(rex_client::Options::default(), cx) {
         Ok(core) => windows::restore(core, memory, cx),
         Err(error) => {
             eprintln!("dinorex: {error}");

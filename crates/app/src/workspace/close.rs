@@ -85,12 +85,14 @@ impl Closing {
         }
     }
 
-    /// Every tab of a session is the session.
+    /// Every tab of a session is the session. Not while a change waits for the server: a tab that
+    /// is on its way to another session may come back.
     fn or_session(self, session: &Session) -> Self {
         let Self::Tabs(id, tabs) = &self else {
             return self;
         };
-        match session.windows.iter().all(|tab| tabs.contains(&tab.id)) {
+        let all = session.windows.iter().all(|tab| tabs.contains(&tab.id));
+        match all && session.settled {
             true => Self::Session(id.clone()),
             false => self,
         }

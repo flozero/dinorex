@@ -28,7 +28,11 @@ pub struct WindowMemory {
     pub fullscreen: bool,
 }
 
+/// `None` in tests: they must not write over the file of the user.
 fn path() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
     let folder = match std::env::var_os("XDG_STATE_HOME") {
         Some(folder) => PathBuf::from(folder),
         None => PathBuf::from(std::env::var_os("HOME")?).join(".local/state"),

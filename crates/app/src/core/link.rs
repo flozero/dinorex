@@ -3,7 +3,7 @@
 use super::Core;
 use dinorex_ui::Settings;
 use gpui::Context;
-use rex_client::{ConnectionState, State};
+use rex_client::ConnectionState;
 use std::time::Instant;
 
 /// How the connection is doing.
@@ -52,24 +52,4 @@ impl Core {
         })
         .detach();
     }
-}
-
-/// The sessions that have just lost their last tab. The server keeps them, empty.
-pub fn emptied(before: &State, now: &State) -> Vec<rex_client::SessionId> {
-    let same_server = || {
-        let instance = |state: &State| Some(state.server.as_ref()?.instance_id.clone());
-        instance(before) == instance(now)
-    };
-    if !before.is_connected() || !now.is_connected() || !same_server() {
-        return Vec::new();
-    }
-    let had_tabs = |id| {
-        let session = before.session(id);
-        session.is_some_and(|session| !session.windows.is_empty())
-    };
-    let sessions = now.sessions.iter();
-    sessions
-        .filter(|session| session.windows.is_empty() && had_tabs(&session.id))
-        .map(|session| session.id.clone())
-        .collect()
 }

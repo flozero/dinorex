@@ -77,6 +77,9 @@ pub struct Session {
     /// The tabs, in order.
     #[serde(default, deserialize_with = "or_default")]
     pub windows: Vec<Window>,
+    /// This is what the server has. False while a change made here waits for its answer.
+    #[serde(skip)]
+    pub settled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

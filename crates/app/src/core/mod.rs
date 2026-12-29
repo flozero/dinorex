@@ -6,6 +6,7 @@
 
 mod balance;
 mod closing;
+mod emptied;
 mod link;
 mod programs;
 mod screens;
@@ -38,6 +39,7 @@ pub struct Core {
     results: tab::Results,
     screens: screens::Screens,
     link: link::Link,
+    emptied: emptied::Emptied,
     splits: balance::Splits,
     /// When things were closed, and how many of them each time. For Undo Close.
     closed: Vec<(Instant, usize)>,
@@ -61,8 +63,7 @@ pub enum ServerStart {
 impl EventEmitter<Update> for Core {}
 
 impl Core {
-    pub fn start(cx: &mut App) -> Result<Entity<Self>> {
-        let options = Options::default();
+    pub fn start(options: Options, cx: &mut App) -> Result<Entity<Self>> {
         let socket = options.socket.clone();
         let (rex, mut updates) = Rex::start(options)?;
         let core = cx.new(|_| Self {
@@ -74,6 +75,7 @@ impl Core {
             results: Default::default(),
             screens: Default::default(),
             link: Default::default(),
+            emptied: Default::default(),
             splits: Default::default(),
             closed: Default::default(),
             created: Default::default(),
@@ -217,7 +219,7 @@ impl Core {
             self.saw_everything(cx);
         }
         if Settings::get(cx).close_empty_sessions {
-            for session in link::emptied(&before, &self.state) {
+            for session in self.emptied.update(&before, &self.state) {
                 self.close_empty(&session);
             }
         }

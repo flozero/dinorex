@@ -15,11 +15,17 @@ use rustix::process::{Pid, Signal, kill_process};
 /// Everything of the server lives in its own folder: never the user's server or files.
 pub struct Server {
     pub folder: PathBuf,
+    /// Options of the `rex` command, such as limits.
+    options: &'static [&'static str],
     process: Option<Child>,
 }
 
 impl Server {
     pub fn start() -> Self {
+        Self::with(&[])
+    }
+
+    pub fn with(options: &'static [&'static str]) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("dinorex-test-{}-{number}", std::process::id());
@@ -37,6 +43,7 @@ impl Server {
         std::fs::write(folder.join("init.lua"), "-- empty\n").unwrap();
         let mut server = Server {
             folder,
+            options,
             process: None,
         };
         server.run();
@@ -58,6 +65,7 @@ impl Server {
             .arg(folder.join("state"))
             .arg("--config")
             .arg(folder.join("init.lua"))
+            .args(self.options)
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
             .env("LANG", "C.UTF-8")
