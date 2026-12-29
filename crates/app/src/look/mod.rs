@@ -244,12 +244,10 @@ impl QuickLook {
     fn open(&self, window: &mut Window, cx: &mut Context<Self>) {
         let (place, item) = (self.place.clone(), self.item().clone());
         self.close(window, cx);
-        match item {
-            Target::Address(address) => cx.open_url(&address),
-            Target::File { path, .. } => self.workspace.update(cx, |workspace, cx| {
-                workspace.open_in_app(&place, &path, cx);
-            }),
-        }
+        self.workspace.update(cx, |workspace, cx| match item {
+            Target::Address(address) => workspace.open_address(&place, &address, cx),
+            Target::File { path, .. } => workspace.open_in_app(&place, &path, cx),
+        });
     }
 }
 

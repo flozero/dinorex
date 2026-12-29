@@ -26,6 +26,7 @@ mod server_view;
 mod shell;
 mod sidebar;
 mod tab_parts;
+mod tunnels;
 mod window_frame;
 mod window_mover;
 mod windows;
@@ -84,6 +85,7 @@ fn start(options: Options, launches: Launches) {
 fn open(memory: Memory, server: rex_client::Options, folder: Option<PathBuf>, cx: &mut App) {
     drag::init(cx);
     files::init(files::Places::of_the_user(), cx);
+    tunnels::init(cx);
     match Core::start(server, cx) {
         Ok(core) => {
             core.update(cx, |core, _| core.folder_to_open = folder);

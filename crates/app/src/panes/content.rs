@@ -186,7 +186,12 @@ impl PaneContent {
         cx: &mut Context<Self>,
     ) {
         match event {
-            TerminalEvent::Open(Target::Address(address)) => cx.open_url(address),
+            TerminalEvent::Open(Target::Address(address)) => {
+                let place = self.place();
+                self.workspace.update(cx, |workspace, cx| {
+                    workspace.open_address(&place, address, cx)
+                });
+            }
             TerminalEvent::Open(Target::File { path, .. }) => cx.open_with_system(path),
             TerminalEvent::OpenElsewhere(path) => {
                 let place = self.place();

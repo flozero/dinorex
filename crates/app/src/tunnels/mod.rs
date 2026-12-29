@@ -1,0 +1,206 @@
+//! Ports of the server that programs of this computer reach, as `ssh -L` does. They close with
+//! the app.
+
+mod address;
+mod page;
+
+use crate::actions::Args;
+use crate::failure;
+use crate::files::Place;
+use crate::workspace::Workspace;
+use address::Address;
+use dinorex_ui::{Notice, NoticeKind};
+use gpui::{App, AppContext, ClipboardItem, Context, Entity, Global, Window};
+use page::ForwardPage;
+use rex_client::{Listen, Reply, Rex, Route, SessionId, Target, Tunnel, TunnelPhase};
+
+/// A port of the server that is open here.
+pub struct Forward {
+    pub id: usize,
+    pub host: String,
+    pub port: u16,
+    /// Dropping it closes the port.
+    tunnel: Tunnel,
+}
+
+impl Forward {
+    /// The port on this computer.
+    pub fn local_port(&self) -> Option<u16> {
+        let address = self.tunnel.state().address;
+        address.rsplit(':').next()?.parse().ok()
+    }
+
+    /// The server is not there for now.
+    pub fn is_waiting(&self) -> bool {
+        self.tunnel.state().phase == TunnelPhase::Waiting
+    }
+
+    fn address(&self) -> Address {
+        Address::of_port(&self.host, self.port)
+    }
+}
+
+#[derive(Default)]
+pub struct Tunnels {
+    open: Vec<Forward>,
+    count: usize,
+}
+
+struct Shared(Entity<Tunnels>);
+
+impl Global for Shared {}
+
+pub fn init(cx: &mut App) {
+    let tunnels = cx.new(|_| Tunnels::default());
+    cx.set_global(Shared(tunnels));
+}
+
+pub fn shared(cx: &App) -> &Entity<Tunnels> {
+    &cx.global::<Shared>().0
+}
+
+impl Tunnels {
+    pub fn open(&self) -> &[Forward] {
+        &self.open
+    }
+
+    fn find(&self, address: &Address) -> Option<&Forward> {
+        let mut open = self.open.iter();
+        open.find(|forward| forward.host == address.host && forward.port == address.port)
+    }
+
+    fn close(&mut self, id: usize, cx: &mut Context<Self>) {
+        self.open.retain(|forward| forward.id != id);
+        cx.notify();
+    }
+
+    /// Keeps the port open, until someone closes it.
+    fn add(&mut self, address: &Address, tunnel: Tunnel, cx: &mut Context<Self>) {
+        self.count += 1;
+        let id = self.count;
+        let mut follower = tunnel.follow();
+        self.open.push(Forward {
+            id,
+            host: address.host.clone(),
+            port: address.port,
+            tunnel,
+        });
+        cx.notify();
+        cx.spawn(async move |tunnels, cx| {
+            while let Some(state) = follower.changed().await {
+                if state.phase == TunnelPhase::Closed {
+                    break;
+                }
+                if tunnels.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
+            }
+            let _ = tunnels.update(cx, |tunnels, cx| tunnels.close(id, cx));
+        })
+        .detach();
+    }
+}
+
+pub fn same_computer(_: &Args, w: &Workspace, cx: &App) -> Option<&'static str> {
+    let is_here = Place::current(w, cx)?.is_here(w, cx);
+    is_here.then_some("The ports of this server are on this computer already.")
+}
+
+pub fn none_open(_: &Args, _: &Workspace, cx: &App) -> Option<&'static str> {
+    let is_empty = shared(cx).read(cx).open.is_empty();
+    is_empty.then_some("No port is forwarded.")
+}
+
+pub fn forward(w: &mut Workspace, _: &Args, window: &mut Window, cx: &mut Context<Workspace>) {
+    let page = ForwardPage::to_open(w, window, cx);
+    w.toggle_page(page, None, window, cx);
+}
+
+pub fn close(w: &mut Workspace, _: &Args, window: &mut Window, cx: &mut Context<Workspace>) {
+    let page = ForwardPage::to_close(w, window, cx);
+    w.toggle_page(page, None, window, cx);
+}
+
+/// The same number here is the simplest. Another program can have it: then any free one does.
+fn open_tunnel(rex: &Rex, session: &SessionId, address: &Address, port: u16) -> Reply<Tunnel> {
+    let target = Target::Port {
+        host: address.host.clone(),
+        port: address.port,
+    };
+    let listen = Listen::port(port);
+    rex.open_tunnel(session, Route::ToServer { listen, target })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum After {
+    /// Only says that the port is open.
+    Tell,
+    OpenBrowser,
+}
+
+impl Workspace {
+    /// Opens a web or mail address with the app of the desktop. One of the server itself means
+    /// nothing on another computer: its port is forwarded first.
+    pub fn open_address(&mut self, place: &Place, address: &str, cx: &mut Context<Self>) {
+        let of_server = Address::of_loopback(address).filter(|_| !place.is_here(self, cx));
+        match of_server {
+            Some(address) => self.forward(&place.session, address, After::OpenBrowser, cx),
+            None => cx.open_url(address),
+        }
+    }
+
+    fn forward(
+        &mut self,
+        session: &SessionId,
+        address: Address,
+        after: After,
+        cx: &mut Context<Self>,
+    ) {
+        let known = shared(cx).read(cx).find(&address);
+        if let Some(port) = known.and_then(Forward::local_port) {
+            return tell_open(&address, port, after, cx);
+        }
+        let rex = self.core().read(cx).rex().clone();
+        let session = session.clone();
+        cx.spawn(async move |_, cx| {
+            let tunnel = match open_tunnel(&rex, &session, &address, address.port).await {
+                Ok(tunnel) => Ok(tunnel),
+                Err(_) => open_tunnel(&rex, &session, &address, 0).await,
+            };
+            cx.update(|cx| {
+                let tunnel = match tunnel {
+                    Ok(tunnel) => tunnel,
+                    Err(error) => return failure::tell_copy("Port Not Forwarded", &error, cx),
+                };
+                let tunnels = shared(cx).clone();
+                let port = tunnels.update(cx, |tunnels, cx| {
+                    tunnels.add(&address, tunnel, cx);
+                    tunnels.open.last().and_then(Forward::local_port)
+                });
+                if let Some(port) = port {
+                    tell_open(&address, port, after, cx);
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+fn tell_open(address: &Address, port: u16, after: After, cx: &mut App) {
+    let link = address.link(port);
+    let title = format!("Port {} Is Open Here", address.port);
+    let copied = link.clone();
+    let mut notice = Notice::new(NoticeKind::Done, title)
+        .detail(link.clone())
+        .about("tunnels")
+        .button("Copy Link", move |_, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+        });
+    match after {
+        After::OpenBrowser => cx.open_url(&link),
+        After::Tell => {
+            notice = notice.button("Open", move |_, cx| cx.open_url(&link));
+        }
+    }
+    crate::shell::notify(notice, cx);
+}

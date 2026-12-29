@@ -9,6 +9,7 @@ use crate::blocks::{self, NewBlock};
 use crate::files;
 use crate::look;
 use crate::palette::{ActionList, BlockActions, GoTo, InsertPath};
+use crate::tunnels;
 use crate::workspace::Workspace;
 use dinorex_term_view::{self as term, TerminalView};
 use rex_client::Toward::{Down, Left, Right, Up};
@@ -174,6 +175,8 @@ pub const ACTIONS: &[Action] = &[
     action("pane.insert_path", "Insert Path…", Category::Pane, "file folder name write", InsertPath::open).needs(&[Server, Terminal]).opens_page(),
     action("pane.insert_file", "Insert File…", Category::Pane, "path choose attach upload", insert_file).needs(&[Terminal]),
     action("client.quick_look", "Quick Look", Category::Pane, "preview show file image link", look::toggle).needs(&[Terminal]),
+    action("client.host.forward_port", "Forward Port…", Category::App, "tunnel localhost open web browser ssh", tunnels::forward).needs(&[Server, Pane]).only_if(tunnels::same_computer).opens_page(),
+    action("client.host.close_port_forward", "Close Port Forward…", Category::App, "tunnel stop", tunnels::close).only_if(tunnels::none_open).opens_page(),
     action("dinorex.file.open", "Open File…", Category::Pane, "folder viewer browser path show", files::open).needs(&[Server, Pane]).opens_page(),
     action("dinorex.file.download", "Download File…", Category::Pane, "copy save folder", files::download).needs(&[Server, Pane]).only_if(files::same_computer).opens_page(),
     action("dinorex.file.upload", "Upload Files…", Category::Pane, "copy send folder", files::upload).needs(&[Server, Pane]).only_if(files::same_computer),

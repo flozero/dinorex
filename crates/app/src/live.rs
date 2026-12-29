@@ -17,6 +17,7 @@ mod hints;
 mod keys;
 mod palette;
 mod remote;
+mod tunnels;
 
 use crate::actions;
 use crate::core::Core;
@@ -71,6 +72,7 @@ impl<'a> TestApp<'a> {
                 drags: copies.join("drags"),
             };
             crate::files::init(places, cx);
+            crate::tunnels::init(cx);
             let core = Core::start(options, cx).unwrap();
             crate::keymap::start(&core, file, cx);
             crate::remote::start(&core, cx);
