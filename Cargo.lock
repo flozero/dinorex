@@ -1204,6 +1204,12 @@ name = "dinorex-term"
 version = "0.0.0"
 dependencies = [
  "ghostty-vt",
+ "log",
+ "memchr",
+ "rex-client",
+ "rustix",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1854,6 +1860,7 @@ dependencies = [
  "dirs 6.0.0",
  "ghostty-vt-sys",
  "int-enum",
+ "png 0.18.1",
 ]
 
 [[package]]

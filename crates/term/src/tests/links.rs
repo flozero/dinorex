@@ -1,0 +1,79 @@
+use super::*;
+use crate::*;
+
+fn link_at(screen: &Screen, x: f64, y: f64) -> Option<Link> {
+    screen.spot(Position { x, y }).unwrap()?.link(None)
+}
+
+fn span(row: i32, columns: std::ops::Range<u16>) -> Span {
+    Span { row, columns }
+}
+
+#[test]
+fn an_address_is_whole_over_wrapped_rows() {
+    let mut screen = screen("see https://example.com/a/long/path now");
+    let expected = Link {
+        target: Target::Address("https://example.com/a/long/path".into()),
+        text: "https://example.com/a/long/path".into(),
+        spans: vec![span(0, 4..20), span(1, 0..15)],
+    };
+    for (x, y) in [(5.0, 0.5), (19.9, 0.5), (3.0, 1.5)] {
+        assert_eq!(link_at(&screen, x, y).as_ref(), Some(&expected));
+    }
+    assert_eq!(link_at(&screen, 1.0, 0.5), None);
+    assert_eq!(link_at(&screen, 16.5, 1.5), None);
+    assert_eq!(link_at(&screen, 25.0, 0.5), None);
+    // Its start is above the view.
+    screen.write(b"\r\n1\r\n2\r\n3\r\n4");
+    let link = link_at(&screen, 3.0, 0.5).unwrap();
+    assert_eq!(link.spans, [span(-1, 4..20), span(0, 0..15)]);
+}
+
+#[test]
+fn a_program_marks_links_over_several_rows() {
+    let open = "\x1b]8;;https://example.com/x\x1b\\";
+    let close = "\x1b]8;;\x1b\\";
+    let screen = screen(&format!("a {open}first{close}\r\n  {open}second{close} b"));
+    let link = link_at(&screen, 3.5, 1.5).unwrap();
+    assert_eq!(link.target, Target::Address("https://example.com/x".into()));
+    assert_eq!(link.text, "firstsecond");
+    assert_eq!(link.spans, [span(0, 2..7), span(1, 2..8)]);
+    assert!(!link.is_misleading());
+    assert_eq!(link_at(&screen, 0.5, 0.5), None);
+}
+
+#[test]
+fn a_text_that_lies_is_seen() {
+    let screen = screen("\x1b]8;;https://evil.org\x1b\\example.com\x1b]8;;\x1b\\");
+    assert!(link_at(&screen, 1.0, 0.5).unwrap().is_misleading());
+}
+
+#[test]
+fn files_need_a_folder_of_this_machine() {
+    let mut screen = screen("cat Cargo.toml:3\r\n\x1b]8;;file:///tmp\x1b\\there\x1b]8;;\x1b\\");
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let spot = screen.spot(Position { x: 6.0, y: 0.5 }).unwrap().unwrap();
+    assert_eq!(spot.link(None), None);
+    let link = spot.link(Some(folder)).unwrap();
+    let file = |path: std::path::PathBuf, line| Target::File {
+        path,
+        line,
+        column: None,
+    };
+    assert_eq!(link.target, file(folder.join("Cargo.toml"), Some(3)));
+    assert_eq!(link.spans, [span(0, 4..16)]);
+    let spot = screen.spot(Position { x: 1.0, y: 1.5 }).unwrap().unwrap();
+    assert_eq!(spot.link(None), None);
+    assert_eq!(
+        spot.link(Some(folder)).unwrap().target,
+        file("/tmp".into(), None)
+    );
+    screen.write(b"\r\n");
+}
+
+#[test]
+fn wide_characters_keep_the_columns_right() {
+    let screen = screen("\u{6587}\u{ff1a}https://a.b\u{3002}");
+    let link = link_at(&screen, 6.0, 0.5).unwrap();
+    assert_eq!(link.spans, [span(0, 4..15)]);
+}

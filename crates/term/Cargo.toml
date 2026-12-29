@@ -6,4 +6,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-ghostty-vt.workspace = true
+ghostty-vt = { workspace = true, features = ["png"] }
+log = "0.4"
+rex-client = { path = "../rex-client" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+memchr = "2"
+rustix = { version = "1", features = ["process", "time"] }
+serde_json = "1"
