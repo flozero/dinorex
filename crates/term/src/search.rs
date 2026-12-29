@@ -56,7 +56,7 @@ pub(crate) enum Progress {
 /// How a new search starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Start {
-    /// Goes to the newest match.
+    /// Goes to the newest match, or to the one that is already chosen.
     AtNewest,
     /// Chooses the newest match, but leaves the view where it is.
     Quiet,
@@ -204,7 +204,7 @@ impl Searcher {
             _ if matches.is_empty() => (None, false),
             Some((from, toward)) => (Some(list.next(from.or(here), toward)?), true),
             None => match (here, self.start) {
-                (Some(here), _) => (Some(list.nearest(here)?), false),
+                (Some(here), start) => (Some(list.nearest(here)?), start == Start::AtNewest),
                 (None, Start::Unchosen) => (None, false),
                 (None, start) => (Some(0), start == Start::AtNewest),
             },

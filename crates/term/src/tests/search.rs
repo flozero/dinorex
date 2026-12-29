@@ -216,9 +216,12 @@ fn starts_from_the_selected_text() {
         .press(at(0.1), Default::default(), Duration::ZERO)
         .unwrap();
     screen.drag(at(0.9), false).unwrap();
+    // It is still found from there.
+    screen.scroll(ScrollTo::Row(15.0)).unwrap();
     screen.search_from_selection(&"7".into()).unwrap();
     finish(&mut screen);
     assert_eq!(found(&mut screen), (3, Some(3)));
-    assert_eq!(marks(&mut screen)[1], "[0-1]");
-    assert_eq!(screen.frame().unwrap().scroll.top, 5.0);
+    let (frame, marks) = (screen.frame().unwrap(), marks(&mut screen));
+    let row = marks.iter().position(|marks| marks == "[0-1]").unwrap();
+    assert_eq!(texts(&frame)[row], "7");
 }
