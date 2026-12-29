@@ -76,7 +76,7 @@ impl Sidebar {
         };
 
         let icon = metrics.sidebar_icon;
-        let icons = deck(tab, icon, window, cx);
+        let icons = deck(tab, state.selected, icon, window, cx);
         let text_x = metrics.sidebar_title_x + deck_extra(tab, icon, cx);
         let asked = self.workspace.read(cx).asked_about(&named);
         let shortcut = shown_shortcut(part(&tab.key, "shortcut"), state.shortcut, window, cx);

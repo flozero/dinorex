@@ -116,6 +116,8 @@ pub struct Settings {
     pub tabs_fill_space: bool,
     /// Pane icons shown by one tab, 0 to 5.
     pub tab_icon_count: usize,
+    pub tab_icon_colors: IconColors,
+    pub shell_icon: ShellIcon,
     pub scroll_blocked_message: bool,
     pub sidebar_width: Pixels,
     pub sidebar_text_size: Pixels,
@@ -225,6 +227,8 @@ pub struct Settings {
     pub selection_background: SelectionColor,
     pub selection_rounded: bool,
 
+    /// The name of the program and its folder, instead of the title that a shell sets.
+    pub generated_titles: bool,
     /// Where the shell of a new session starts. Empty: where the server wants.
     pub new_session_folder: SharedString,
     /// Runs in new terminals instead of the shell of the user. Empty: the shell.
@@ -260,6 +264,8 @@ impl Default for Settings {
             back_forward_buttons: false,
             tabs_fill_space: false,
             tab_icon_count: 5,
+            tab_icon_colors: IconColors::default(),
+            shell_icon: ShellIcon::default(),
             scroll_blocked_message: true,
             sidebar_width: px(240.),
             sidebar_text_size: px(13.),
@@ -343,6 +349,7 @@ impl Default for Settings {
             selection_background: SelectionColor::default(),
             selection_rounded: false,
 
+            generated_titles: true,
             new_session_folder: SharedString::default(),
             shell_command: SharedString::default(),
 

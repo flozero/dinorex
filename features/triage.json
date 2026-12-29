@@ -370,7 +370,7 @@
  "action:action-client-setting-interface-tabs-color": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-interface-tabs-count": {
   "lot": 4,
@@ -380,7 +380,7 @@
  "action:action-client-setting-interface-tabs-shell-icon-theme": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-interface-toolbar-auto-hide-toolbar": {
   "lot": 4,
@@ -632,7 +632,7 @@
  "action:action-client-setting-terminal-titles-prefer-generated": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-terminal-typography-font": {
   "lot": 4,
@@ -1371,7 +1371,7 @@
   "lot": 4,
   "same_as": "setting:setting-tab-icons-shell-icon-theme",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:05f0bd638e": {
   "lot": 1,
@@ -2693,7 +2693,7 @@
   "lot": 4,
   "same_as": "setting:setting-tab-icons-show-tab-icons",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:50ea1f113f": {
   "lot": "server",
@@ -8002,7 +8002,7 @@
   "lot": 4,
   "same_as": "setting:setting-titles-prefer-generated-titles",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:2f9435b57c": {
   "lot": 4,
@@ -8503,7 +8503,7 @@
   "lot": 4,
   "same_as": "setting:setting-tab-icons-show-tab-icons",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:7998dd98ee": {
   "lot": 4,
@@ -10116,7 +10116,7 @@
  "setting:setting-tab-icons-shell-icon-theme": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-tab-icons-show-tab-icons": {
   "lot": 4,
@@ -10126,7 +10126,7 @@
  "setting:setting-tab-icons-use-color-for-tab-icons": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-tailscale-control-server": {
   "lot": 5,
@@ -10161,7 +10161,7 @@
  "setting:setting-titles-prefer-generated-titles": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-toolbar-toolbar-behavior": {
   "lot": 4,

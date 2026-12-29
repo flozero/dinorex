@@ -128,13 +128,13 @@ impl Core {
         let socket = options.socket.clone();
         let same_computer = options.same_computer;
         let (rex, mut updates) = Rex::start(options)?;
-        let core = cx.new(|_| Self {
+        let core = cx.new(|cx| Self {
             state: rex.state(),
             rex,
             socket,
             same_computer,
             home: std::env::var("HOME").unwrap_or_default(),
-            shell_titles: Default::default(),
+            shell_titles: titles::ShellTitles::new(!Settings::get(cx).generated_titles),
             marks,
             shown,
             recent: Default::default(),
@@ -155,8 +155,10 @@ impl Core {
         core.update(cx, |core, cx| {
             core.cut(cx);
             cx.observe_global::<Settings>(|core, cx| {
-                let shown = Shown::new(Settings::get(cx));
-                if std::mem::replace(&mut core.shown, shown) != shown {
+                let settings = Settings::get(cx);
+                let (shown, titles) = (Shown::new(settings), !settings.generated_titles);
+                let titles_before = std::mem::replace(&mut core.shell_titles.are_shown, titles);
+                if std::mem::replace(&mut core.shown, shown) != shown || titles_before != titles {
                     cx.notify();
                 }
             })

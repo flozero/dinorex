@@ -108,6 +108,23 @@ choices! {
         Right = "right", "Right";
     }
 
+    /// The tabs whose icons keep their colors. The other icons are grey.
+    pub enum IconColors {
+        #[default]
+        Always = "always", "Always";
+        ActivePane = "active_panes", "In the active pane";
+        ActiveTab = "active_tabs", "On the active tab";
+        Never = "never", "Never";
+    }
+
+    /// The colors of the icon of a shell.
+    pub enum ShellIcon {
+        #[default]
+        Own = "default", "Its own";
+        Theme = "theme", "Theme";
+        Accent = "theme_accent", "Accent";
+    }
+
     /// When the bar of tabs and the headers of panes are on screen.
     pub enum ShownWhen {
         #[default]

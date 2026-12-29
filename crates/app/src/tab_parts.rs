@@ -3,8 +3,8 @@
 use crate::core::{Activity, Badge, Tab};
 use crate::workspace::Workspace;
 use dinorex_ui::{
-    FadingText, Icon, Motion, Settings, Theme, Tile, Tooltip, deck_width, fading_text, hop, keycap,
-    marquee, tile_deck, working,
+    FadingText, Icon, IconColors, Motion, Settings, Theme, Tooltip, deck_width, fading_text, hop,
+    keycap, marquee, tile_deck, working,
 };
 use gpui::{
     AnyElement, App, Div, ElementId, Entity, Hsla, Pixels, SharedString, Stateful, Window, div,
@@ -37,9 +37,18 @@ pub fn part(key: &SharedString, name: &'static str) -> ElementId {
     (ElementId::from(key.clone()), name).into()
 }
 
-fn tiles<'a>(tab: &'a Tab, cx: &App) -> &'a [Tile] {
-    let most = Settings::get(cx).tab_icon_count;
-    &tab.tiles[..tab.tiles.len().min(most)]
+fn tile_count(tab: &Tab, cx: &App) -> usize {
+    tab.tiles.len().min(Settings::get(cx).tab_icon_count)
+}
+
+/// How many of the icons of a tab keep their colors. The active pane is the first.
+fn in_color(colors: IconColors, selected: bool) -> usize {
+    match colors {
+        IconColors::Always => usize::MAX,
+        IconColors::ActiveTab if selected => usize::MAX,
+        IconColors::ActivePane if selected => 1,
+        _ => 0,
+    }
 }
 
 /// One color for all that waits for a look, as in the Mac app.
@@ -52,25 +61,32 @@ pub fn badge_color(badge: Badge, cx: &App) -> Hsla {
 }
 
 /// The icons of a tab. They jump while its program needs the user.
-pub fn deck(tab: &Tab, size: Pixels, window: &mut Window, cx: &mut App) -> Div {
+pub fn deck(tab: &Tab, selected: bool, size: Pixels, window: &mut Window, cx: &mut App) -> Div {
     let jumps = tab.needs_user() && Settings::get(cx).scroll_blocked_message;
     let height = match jumps {
         true => hop(part(&tab.key, "hop"), window, cx),
         false => px(0.),
     };
-    still_deck(tab, size, cx).bottom(height)
+    still_deck(tab, selected, size, cx).bottom(height)
 }
 
-pub fn still_deck(tab: &Tab, size: Pixels, cx: &App) -> Div {
+pub fn still_deck(tab: &Tab, selected: bool, size: Pixels, cx: &App) -> Div {
     let badge = tab.badge.map(|badge| badge_color(badge, cx));
-    tile_deck(tiles(tab, cx), size, badge, cx)
+    let in_color = in_color(Settings::get(cx).tab_icon_colors, selected);
+    let theme = Theme::get(cx);
+    let tiles = tab.tiles.iter().take(tile_count(tab, cx)).enumerate();
+    let tiles = tiles.map(|(index, tile)| match index < in_color {
+        true => *tile,
+        false => tile.grey(theme),
+    });
+    tile_deck(&tiles.collect::<Vec<_>>(), size, badge, cx)
 }
 
 /// How much wider the icons are than a single one.
 pub fn deck_extra(tab: &Tab, size: Pixels, cx: &App) -> Pixels {
     /// What a dot without an icon takes, with the space after it.
     const DOT_ALONE: Pixels = px(12.);
-    let width = match tiles(tab, cx).len() {
+    let width = match tile_count(tab, cx) {
         0 if tab.badge.is_some() => DOT_ALONE,
         // The title goes where the icon was, and a little further from the edge.
         0 => px(-4.),
@@ -159,4 +175,18 @@ pub fn close_button(
             }
         })
         .child(Icon::Close.view(px(10.)).text_color(color))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_icons_that_keep_their_colors() {
+        let counts = |colors| [true, false].map(|selected| in_color(colors, selected).min(3));
+        assert_eq!(counts(IconColors::Always), [3, 3]);
+        assert_eq!(counts(IconColors::ActiveTab), [3, 0]);
+        assert_eq!(counts(IconColors::ActivePane), [1, 0]);
+        assert_eq!(counts(IconColors::Never), [0, 0]);
+    }
 }

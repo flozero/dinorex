@@ -82,7 +82,7 @@ impl TabView<'_> {
             .bg(surfaces.tab_divider.opacity(divider));
 
         let icon = shows_icon(self.width);
-        let icons = deck(self.tab, metrics.tab_icon, window, cx);
+        let icons = deck(self.tab, self.selected, metrics.tab_icon, window, cx);
         let text_x = match icon {
             true => {
                 px(41.5) - (px(16.) - metrics.tab_icon) * 1.3
@@ -215,7 +215,7 @@ pub fn leaving_tab(tab: &Tab, selected: bool, progress: f32, cx: &App) -> AnyEle
         .pr(TEXT_END)
         .text_role(TextRole::Row)
         .text_color(ink.text)
-        .child(still_deck(tab, metrics.tab_icon, cx))
+        .child(still_deck(tab, selected, metrics.tab_icon, cx))
         .child(
             div()
                 .flex_1()

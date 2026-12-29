@@ -45,17 +45,35 @@ impl Title {
 /// Shells set a title too, often the user, the machine and the folder, and it stays there while
 /// a program runs. This remembers the shell's title of each pane, to tell it from a program's.
 #[derive(Default)]
-pub struct ShellTitles(HashMap<BlockId, String>);
+pub struct ShellTitles {
+    of_blocks: HashMap<BlockId, String>,
+    /// The user wants to see them.
+    pub are_shown: bool,
+}
 
 impl ShellTitles {
+    pub fn new(are_shown: bool) -> Self {
+        Self {
+            are_shown,
+            ..Self::default()
+        }
+    }
+
     pub fn update(&mut self, state: &State) {
-        self.0.retain(|block, _| state.blocks.contains_key(block));
+        self.of_blocks
+            .retain(|block, _| state.blocks.contains_key(block));
         for (block, status) in &state.blocks {
             let shell = status.process.as_ref().is_some_and(programs::is_shell);
-            if shell && self.0.get(block) != Some(&status.title) {
-                self.0.insert(block.clone(), status.title.clone());
+            if shell && self.of_blocks.get(block) != Some(&status.title) {
+                self.of_blocks.insert(block.clone(), status.title.clone());
             }
         }
+    }
+
+    /// Whether the title of the block is one to show.
+    fn takes(&self, block: &BlockId, status: &BlockStatus) -> bool {
+        let is_shown = self.are_shown && !status.title.trim().is_empty();
+        is_shown || self.is_from_program(block, status)
     }
 
     fn is_from_program(&self, block: &BlockId, status: &BlockStatus) -> bool {
@@ -63,7 +81,7 @@ impl ShellTitles {
         let in_shell = status.process.as_ref().is_none_or(programs::is_shell);
         !title.is_empty()
             && !in_shell
-            && self.0.get(block) != Some(&status.title)
+            && self.of_blocks.get(block) != Some(&status.title)
             && !looks_like_a_prompt(title)
     }
 }
@@ -96,7 +114,7 @@ pub fn title(
         Some(user) => format!("{name} ({user})"),
         None => name,
     };
-    if shells.is_from_program(&block.id, status) {
+    if shells.takes(&block.id, status) {
         return Title::new(with_user(status.title.trim().to_owned()));
     }
     let name = program_name(status).unwrap_or_else(|| block.label.clone());
@@ -305,6 +323,15 @@ mod tests {
             plain(&label, &running("nvim", "main.rs"), &shells),
             "main.rs"
         );
+    }
+
+    #[test]
+    fn the_title_of_a_shell_shows_when_the_user_wants_it() {
+        let shells = ShellTitles::new(true);
+        let label = block("shell");
+        let shown = |title| plain(&label, &running("bash", title), &shells);
+        assert_eq!(shown("me@pc: ~/my app"), "me@pc: ~/my app");
+        assert_eq!(shown(" "), "bash ~/my app");
     }
 
     #[test]
