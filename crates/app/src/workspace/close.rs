@@ -219,7 +219,7 @@ impl Workspace {
         if closed == 0 || undo.is_zero() {
             return;
         }
-        core.update(cx, |core, _| core.note_closed(closed));
+        core.update(cx, |core, cx| core.note_closed(&session.id, closed, cx));
         let workspace = cx.weak_entity();
         let notice = Notice::new(NoticeKind::Info, format!("{name} Closed"))
             .about(CLOSED)

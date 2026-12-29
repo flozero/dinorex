@@ -10,7 +10,7 @@ use crate::actions::{self, Run};
 use crate::core::Core;
 use crate::shell::Shell;
 use crate::windows::{self, Memory, WindowMemory};
-use crate::workspace::Workspace;
+use crate::workspace::{Closing, Workspace};
 use dinorex_ui::{AnimationStyle, Settings};
 use gpui::{AnyWindowHandle, Context, Entity, TestAppContext, Window};
 use rex_client::*;
@@ -206,4 +206,65 @@ fn a_session_goes_away_once_its_only_tab_has_moved(cx: &mut TestAppContext) {
     assert_eq!(TestApp::server_tabs(&rex, &from), None);
     assert_eq!(TestApp::server_tabs(&rex, &to).unwrap().len(), 2);
     assert_eq!(app.tab(0), moved);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_closed_tab_can_come_back_after_the_end_of_the_last_one(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let session = rex.create_session(None, &cat()).wait().unwrap();
+    let mut app = TestApp::open(&server.socket(), vec![showing(&session)], cx);
+    app.wait("the session", |state| state.session(&session).is_some());
+    app.run(0, "tab.new");
+    app.wait("the new tab", |state| {
+        let session = state.session(&session).unwrap();
+        session.settled && session.windows.len() == 2
+    });
+    app.rest();
+    let tabs = TestApp::server_tabs(&rex, &session).unwrap();
+
+    app.run(0, "tab.close");
+    app.rest();
+    if app.workspace(0, |workspace, _, _| workspace.close_card().is_some()) {
+        app.run(0, "tab.close");
+        app.rest();
+    }
+    let [last] = &TestApp::server_tabs(&rex, &session).unwrap()[..] else {
+        panic!("one tab must be left");
+    };
+    // As when its program ends.
+    rex.close_window(&session, last, Duration::ZERO).unwrap();
+    app.rest();
+    app.run(0, "session.undo_close");
+    app.rest();
+    let back = TestApp::server_tabs(&rex, &session).expect("the session is gone");
+    assert_eq!(back.len(), 1);
+    assert!(tabs.contains(&back[0]) && back[0] != *last);
+    assert_eq!(app.tab(0), Some(back[0].clone()));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn an_empty_session_goes_away_when_nothing_can_come_back(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let session = rex.create_session(None, &cat()).wait().unwrap();
+    let mut app = TestApp::open(&server.socket(), vec![showing(&session)], cx);
+    app.wait("the session", |state| state.session(&session).is_some());
+    app.run(0, "pane.split.right");
+    app.rest();
+    let pane = app.workspace(0, |workspace, _, cx| workspace.current_pane(cx));
+    let closing = Closing::Panes(session.clone(), vec![pane.unwrap().1]);
+    app.workspace(0, |workspace, _, cx| workspace.close(closing, cx));
+    app.rest();
+    let tabs = TestApp::server_tabs(&rex, &session).unwrap();
+    rex.close_window(&session, &tabs[0], Duration::ZERO)
+        .unwrap();
+    app.rest();
+    assert_eq!(TestApp::server_tabs(&rex, &session), Some(vec![]));
+
+    app.cx.executor().advance_clock(Duration::from_secs(80));
+    app.rest();
+    assert_eq!(TestApp::server_tabs(&rex, &session), None);
 }

@@ -28,7 +28,10 @@ use rex_client::{
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// The server may still be bringing something back when the time for it is over.
+const LATE_UNDO: Duration = Duration::from_secs(10);
 
 pub struct Core {
     rex: Rex,
@@ -82,7 +85,16 @@ impl Core {
             first_ids: Default::default(),
             server_start: Default::default(),
         });
-        core.update(cx, |core, cx| core.cut(cx));
+        core.update(cx, |core, cx| {
+            core.cut(cx);
+            // The server forgets what this client closed: no session has to wait any more.
+            let leave = |core: &mut Self, cx: &mut Context<Self>| {
+                core.emptied.let_go();
+                core.refresh(cx);
+                async {}
+            };
+            cx.on_app_quit(leave).detach();
+        });
         let weak = core.downgrade();
         cx.spawn(async move |cx| {
             while let Some(update) = updates.recv().await {
@@ -128,9 +140,19 @@ impl Core {
         result
     }
 
-    /// Notes that these things were closed together, to bring them back together.
-    pub fn note_closed(&mut self, count: usize) {
+    /// Notes that these things of a session were closed together, to bring them back together.
+    pub fn note_closed(&mut self, session: &SessionId, count: usize, cx: &mut Context<Self>) {
         self.closed.push((Instant::now(), count));
+        let limit = Settings::get(cx).undo_close_limit + LATE_UNDO;
+        let until = cx.background_executor().now() + limit;
+        self.emptied.keep(session.clone(), until);
+        let over = cx.background_executor().timer(limit);
+        cx.spawn(async move |core, cx| {
+            over.await;
+            // It fails only when the app is closing.
+            let _ = core.update(cx, |core, cx| core.refresh(cx));
+        })
+        .detach();
     }
 
     /// Brings back what was closed last. One answer for each thing.
@@ -219,7 +241,8 @@ impl Core {
             self.saw_everything(cx);
         }
         if Settings::get(cx).close_empty_sessions {
-            for session in self.emptied.update(&before, &self.state) {
+            let now = cx.background_executor().now();
+            for session in self.emptied.update(&before, &self.state, now) {
                 self.close_empty(&session);
             }
         }
