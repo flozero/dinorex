@@ -97,6 +97,7 @@ async fn a_key_held_back_does_not_go_to_a_later_connection() {
         action: "block.event".into(),
         error: Error::NotConnected,
     };
+    assert_eq!(updates.recv().await, Some(Update::Changed));
     assert_eq!(updates.recv().await, Some(failed));
 }
 
@@ -137,4 +138,22 @@ async fn a_divider_beside_a_refused_pane_goes_back() {
         }
     };
     timeout(SOON, undone).await.expect("still moved");
+}
+
+#[tokio::test]
+async fn an_answer_says_what_a_pending_id_became() {
+    let (place, _listener) = Place::new("made");
+    let Parts {
+        shared,
+        mut updates,
+        ..
+    } = parts(&place);
+    let made = |id: &str| shared.made(&BlockId::new(id), id, BlockId::new);
+    assert_eq!(made("block:1"), Made::As(BlockId::new("block:1")));
+    assert_eq!(made("pending:block:1"), Made::Waiting);
+    shared.name("pending:block:1", Some("block:1"));
+    shared.name("pending:block:2", None);
+    assert_eq!(made("pending:block:1"), Made::As(BlockId::new("block:1")));
+    assert_eq!(made("pending:block:2"), Made::Refused);
+    assert_eq!(updates.recv().await, Some(Update::Changed));
 }

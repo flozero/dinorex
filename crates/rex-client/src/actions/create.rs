@@ -101,4 +101,15 @@ impl Rex {
         self.act_op(session, Some(change), op)?;
         Ok((window_id, block_id))
     }
+
+    /// What became of the pane with this id. The state can show a new pane before the answer that
+    /// says which one it is. `Update::Changed` comes after each answer.
+    pub fn made_block(&self, block: &BlockId) -> Made<BlockId> {
+        self.shared.made(block, block.as_str(), BlockId::new)
+    }
+
+    /// The same for a window.
+    pub fn made_window(&self, window: &WindowId) -> Made<WindowId> {
+        self.shared.made(window, window.as_str(), WindowId::new)
+    }
 }

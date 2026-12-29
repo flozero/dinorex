@@ -3,11 +3,12 @@
 use super::Room;
 use super::content::{PaneContent, PaneState};
 use super::header::{Look, PaneHeader};
+use super::made::new_ids;
 use super::motion::{PaneMotion, Target};
 use super::places::{Places, Sizes};
 use crate::workspace::{Named, Workspace};
 use gpui::{App, AppContext, Entity, FocusHandle, Window};
-use rex_client::{BlockId, Content, Node, SessionId, Window as Tab, WindowId};
+use rex_client::{BlockId, Node, SessionId, Window as Tab, WindowId};
 use std::collections::HashMap;
 
 pub struct Pane {
@@ -44,7 +45,8 @@ impl TabPanes {
         self.panes.get(block)
     }
 
-    /// Takes what the server says about the tab now.
+    /// Takes what the server says about the tab now. False when it must wait for an answer, with
+    /// everything as before.
     pub fn follow(
         &mut self,
         workspace: &Entity<Workspace>,
@@ -53,8 +55,15 @@ impl TabPanes {
         layout: &Node,
         window: &mut Window,
         cx: &mut App,
-    ) {
-        for (old, new) in renamed(&self.layout, layout) {
+    ) -> bool {
+        let rex = workspace.read(cx).core().read(cx).rex().clone();
+        let [open, wanted] = [&self.layout, layout]
+            .map(|layout| -> Vec<BlockId> { layout.blocks().into_iter().cloned().collect() });
+        let made = |block: &BlockId| rex.made_block(block);
+        let Some(ids) = new_ids(&open, |id| wanted.contains(id), &wanted, made) else {
+            return false;
+        };
+        for (old, new) in ids {
             self.rename(&old, &new, window, cx);
         }
         self.layout = layout.clone();
@@ -102,6 +111,7 @@ impl TabPanes {
                 }
             }
         }
+        true
     }
 
     /// Goes to the current layout in this room.
@@ -177,44 +187,5 @@ impl TabPanes {
             });
             self.panes.insert(new.clone(), pane);
         }
-    }
-}
-
-/// The panes that had an id made here and now have the server's: the new one is at the same place
-/// of the layout. The server's own news about it can come later than the layout.
-fn renamed(old: &Node, new: &Node) -> Vec<(BlockId, BlockId)> {
-    let known = old.blocks();
-    let mut pairs = Vec::new();
-    pair(old, new, &mut pairs);
-    pairs.retain(|(old, new)| old.is_pending() && !new.is_pending() && !known.contains(&new));
-    pairs
-}
-
-fn pair(old: &Node, new: &Node, pairs: &mut Vec<(BlockId, BlockId)>) {
-    match (&old.content, &new.content) {
-        (Content::Block(old), Content::Block(new)) => pairs.push((old.clone(), new.clone())),
-        (Content::Split(old), Content::Split(new)) => {
-            pair(&old.before, &new.before, pairs);
-            pair(&old.after, &new.after, pairs);
-        }
-        _ => {}
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::places::tests::{block, split};
-    use super::*;
-    use rex_client::Direction::Horizontal;
-
-    #[test]
-    fn a_pane_made_here_is_known_again_under_the_servers_id() {
-        let old = split("s", Horizontal, 0.5, block("a"), block("pending:block:1"));
-        let new = split("s", Horizontal, 0.5, block("a"), block("real"));
-        let expected = (BlockId::new("pending:block:1"), BlockId::new("real"));
-        assert_eq!(renamed(&old, &new), [expected]);
-        assert_eq!(renamed(&new, &new), []);
-        // Refused by the server: only the old pane is left.
-        assert_eq!(renamed(&old, &block("a")), []);
     }
 }

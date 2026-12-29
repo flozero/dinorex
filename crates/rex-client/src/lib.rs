@@ -58,7 +58,8 @@
 //!
 //! `split` and `new_window` return before the server knows the pane, with a pending id. It works
 //! everywhere an id does, for the whole life of the client. The state shows the real id as soon
-//! as it is known, and [`Update::Created`] ties the two together.
+//! as it is known, and [`Update::Created`] ties the two together. [`Rex::made_block`] and
+//! [`Rex::made_window`] say it too: nothing else tells which new pane is which.
 //!
 //! Try it: `cargo run -p rex-client --example watch`.
 

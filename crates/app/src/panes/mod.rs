@@ -6,6 +6,7 @@
 mod content;
 mod divider;
 mod header;
+mod made;
 mod motion;
 mod places;
 mod tab;
@@ -20,8 +21,9 @@ use gpui::{
     StyleRefinement, Window, div, prelude::*, px,
 };
 use gpui_base::motion::transition;
+use made::new_ids;
 use motion::PaneFrame;
-use rex_client::{BlockId, Session, WindowId};
+use rex_client::{BlockId, Made, Session, WindowId};
 use std::sync::Arc;
 use tab::TabPanes;
 
@@ -105,34 +107,46 @@ impl PaneArea {
             .as_ref()
             .and_then(|session| Some((session, session.active()?)))
             .and_then(|(session, tab)| Some((session, tab, tab.tiled()?.layout.as_ref()?)));
-        self.shown = found.map(|(_, tab, _)| tab.id.clone());
-        let mut keyboard = None;
+        let shown = found.map(|(_, tab, _)| tab.id.clone());
+
+        let rex = workspace.read(cx).core().read(cx).rex().clone();
+        let made = |id: &WindowId| rex.made_window(id);
+        let open: Vec<_> = self.tabs.iter().map(|tab| tab.id.clone()).collect();
+        let Some(ids) = new_ids(&open, exists, shown.as_slice(), made) else {
+            return;
+        };
+        for (old, new) in ids {
+            if self.drawn.as_ref() == Some(&old) {
+                self.drawn = Some(new.clone());
+            }
+            if let Some(tab) = self.tab(&old) {
+                tab.id = new;
+            }
+        }
+
+        self.shown = shown;
+        // `None`: the keys go where they go now.
+        let mut keyboard = Some(None);
         if let Some((session, tab, layout)) = found {
             if self.tab(&tab.id).is_none() {
-                // A tab made here, which now has the id of the server.
-                let made_here = |old: &&mut TabPanes| old.id.is_pending() && !exists(&old.id);
-                let id = tab.id.clone();
-                match self.tabs.iter_mut().find(made_here) {
-                    Some(old) => {
-                        let old = std::mem::replace(&mut old.id, id.clone());
-                        self.drawn.take_if(|drawn| *drawn == old);
-                        self.drawn.get_or_insert(id);
-                    }
-                    None => self.tabs.push(TabPanes::new(id, layout.clone())),
-                }
+                let panes = TabPanes::new(tab.id.clone(), layout.clone());
+                self.tabs.push(panes);
             }
             if let Some(panes) = self.tab(&tab.id) {
-                panes.follow(&workspace, &session.id, tab, layout, window, cx);
-                keyboard = panes.keyboard(tab, cx);
+                let follows = panes.follow(&workspace, &session.id, tab, layout, window, cx);
+                keyboard = follows.then(|| panes.keyboard(tab, cx));
             }
         }
         for tab in &mut self.tabs {
             tab.set_visible(Some(&tab.id) == self.shown.as_ref(), window, cx);
         }
-        workspace.update(cx, |workspace, cx| {
-            workspace.set_keyboard(keyboard, window, cx)
-        });
-        self.tabs.retain(|tab| exists(&tab.id));
+        if let Some(keyboard) = keyboard {
+            workspace.update(cx, |workspace, cx| {
+                workspace.set_keyboard(keyboard, window, cx)
+            });
+        }
+        self.tabs
+            .retain(|tab| exists(&tab.id) || made(&tab.id) == Made::Waiting);
     }
 
     fn tab(&mut self, id: &WindowId) -> Option<&mut TabPanes> {

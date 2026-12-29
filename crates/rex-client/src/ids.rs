@@ -52,6 +52,16 @@ id! {
     ClientId,
 }
 
+/// What the server made of something created here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Made<Id> {
+    /// It has not answered.
+    Waiting,
+    /// Its id. An id of the server stays itself.
+    As(Id),
+    Refused,
+}
+
 /// An id made here, for something the server has not created yet.
 pub(crate) fn pending(kind: &str, number: u64) -> Arc<str> {
     format!("{PENDING}{kind}:{number}").into()
