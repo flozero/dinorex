@@ -333,9 +333,12 @@ impl Setting {
         }
     }
 
-    /// Whether the search finds it. Every word must be somewhere.
+    /// Whether the search finds it. Every word must be somewhere, the title of its section
+    /// included.
     pub fn matches(&self, search: &str) -> bool {
-        let text = format!("{} {} {}", self.title, self.description, self.words).to_lowercase();
+        let section = section_of(self).map_or("", |section| section.title);
+        let text = [self.title, self.description, self.words, section];
+        let text = text.join(" ").to_lowercase();
         let search = search.to_lowercase();
         search.split_whitespace().all(|word| text.contains(word))
     }
@@ -444,6 +447,8 @@ mod tests {
         let density = find("interface.panes.density").unwrap();
         assert!(density.matches("compact pane"));
         assert!(!density.matches("compact font"));
+        let inactive = find("interface.inactive_panes.content_opacity").unwrap();
+        assert!(inactive.matches("inactive opacity"));
     }
 
     /// Entries of the Mac app without a line here, and why.

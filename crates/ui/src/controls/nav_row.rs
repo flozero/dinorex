@@ -21,6 +21,7 @@ pub fn nav_row(
         icon,
         color,
         label: label.into(),
+        about: None,
         tooltip: None,
         selected: false,
         on_click: None,
@@ -33,12 +34,19 @@ pub struct NavRow {
     icon: Glyph,
     color: u32,
     label: SharedString,
+    about: Option<SharedString>,
     tooltip: Option<SharedString>,
     selected: bool,
     on_click: Option<OnClick>,
 }
 
 impl NavRow {
+    /// A small line under the label.
+    pub fn about(mut self, about: Option<impl Into<SharedString>>) -> Self {
+        self.about = about.map(Into::into);
+        self
+    }
+
     /// For a row without its label.
     pub fn tooltip(mut self, tooltip: Option<impl Into<SharedString>>) -> Self {
         self.tooltip = tooltip.map(Into::into);
@@ -58,7 +66,8 @@ impl NavRow {
 
 impl RenderOnce for NavRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let text = Theme::get(cx).surfaces.text;
+        let surfaces = &Theme::get(cx).surfaces;
+        let (text, quiet) = (surfaces.text, surfaces.text_secondary);
         let tile = div()
             .flex()
             .flex_none()
@@ -68,12 +77,23 @@ impl RenderOnce for NavRow {
             .rounded(px(5.))
             .bg(rgb(self.color))
             .child(self.icon.view(px(13.)).text_color(white()));
+        let height = match self.about {
+            Some(_) => px(42.),
+            None => px(32.),
+        };
+        let about = self.about.map(|about| {
+            div()
+                .text_role(TextRole::Caption)
+                .font_weight(FontWeight::NORMAL)
+                .text_color(quiet)
+                .child(about)
+        });
         div()
             .id(self.id)
             .flex()
             .items_center()
             .gap(px(8.))
-            .h(px(32.))
+            .h(height)
             .px(px(6.))
             .rounded(px(8.))
             .text_role(TextRole::Row)
@@ -92,6 +112,6 @@ impl RenderOnce for NavRow {
             })
             .when_some(self.on_click, |row, on_click| row.on_click(on_click))
             .child(tile)
-            .child(div().truncate().child(self.label))
+            .child(div().truncate().child(self.label).children(about))
     }
 }

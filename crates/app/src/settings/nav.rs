@@ -53,6 +53,10 @@ impl Screen {
         let page = self.page();
         let current = page.parent().unwrap_or(page);
         let is_searching = self.is_searching(cx);
+        let server = match self.core.read(cx).state().is_connected() {
+            true => "Running",
+            false => "Not connected",
+        };
         let mut groups = Vec::new();
         for group in Page::GROUPS {
             let pages = group.iter().copied();
@@ -60,7 +64,9 @@ impl Screen {
             let rows = pages.map(|page| {
                 let (icon, color) = look(page);
                 let label = if only_icons { "" } else { page.title() };
+                let about = (page == Page::Server && !only_icons).then_some(server);
                 nav_row(page.title(), icon, color, label)
+                    .about(about)
                     .tooltip(only_icons.then_some(page.title()))
                     .selected(page == current && !is_searching)
                     .on_click(cx.listener(move |this, _, window, cx| {

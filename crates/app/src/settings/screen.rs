@@ -115,6 +115,8 @@ impl Screen {
         cx.observe_global::<Fonts>(|_, cx| cx.notify()).detach();
         cx.observe_window_bounds(window, |_, _, cx| cx.notify())
             .detach();
+        // The list of pages says whether the server is there.
+        cx.observe(&core, |_, _, cx| cx.notify()).detach();
         let screen = cx.weak_entity();
         let shortcuts = cx.new(|cx| ShortcutsPage::new(screen, window, cx));
         cx.observe(&shortcuts, |_, _, cx| cx.notify()).detach();
