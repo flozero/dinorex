@@ -1,0 +1,331 @@
+//! Paints a frame, from back to front.
+
+use std::ops::Range;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use dinorex_term::{CursorShape, Frame, Image, ImageLayer, Underline};
+use gpui::{
+    App, Bounds, ContentMask, Hsla, Pixels, RenderImage, ShapedLine, TextAlign,
+    TransformationMatrix, Window, fill, outline, point, px, size,
+};
+
+use crate::grid::Grid;
+use crate::row::{self, PlacedGlyph, PlacedSprite, RowDrawing, TextLine, TextLineKind};
+use crate::sprite::Shape;
+
+/// Everything the window needs to paint a frame.
+pub struct Scene {
+    pub frame: Arc<Frame>,
+    pub grid: Grid,
+    /// The drawing of each line of the frame.
+    pub rows: Vec<Rc<RowDrawing>>,
+    /// The pixels of each image of the frame.
+    pub images: Vec<Arc<RenderImage>>,
+    /// `None` when it is the one the app paints behind.
+    pub background: Option<Hsla>,
+    pub selection: Hsla,
+    pub selection_text: Hsla,
+    /// Painted on the selection just after a copy.
+    pub flash: Option<Hsla>,
+    pub cursor: Option<SceneCursor>,
+    /// False while text that blinks is hidden.
+    pub blink_on: bool,
+    /// The cells of the link under the pointer.
+    pub link: Vec<(i32, Range<u16>)>,
+    /// What an input method shows before it sends it.
+    pub preedit: Option<Preedit>,
+    pub foreground: Hsla,
+}
+
+pub struct Preedit {
+    pub text: ShapedLine,
+    /// Where it starts.
+    pub column: u16,
+    pub row: u16,
+}
+
+#[derive(Clone, Copy)]
+pub struct SceneCursor {
+    pub column: u16,
+    pub row: u16,
+    pub wide: bool,
+    pub shape: CursorShape,
+    pub color: Hsla,
+    /// The text under a block.
+    pub text: Hsla,
+}
+
+impl Scene {
+    pub fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        if let Some(background) = self.background {
+            window.paint_quad(fill(bounds, background));
+        }
+        let clip = ContentMask {
+            bounds: self.grid.bounds(),
+        };
+        window.with_content_mask(Some(clip), |window| {
+            self.paint_images(ImageLayer::BelowBackground, window);
+            window.paint_layer(|window| self.paint_backgrounds(window));
+            self.paint_images(ImageLayer::BelowText, window);
+            window.paint_layer(|window| self.paint_selection(window));
+            window.paint_layer(|window| self.paint_text(window, cx));
+            self.paint_images(ImageLayer::AboveText, window);
+            if let Some(flash) = self.flash {
+                window.paint_layer(|window| self.paint_selected(flash, window));
+            }
+            if let Some(cursor) = self.cursor {
+                self.paint_cursor(cursor, window, cx);
+            }
+            self.paint_preedit(window, cx);
+        });
+    }
+
+    fn lines(&self) -> impl Iterator<Item = (i32, &RowDrawing)> {
+        let rows = self.rows.iter().enumerate();
+        rows.map(|(index, row)| (index as i32, row.as_ref()))
+    }
+
+    fn paint_backgrounds(&self, window: &mut Window) {
+        for (row, drawing) in self.lines() {
+            for (columns, color) in &drawing.backgrounds {
+                window.paint_quad(fill(self.grid.cells(columns, row), *color));
+            }
+        }
+    }
+
+    fn paint_selection(&self, window: &mut Window) {
+        self.paint_selected(self.selection, window);
+    }
+
+    fn paint_selected(&self, color: Hsla, window: &mut Window) {
+        for (row, line) in self.frame.lines.iter().enumerate() {
+            if let Some(columns) = &line.selected {
+                window.paint_quad(fill(self.grid.cells(columns, row as i32), color));
+            }
+        }
+    }
+
+    fn paint_text(&self, window: &mut Window, cx: &mut App) {
+        for (row, drawing) in self.lines() {
+            let selected = self.frame.lines[row as usize].selected.clone();
+            let color = |column: u16, color: Hsla| match &selected {
+                Some(selected) if selected.contains(&column) => self.selection_text,
+                _ => color,
+            };
+            for sprite in &drawing.sprites {
+                if self.blink_on || !sprite.blink {
+                    self.paint_sprite(row, sprite, color(sprite.column, sprite.color), window, cx);
+                }
+            }
+            for glyph in &drawing.glyphs {
+                if self.blink_on || !glyph.blink {
+                    self.paint_glyph(row, glyph, color(glyph.column, glyph.color), window);
+                }
+            }
+            for line in &drawing.lines {
+                self.paint_line(row, line, window, cx);
+            }
+        }
+        for (row, columns) in &self.link {
+            let line = TextLine {
+                columns: columns.clone(),
+                kind: TextLineKind::Under(Underline::Single),
+                color: self.foreground,
+            };
+            self.paint_line(*row, &line, window, cx);
+        }
+    }
+
+    fn paint_glyph(&self, row: i32, placed: &PlacedGlyph, color: Hsla, window: &mut Window) {
+        let metrics = &self.grid.metrics;
+        let glyph = &placed.glyph;
+        let place = point(metrics.px(glyph.x), metrics.px(metrics.baseline + glyph.y));
+        let origin = self.grid.cell(placed.column, row) + place;
+        let result = if glyph.emoji {
+            window.paint_emoji_with_color(origin, glyph.font, glyph.id, glyph.size, color)
+        } else {
+            window.paint_glyph(origin, glyph.font, glyph.id, glyph.size, color)
+        };
+        if let Err(error) = result {
+            log::debug!("a glyph was not painted: {error}");
+        }
+    }
+
+    fn paint_sprite(
+        &self,
+        row: i32,
+        placed: &PlacedSprite,
+        color: Hsla,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.paint_shape(row, placed.column, &placed.shape, color, window, cx);
+    }
+
+    fn paint_shape(
+        &self,
+        row: i32,
+        column: u16,
+        shape: &Shape,
+        color: Hsla,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let bounds = self.grid.cells(&(column..column + 1), row);
+        let place = TransformationMatrix::unit();
+        let result = window.paint_svg(
+            bounds,
+            shape.name.clone(),
+            Some(shape.svg.as_bytes()),
+            place,
+            color,
+            cx,
+        );
+        if let Err(error) = result {
+            log::debug!("a shape was not painted: {error}");
+        }
+    }
+
+    fn paint_line(&self, row: i32, line: &TextLine, window: &mut Window, cx: &mut App) {
+        let metrics = &self.grid.metrics;
+        let mut rule = |top: f32| {
+            let cells = self.grid.cells(&line.columns, row);
+            let bounds = Bounds {
+                origin: cells.origin + point(px(0.0), metrics.px(top)),
+                size: size(cells.size.width, metrics.px(metrics.line)),
+            };
+            window.paint_quad(fill(bounds, line.color));
+        };
+        match line.kind {
+            TextLineKind::Over => rule(0.0),
+            TextLineKind::Through => rule(metrics.strike),
+            TextLineKind::Under(Underline::Double) => {
+                let top = metrics.underline.min(metrics.height - metrics.line * 3.0);
+                rule(top);
+                rule(top + metrics.line * 2.0);
+            }
+            TextLineKind::Under(kind) => {
+                let cell = metrics.sprite();
+                let Some(shape) = Shape::underline(kind, cell, metrics.underline as u32) else {
+                    return rule(metrics.underline);
+                };
+                for column in line.columns.clone() {
+                    self.paint_shape(row, column, &shape, line.color, window, cx);
+                }
+            }
+        }
+    }
+
+    fn paint_images(&self, layer: ImageLayer, window: &mut Window) {
+        for (image, pixels) in self.frame.images.iter().zip(&self.images) {
+            if image.layer == layer {
+                self.paint_image(image, pixels.clone(), window);
+            }
+        }
+    }
+
+    fn paint_image(&self, image: &Image, pixels: Arc<RenderImage>, window: &mut Window) {
+        let (at, source) = (&image.bounds, &image.source);
+        if source.width == 0 || source.height == 0 {
+            return;
+        }
+        let shown = Bounds {
+            origin: self.grid.place(at.x, at.y),
+            size: self.grid.size(at.width, at.height),
+        };
+        // The whole image, so large that its part falls on the cells.
+        let across = shown.size.width / source.width as f32;
+        let down = shown.size.height / source.height as f32;
+        let whole = Bounds {
+            origin: shown.origin - point(across * source.x as f32, down * source.y as f32),
+            size: size(
+                across * image.pixels.width as f32,
+                down * image.pixels.height as f32,
+            ),
+        };
+        let result = window.paint_image(shown, whole, Default::default(), pixels, 0, false);
+        if let Err(error) = result {
+            log::debug!("an image was not painted: {error}");
+        }
+    }
+
+    fn paint_cursor(&self, cursor: SceneCursor, window: &mut Window, cx: &mut App) {
+        let metrics = &self.grid.metrics;
+        let width = if cursor.wide { 2 } else { 1 };
+        let row = i32::from(cursor.row);
+        let cell = self
+            .grid
+            .cells(&(cursor.column..cursor.column + width), row);
+        match cursor.shape {
+            CursorShape::Bar => {
+                // As thick as a line, but never too thin to see.
+                let thickness = metrics.line.max((metrics.scale * 1.5).round());
+                let bar = Bounds {
+                    origin: cell.origin,
+                    size: size(metrics.px(thickness), cell.size.height),
+                };
+                window.paint_quad(fill(bar, cursor.color));
+            }
+            CursorShape::Underline => {
+                let thickness = metrics.line.max((metrics.scale * 1.5).round());
+                let top = metrics.height - thickness;
+                let line = Bounds {
+                    origin: cell.origin + point(px(0.0), metrics.px(top)),
+                    size: size(cell.size.width, metrics.px(thickness)),
+                };
+                window.paint_quad(fill(line, cursor.color));
+            }
+            CursorShape::BlockHollow => {
+                let mut border = outline(cell, cursor.color, Default::default());
+                border.border_widths = gpui::Edges::all(metrics.px(metrics.line));
+                window.paint_quad(border);
+            }
+            _ => {
+                window.paint_quad(fill(cell, cursor.color));
+                let clip = ContentMask { bounds: cell };
+                window.with_content_mask(Some(clip), |window| {
+                    window.paint_layer(|window| self.paint_text_under(cursor, window, cx));
+                });
+            }
+        }
+    }
+
+    /// Paints the text of a block cursor again, over the block. A ligature is painted whole: only
+    /// its part in the cell is seen.
+    fn paint_text_under(&self, cursor: SceneCursor, window: &mut Window, cx: &mut App) {
+        let Some(drawing) = self.rows.get(usize::from(cursor.row)) else {
+            return;
+        };
+        let row = i32::from(cursor.row);
+        for sprite in &drawing.sprites {
+            if sprite.column == cursor.column {
+                self.paint_sprite(row, sprite, cursor.text, window, cx);
+            }
+        }
+        for glyph in &drawing.glyphs {
+            if glyph.word.contains(&cursor.column) {
+                self.paint_glyph(row, glyph, cursor.text, window);
+            }
+        }
+    }
+
+    fn paint_preedit(&self, window: &mut Window, cx: &mut App) {
+        let Some(preedit) = &self.preedit else {
+            return;
+        };
+        let height = self.grid.row_height();
+        let bounds = Bounds {
+            origin: self.grid.cell(preedit.column, preedit.row.into()),
+            size: size(preedit.text.width(), height),
+        };
+        let background = row::color(self.frame.colors.background);
+        window.paint_layer(|window| window.paint_quad(fill(bounds, background)));
+        let result = preedit
+            .text
+            .paint(bounds.origin, height, TextAlign::Left, None, window, cx);
+        if let Err(error) = result {
+            log::debug!("the text of the input method was not painted: {error}");
+        }
+    }
+}

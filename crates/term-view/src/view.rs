@@ -1,0 +1,386 @@
+//! The view: what it keeps, and what the app calls.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use dinorex_term::{CursorDefaults, Frame, Status, Terminal};
+use dinorex_ui::{Settings, TerminalColors, Theme};
+use gpui::{
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, ParentElement, Pixels,
+    Point, Render, Styled, Subscription, Task, Window, canvas, div, prelude::*, px,
+};
+use rex_client::{BlockEvent, BlockId, Input, Rex, SessionId};
+
+use crate::actions::*;
+use crate::blink::Blink;
+use crate::grid::{Grid, Padding};
+use crate::images::ImageCache;
+use crate::links::Links;
+use crate::mouse::Mouse;
+use crate::prompt::Prompt;
+use crate::row::RowCache;
+use crate::scroll::{Glide, Scrollbar};
+use crate::shape::Shaper;
+
+/// What happens in a terminal, for the app.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TerminalEvent {
+    /// The program set another title. It can be empty.
+    Title(Arc<str>),
+    Bell,
+    /// Open this address or file. The user has already agreed if it is not what the text shows.
+    Open(dinorex_term::Target),
+    /// The right button was pressed here, in the window, and the program does not use it.
+    /// [`TerminalView::copy_link`] copies the link, if there is one.
+    Menu {
+        position: Point<Pixels>,
+        link: Option<dinorex_term::Target>,
+    },
+    /// The user clicked on the pane: give it the focus of the layout.
+    Focused,
+    /// The program ended, with this code. The screen stays.
+    Exited(i64),
+    /// Nothing more will come from the block. The text says why, if it is an error.
+    Closed(Option<String>),
+    /// The server does not take a paste this large.
+    PasteTooLarge,
+}
+
+pub struct TerminalView {
+    pub(crate) rex: Rex,
+    pub(crate) session: SessionId,
+    pub(crate) block: BlockId,
+    pub(crate) terminal: Terminal,
+    pub(crate) focus: FocusHandle,
+    /// The last frame we were told about, for its status and modes. Drawing takes its own.
+    pub(crate) frame: Arc<Frame>,
+
+    pub(crate) shaper: Option<Shaper>,
+    pub(crate) rows: RowCache,
+    pub(crate) images: ImageCache,
+    /// Where the cells were in the last drawing.
+    pub(crate) grid: Option<Grid>,
+
+    visible: bool,
+    pub(crate) inactive: bool,
+    pub(crate) padding: Option<Padding>,
+    /// Points added to the size of the settings.
+    font_change: f32,
+    /// The program was told that it has the focus.
+    told_focus: bool,
+    /// When we last asked for the block.
+    claimed: Option<Instant>,
+
+    pub(crate) blink: Blink,
+    pub(crate) glide: Glide,
+    pub(crate) scrollbar: Scrollbar,
+    pub(crate) scrollbar_timer: Option<Task<()>>,
+    pub(crate) mouse: Mouse,
+    pub(crate) links: Links,
+    /// What an input method shows before it sends it.
+    pub(crate) preedit: String,
+    pub(crate) prompt: Option<Prompt>,
+    pub(crate) copied: Option<Instant>,
+
+    _frames: Task<()>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<TerminalEvent> for TerminalView {}
+
+impl Focusable for TerminalView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+/// What the app calls.
+impl TerminalView {
+    /// Opens a terminal block. It only fails when `rex` is closed.
+    pub fn open(
+        rex: &Rex,
+        session: &SessionId,
+        block: &BlockId,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> rex_client::Result<Entity<Self>> {
+        let terminal = Terminal::open(rex, session, block, CursorDefaults::default())?;
+        Ok(cx.new(|cx| Self::new(terminal, rex, session, block, window, cx)))
+    }
+
+    fn new(
+        terminal: Terminal,
+        rex: &Rex,
+        session: &SessionId,
+        block: &BlockId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        let mut frames = terminal.frames();
+        let frame_task = cx.spawn(async move |view, cx| {
+            while frames.changed().await {
+                if view.update(cx, |view, cx| view.frame_arrived(cx)).is_err() {
+                    return;
+                }
+            }
+        });
+        let subscriptions = vec![
+            cx.on_focus(&focus, window, |view, window, cx| {
+                view.claim(cx);
+                view.tell_focus(window);
+                cx.notify();
+            }),
+            cx.on_blur(&focus, window, |view, window, cx| {
+                view.preedit.clear();
+                view.tell_focus(window);
+                cx.notify();
+            }),
+            cx.observe_window_activation(window, |view, window, cx| {
+                if window.is_window_active() && view.visible {
+                    view.claim(cx);
+                }
+                view.tell_focus(window);
+                cx.notify();
+            }),
+            cx.observe_global::<Theme>(|view, cx| {
+                view.send_theme(cx);
+                view.rows.clear();
+                cx.notify();
+            }),
+        ];
+        TerminalView {
+            rex: rex.clone(),
+            session: session.clone(),
+            block: block.clone(),
+            terminal,
+            focus,
+            frame: Arc::default(),
+            shaper: None,
+            rows: RowCache::default(),
+            images: ImageCache::default(),
+            grid: None,
+            visible: true,
+            inactive: false,
+            padding: None,
+            font_change: 0.0,
+            told_focus: false,
+            claimed: None,
+            blink: Blink::default(),
+            glide: Glide::default(),
+            scrollbar: Scrollbar::default(),
+            scrollbar_timer: None,
+            mouse: Mouse::default(),
+            links: Links::default(),
+            preedit: String::new(),
+            prompt: None,
+            copied: None,
+            _frames: frame_task,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.focus, cx);
+    }
+
+    /// Say false when the tab of the terminal is hidden.
+    pub fn set_visible(&mut self, visible: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.visible == visible {
+            return;
+        }
+        self.visible = visible;
+        self.terminal.set_visible(visible);
+        if !visible {
+            self.blink.set_needed(false, cx);
+            self.glide.stop();
+            self.images.clear(window);
+        }
+        cx.notify();
+    }
+
+    /// The look of a pane without the focus, in a window that shows several.
+    pub fn set_inactive(&mut self, inactive: bool, cx: &mut Context<Self>) {
+        if self.inactive != inactive {
+            self.inactive = inactive;
+            cx.notify();
+        }
+    }
+
+    /// The space around the cells. `None`: the one of the settings.
+    pub fn set_padding(&mut self, padding: Option<Padding>, cx: &mut Context<Self>) {
+        if self.padding != padding {
+            self.padding = padding;
+            cx.notify();
+        }
+    }
+
+    /// Events of this block that the server sends to the client.
+    pub fn block_event(&mut self, event: &BlockEvent, cx: &mut Context<Self>) {
+        match event {
+            BlockEvent::Bell => cx.emit(TerminalEvent::Bell),
+            BlockEvent::Copied(text) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+            }
+            _ => {}
+        }
+    }
+
+    pub fn block(&self) -> &BlockId {
+        &self.block
+    }
+
+    pub fn status(&self) -> &Status {
+        &self.frame.status
+    }
+
+    pub fn title(&self) -> &str {
+        &self.frame.title
+    }
+
+    pub fn has_selection(&self) -> bool {
+        self.frame.has_selection
+    }
+}
+
+/// Size, colors and ownership.
+impl TerminalView {
+    /// Makes the block follow the size and the colors of this window.
+    pub(crate) fn claim(&mut self, cx: &mut Context<Self>) {
+        let blocks = std::slice::from_ref(&self.block);
+        self.claimed = Some(Instant::now());
+        report(self.rex.own_blocks(&self.session, blocks), "own the block");
+        self.send_theme(cx);
+        self.send_size();
+    }
+
+    /// Takes the block back from another window when the user does something here.
+    pub(crate) fn claim_if_lost(&mut self, cx: &mut Context<Self>) {
+        // The answer to the last request may still be on its way.
+        let asked = |at: Instant| at.elapsed() < Duration::from_secs(1);
+        if !self.claimed.is_some_and(asked) && !self.rex.state().owns(&self.block) {
+            self.claim(cx);
+        }
+    }
+
+    pub(crate) fn send_size(&self) {
+        if let Some(grid) = &self.grid {
+            let size = grid.term_size();
+            let sent = self.rex.resize_terminal(&self.session, &self.block, size);
+            report(sent, "resize the terminal");
+        }
+    }
+
+    fn send_theme(&self, cx: &App) {
+        let theme = Theme::get(cx);
+        let theme = server_theme(&theme.terminal, theme.dark);
+        let sent = self.rex.set_theme(&self.session, &self.block, &theme);
+        report(sent, "set the colors");
+    }
+
+    fn tell_focus(&mut self, window: &Window) {
+        let focused = self.focus.is_focused(window) && window.is_window_active();
+        if focused != self.told_focus {
+            self.told_focus = focused;
+            self.terminal.input(&Input::Focus(focused));
+        }
+    }
+
+    pub(crate) fn font_size(&self, cx: &App) -> Pixels {
+        let size = Settings::get(cx).terminal_font_size + px(self.font_change);
+        size.clamp(px(1.0), px(255.0))
+    }
+
+    /// Changes the size of the text of this pane, in points.
+    pub(crate) fn change_font_size(&mut self, points: f32, cx: &mut Context<Self>) {
+        let before = self.font_size(cx);
+        self.font_change += points;
+        if self.font_size(cx) == before {
+            self.font_change -= points;
+        }
+        cx.notify();
+    }
+
+    fn frame_arrived(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+    }
+
+    /// Keeps the frame that is drawn now, and tells the app what is new in it.
+    pub(crate) fn follow(&mut self, frame: &Arc<Frame>, cx: &mut Context<Self>) {
+        let before = std::mem::replace(&mut self.frame, frame.clone());
+        if before.title != frame.title {
+            cx.emit(TerminalEvent::Title(frame.title.clone()));
+        }
+        if before.status != frame.status {
+            match &frame.status {
+                Status::Exited(code) => cx.emit(TerminalEvent::Exited(*code)),
+                Status::Ended(reason) => cx.emit(TerminalEvent::Closed(reason.clone())),
+                _ => {}
+            }
+        }
+        let was_up = !before.scroll.at_bottom() || !frame.scroll.at_bottom();
+        if before.scroll.top != frame.scroll.top && was_up && before.scroll.total > 0 {
+            self.show_scrollbar(cx);
+        }
+    }
+}
+
+impl Render for TerminalView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let painted = view.clone();
+        let content = canvas(
+            move |bounds, window, cx| view.update(cx, |view, cx| view.prepare(bounds, window, cx)),
+            move |bounds, prepared, window, cx| prepared.paint(bounds, &painted, window, cx),
+        );
+        div()
+            .size_full()
+            .relative()
+            .track_focus(&self.focus)
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(Self::copy))
+            .on_action(|_: &Cut, _, _| {})
+            .on_action(cx.listener(Self::paste))
+            .on_action(cx.listener(|view, _: &SelectAll, _, _| view.terminal.select_all()))
+            .on_action(cx.listener(Self::scroll_page_up))
+            .on_action(cx.listener(Self::scroll_page_down))
+            .on_action(cx.listener(Self::scroll_to_top))
+            .on_action(cx.listener(Self::scroll_to_bottom))
+            .on_action(cx.listener(|view, _: &IncreaseFontSize, _, cx| {
+                view.change_font_size(1.0, cx);
+            }))
+            .on_action(cx.listener(|view, _: &DecreaseFontSize, _, cx| {
+                view.change_font_size(-1.0, cx);
+            }))
+            .on_action(cx.listener(|view, _: &ResetFontSize, _, cx| {
+                view.font_change = 0.0;
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(Self::key_down))
+            .on_key_up(cx.listener(Self::key_up))
+            .on_modifiers_changed(cx.listener(Self::modifiers_changed))
+            .child(content.size_full())
+            .children(self.render_prompt(window, cx))
+    }
+}
+
+fn server_theme(colors: &TerminalColors, dark: bool) -> rex_client::Theme {
+    let hex = |color: u32| format!("{color:06X}");
+    let palette = colors.ansi.iter().enumerate();
+    rex_client::Theme {
+        foreground: hex(colors.foreground),
+        background: hex(colors.background),
+        cursor: hex(colors.cursor),
+        palette: palette
+            .map(|(index, color)| format!("{index}={}", hex(*color)))
+            .collect(),
+        scheme: if dark { "dark" } else { "light" }.to_string(),
+    }
+}
+
+/// These calls only fail when the client is closed: the app shows that already.
+pub(crate) fn report(result: rex_client::Result<()>, what: &str) {
+    if let Err(error) = result {
+        log::debug!("could not {what}: {error}");
+    }
+}

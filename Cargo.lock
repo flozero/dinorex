@@ -1213,6 +1213,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dinorex-term-view"
+version = "0.0.0"
+dependencies = [
+ "dinorex-term",
+ "dinorex-ui",
+ "gpui-pre",
+ "gpui-pre-platform",
+ "image",
+ "log",
+ "rex-client",
+ "smallvec",
+ "ttf-parser",
+]
+
+[[package]]
 name = "dinorex-ui"
 version = "0.0.0"
 dependencies = [

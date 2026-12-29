@@ -1,0 +1,272 @@
+//! From the last frame of the terminal to what the window paints.
+
+use std::ops::Range;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use dinorex_term::{Cursor, CursorShape, Frame};
+use dinorex_ui::{Settings, TerminalColors, Theme, Visibility};
+use gpui::{
+    App, Bounds, Context, CursorStyle, ElementInputHandler, Entity, Hitbox, HitboxBehavior, Hsla,
+    Pixels, TextRun, UnderlineStyle, Window, fill, font, px, rgb,
+};
+
+use crate::grid::{Grid, Padding};
+use crate::mouse;
+use crate::paint::{Preedit, Scene, SceneCursor};
+use crate::row::color;
+use crate::scroll;
+use crate::shape::Shaper;
+use crate::view::TerminalView;
+
+/// How long the selection stays bright after a copy, and how long it takes to fade.
+const FLASH: Duration = Duration::from_millis(180);
+const FLASH_FADE: Duration = Duration::from_millis(800);
+const FLASH_COLOR: u32 = 0x2f7cf6;
+
+pub struct Prepared {
+    scene: Scene,
+    hitbox: Hitbox,
+    pointer: CursorStyle,
+    scrollbar: Option<(Bounds<Pixels>, Hsla)>,
+    opacity: Option<f32>,
+}
+
+impl TerminalView {
+    /// Runs once for each drawing, when the place of the view is known.
+    pub(crate) fn prepare(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Prepared {
+        let now = Instant::now();
+        let frame = self.terminal.frame();
+        self.follow(&frame, cx);
+        self.links.frame_changed(&frame);
+        self.update_shaper(window, cx);
+        self.update_grid(bounds, window, cx);
+        self.mouse.pane = bounds;
+
+        let scene = self.scene(frame, now, window, cx);
+        self.update_blink(window, cx);
+        if self.scrollbar.is_fading(now) || scene.flash.is_some() {
+            window.request_animation_frame();
+        }
+        let settings = Settings::get(cx);
+        Prepared {
+            scrollbar: self.scrollbar(bounds, now, cx),
+            opacity: self.inactive.then_some(settings.inactive_content_opacity),
+            pointer: self.pointer(),
+            hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            scene,
+        }
+    }
+
+    fn update_shaper(&mut self, window: &Window, cx: &App) {
+        let family = &Settings::get(cx).terminal_font;
+        let (size, scale) = (self.font_size(cx), window.scale_factor());
+        let fits = |shaper: &Shaper| shaper.fits(family, size, scale);
+        if !self.shaper.as_ref().is_some_and(fits) {
+            let shaper = Shaper::new(family.clone(), size, scale, window.text_system());
+            self.shaper = Some(shaper);
+            self.rows.clear();
+        }
+    }
+
+    /// Places the cells, and asks for another size when their number changed.
+    fn update_grid(&mut self, bounds: Bounds<Pixels>, window: &Window, cx: &mut Context<Self>) {
+        let Some(shaper) = &self.shaper else {
+            return;
+        };
+        let padding = self.padding.unwrap_or_else(|| default_padding(cx));
+        let grid = Grid::new(bounds, padding, shaper.metrics);
+        let before = self.grid.replace(grid);
+        if before.is_none() && window.is_window_active() {
+            self.claim(cx);
+        } else if before.map(|before| before.term_size()) != Some(grid.term_size()) {
+            self.send_size();
+        }
+    }
+
+    fn scene(&mut self, frame: Arc<Frame>, now: Instant, window: &mut Window, cx: &App) -> Scene {
+        let colors = Theme::get(cx).terminal;
+        let text = window.text_system().clone();
+        let mut rows = Vec::with_capacity(frame.lines.len());
+        if let Some(shaper) = &mut self.shaper {
+            for line in &frame.lines {
+                rows.push(self.rows.get(&line.row, shaper, &text));
+            }
+        }
+        self.rows.keep(&frame);
+        let grid = self.grid.unwrap_or_default().scrolled(frame.scroll);
+        let background = color(frame.colors.background);
+        let changed = !frame.lines.is_empty() && background != hue(colors.background);
+        Scene {
+            rows,
+            grid,
+            images: self.images.textures(&frame, window),
+            background: changed.then_some(background),
+            selection: hue(colors.selection),
+            selection_text: hue(colors.selection_text),
+            flash: self.flash(now),
+            cursor: self.cursor(&frame, &colors, window),
+            blink_on: self.blink.is_on(),
+            link: self.links.underlined(),
+            preedit: self.preedit(&frame, window, cx),
+            foreground: color(frame.colors.foreground),
+            frame,
+        }
+    }
+
+    fn cursor(
+        &self,
+        frame: &Frame,
+        colors: &TerminalColors,
+        window: &Window,
+    ) -> Option<SceneCursor> {
+        let cursor = frame.cursor?;
+        let focused = self.has_keyboard(window);
+        if focused && cursor.blinking && !self.blink.is_on() {
+            return None;
+        }
+        let own = frame.colors.cursor.map(color).unwrap_or(hue(colors.cursor));
+        let text = if own == hue(colors.cursor) {
+            hue(colors.cursor_text)
+        } else {
+            color(frame.colors.background)
+        };
+        Some(SceneCursor {
+            column: cursor.column,
+            row: cursor.row,
+            wide: cursor.wide,
+            shape: if focused {
+                cursor.shape
+            } else {
+                CursorShape::BlockHollow
+            },
+            color: own,
+            text,
+        })
+    }
+
+    fn preedit(&self, frame: &Frame, window: &Window, cx: &App) -> Option<Preedit> {
+        if self.preedit.is_empty() {
+            return None;
+        }
+        let Cursor { column, row, .. } = frame.cursor?;
+        let foreground = color(frame.colors.foreground);
+        let run = TextRun {
+            len: self.preedit.len(),
+            font: font(Settings::get(cx).terminal_font.clone()),
+            color: foreground,
+            underline: Some(UnderlineStyle {
+                thickness: px(1.0),
+                color: Some(foreground),
+                wavy: false,
+            }),
+            ..Default::default()
+        };
+        let size = self.font_size(cx);
+        let line = window.text_system();
+        let text = line.shape_line(self.preedit.clone().into(), size, &[run], None);
+        Some(Preedit { text, column, row })
+    }
+
+    fn update_blink(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let frame = &self.frame;
+        let cursor = frame.cursor.is_some_and(|cursor| cursor.blinking);
+        let mut runs = frame.lines.iter().flat_map(|line| &line.row.runs);
+        let needed = window.is_window_active()
+            && (cursor && self.has_keyboard(window) || runs.any(|run| run.style.blink));
+        self.blink.set_needed(needed, cx);
+    }
+
+    pub(crate) fn has_keyboard(&self, window: &Window) -> bool {
+        self.focus.is_focused(window) && window.is_window_active()
+    }
+
+    fn flash(&mut self, now: Instant) -> Option<Hsla> {
+        let since = now - self.copied?;
+        let fading = since.saturating_sub(FLASH).as_secs_f32() / FLASH_FADE.as_secs_f32();
+        if fading >= 1.0 {
+            self.copied = None;
+            return None;
+        }
+        // Fast first, then slower.
+        let left = (1.0 - fading).powi(3);
+        Some(hue(FLASH_COLOR).opacity(0.4 * left))
+    }
+
+    fn scrollbar(
+        &self,
+        pane: Bounds<Pixels>,
+        now: Instant,
+        cx: &App,
+    ) -> Option<(Bounds<Pixels>, Hsla)> {
+        let opacity = self.scrollbar.opacity(now);
+        if opacity == 0.0 {
+            return None;
+        }
+        let thumb = scroll::thumb(pane, self.frame.scroll)?;
+        let content = Theme::get(cx).palette.content;
+        Some((thumb, content.opacity(0.35 * opacity)))
+    }
+
+    fn pointer(&self) -> CursorStyle {
+        if self.links.is_shown() {
+            CursorStyle::PointingHand
+        } else if self.scrollbar.held.is_some() || self.program_has_mouse() {
+            CursorStyle::Arrow
+        } else {
+            CursorStyle::IBeam
+        }
+    }
+}
+
+impl Prepared {
+    pub fn paint(
+        self,
+        bounds: Bounds<Pixels>,
+        view: &Entity<TerminalView>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        window.set_cursor_style(self.pointer, &self.hitbox);
+        window.with_element_opacity(self.opacity, |window| {
+            self.scene.paint(bounds, window, cx);
+        });
+        if let Some((thumb, color)) = self.scrollbar {
+            let radius = thumb.size.width / 2.0;
+            window.paint_layer(|window| {
+                window.paint_quad(fill(thumb, color).corner_radii(radius));
+            });
+        }
+        mouse::listen(view, self.hitbox, window);
+        let focus = view.read(cx).focus.clone();
+        window.handle_input(&focus, ElementInputHandler::new(bounds, view.clone()), cx);
+    }
+}
+
+fn hue(value: u32) -> Hsla {
+    rgb(value).into()
+}
+
+/// The header of a pane already leaves some space above the text.
+fn default_padding(cx: &App) -> Padding {
+    let settings = Settings::get(cx);
+    let bottom = settings.terminal_padding_y;
+    let top = if settings.pane_header == Visibility::Always {
+        px(0.0)
+    } else {
+        bottom
+    };
+    Padding {
+        sides: settings.terminal_padding_x,
+        top,
+        bottom,
+    }
+}
+
+/// The cells of a link, as the scene wants them.
+pub type LinkCells = Vec<(i32, Range<u16>)>;
