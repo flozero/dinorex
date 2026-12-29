@@ -20,6 +20,7 @@ use crate::outbox::{Latest, Op, Task};
 use crate::requests::{Perform, Prompt};
 use crate::sound::Sounds;
 use crate::spec::{TermSize, Theme};
+use crate::transfer::Copies;
 use crate::watchers::Watchers;
 use crate::{Error, Result};
 
@@ -88,6 +89,7 @@ pub(crate) struct Shared {
     /// other.
     pub taking: tokio::sync::Mutex<()>,
     pub watchers: Mutex<Watchers>,
+    pub transfers: Arc<Copies>,
     pub sounds: Sounds,
     /// How many copies came, for each kind of event.
     copies: Mutex<HashMap<String, u64>>,
@@ -127,6 +129,7 @@ impl Shared {
             helpers: Mutex::default(),
             taking: tokio::sync::Mutex::default(),
             watchers: Mutex::default(),
+            transfers: Arc::default(),
             sounds: Sounds::default(),
             copies: Mutex::default(),
             next_op: AtomicU64::new(1),

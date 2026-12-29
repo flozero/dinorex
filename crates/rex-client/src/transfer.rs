@@ -2,13 +2,15 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use tokio::sync::watch;
+use tokio::time::timeout;
 
 use crate::rex::{Reply, Rex};
-use crate::shared::Shared;
+use crate::shared::{Shared, lock};
 use crate::{Error, Result};
 
 /// How far a copy is. The totals are 0 until the files are counted.
@@ -56,6 +58,18 @@ impl<T> Transfer<T> {
     pub fn wait(self) -> Result<T> {
         self.reply.wait()
     }
+
+    /// Waits this long at most, then stops the copy.
+    pub(crate) async fn within(self, limit: Duration, method: &str) -> Result<T> {
+        let control = self.control();
+        let result = timeout(limit, self).await;
+        result.unwrap_or_else(|_| {
+            control.cancel();
+            Err(Error::Timeout {
+                method: method.into(),
+            })
+        })
+    }
 }
 
 impl<T> Future for Transfer<T> {
@@ -95,8 +109,9 @@ pub(crate) struct Meter {
 impl Meter {
     pub fn add_total(&self, bytes: u64, files: u64) {
         self.progress.send_modify(|progress| {
-            progress.total_bytes += bytes;
-            progress.total_files += files;
+            // The server says the numbers.
+            progress.total_bytes = progress.total_bytes.saturating_add(bytes);
+            progress.total_files = progress.total_files.saturating_add(files);
         });
     }
 
@@ -117,6 +132,42 @@ impl Meter {
     }
 }
 
+/// The copies that write on this computer, and what stops them before the client leaves.
+#[derive(Default)]
+pub(crate) struct Copies {
+    leaving: watch::Sender<bool>,
+    writing: Mutex<usize>,
+    done: Condvar,
+}
+
+/// A copy that has something to remove when it is stopped.
+pub(crate) struct Writing(Arc<Copies>);
+
+impl Copies {
+    pub fn enter(self: &Arc<Self>) -> Writing {
+        *lock(&self.writing) += 1;
+        Writing(self.clone())
+    }
+
+    pub fn stop(&self) {
+        self.leaving.send_replace(true);
+    }
+
+    /// Waits this long at most until the stopped copies left nothing behind.
+    pub fn wait(&self, limit: Duration) {
+        let is_busy = |writing: &mut usize| *writing > 0;
+        let writing = lock(&self.writing);
+        let _ = self.done.wait_timeout_while(writing, limit, is_busy);
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        *lock(&self.0.writing) -= 1;
+        self.0.done.notify_all();
+    }
+}
+
 impl Rex {
     /// Runs a copy. When it is cancelled, `work` is dropped where it is.
     pub(crate) fn transfer<T, W>(
@@ -134,11 +185,13 @@ impl Rex {
             cancelled: cancelled.clone(),
         };
         let work = work(self.shared.clone(), meter);
+        let leaving = self.shared.transfers.leaving.subscribe();
         Transfer {
             reply: self.spawn(async move {
                 tokio::select! {
                     result = work => result,
                     _ = until(cancelled) => Err(Error::Cancelled),
+                    _ = until(leaving) => Err(Error::Closed),
                 }
             }),
             control: TransferControl {
@@ -149,8 +202,8 @@ impl Rex {
     }
 }
 
-async fn until(mut cancelled: watch::Receiver<bool>) {
-    if cancelled.wait_for(|cancelled| *cancelled).await.is_err() {
+async fn until(mut stopped: watch::Receiver<bool>) {
+    if stopped.wait_for(|stopped| *stopped).await.is_err() {
         std::future::pending().await
     }
 }
@@ -182,5 +235,40 @@ mod tests {
         assert_eq!(progress.fraction(), Some(0.25));
         (progress.bytes, progress.total_bytes) = (30, 20);
         assert_eq!(progress.fraction(), Some(1.0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_copy_that_takes_too_long_is_stopped() {
+        let (reply, answer) = tokio::sync::oneshot::channel::<Result<()>>();
+        let (_, progress, cancel) = test_meter();
+        let stopped = cancel.subscribe();
+        let copy = Transfer {
+            reply: Reply::new(answer),
+            control: TransferControl {
+                progress,
+                cancel: Arc::new(cancel),
+            },
+        };
+        let result = copy.within(Duration::from_secs(30), "drop").await;
+        let method = "drop".into();
+        assert_eq!(result, Err(Error::Timeout { method }));
+        assert!(*stopped.borrow());
+        drop(reply);
+    }
+
+    #[test]
+    fn leaving_waits_for_what_is_being_removed() {
+        let copies = Arc::new(Copies::default());
+        let writing = copies.enter();
+        let removing = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(writing);
+        });
+        let start = std::time::Instant::now();
+        copies.wait(Duration::from_secs(10));
+        assert!(start.elapsed() >= Duration::from_millis(50));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        removing.join().unwrap();
+        copies.wait(Duration::ZERO);
     }
 }

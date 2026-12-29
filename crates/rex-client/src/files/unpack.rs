@@ -3,9 +3,10 @@
 
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::fs::{File, OpenOptions, Permissions};
+use std::fs::{DirBuilder, File, OpenOptions, Permissions};
 use std::io::{self, Read};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -17,6 +18,26 @@ use super::archive::{Entries, Entry};
 use crate::transfer::Meter;
 use crate::{Error, Result};
 
+/// The longest path that the system takes.
+const LONGEST_PATH: usize = 4096;
+/// The memory for the names of folders, and of what is left out: about 400 000 of them.
+const NAMES_ROOM: usize = 64 * 1024 * 1024;
+/// What a name takes besides its text, with room to spare.
+const AROUND_NAME: usize = 64;
+/// What the owner of a folder needs to put something in it.
+const OWNER: u32 = 0o700;
+
+/// What the archive may hold. Anything else is refused.
+#[derive(Clone, Debug)]
+pub(super) struct Expected {
+    /// The names at the top, once each.
+    pub names: Vec<OsString>,
+    /// Files, folders and links.
+    pub entries: u64,
+    /// The bytes of all the files.
+    pub size: u64,
+}
+
 /// What an archive had.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Unpacked {
@@ -24,22 +45,46 @@ pub(super) struct Unpacked {
     pub roots: Vec<OsString>,
     /// Links that lead out of the copy, and what is not a file.
     pub skipped: Vec<PathBuf>,
+    /// The folders that their owner cannot change, a folder before the ones in it. They must
+    /// have their mode last: see [`protect`].
+    pub protected: Vec<(PathBuf, u32)>,
 }
 
 /// Unpacks into an empty folder that belongs to this copy alone.
-pub(super) fn unpack(from: impl Read, folder: &Path, meter: &Meter) -> Result<Unpacked> {
+pub(super) fn unpack(
+    from: impl Read,
+    folder: &Path,
+    mut expected: Expected,
+    meter: &Meter,
+) -> Result<Unpacked> {
     let mut entries = Entries::new(from);
     let mut unpacked = Unpacked::default();
     // Only what is inside these is accepted, so no path can pass through a link.
     let mut folders = HashSet::from([PathBuf::new()]);
+    let mut names_room = NAMES_ROOM;
     while let Some(entry) = entries.next().map_err(broken)? {
         meter.check()?;
         let name = entry.name.clone();
         let inside = name.parent().is_some_and(|parent| folders.contains(parent));
         if !is_plain(&name) || !inside {
-            let name = name.display();
-            return Err(Error::Stopped(format!("it sent an unsafe name: {name}")));
+            return Err(Error::Stopped("it sent a name that is not safe".into()));
         }
+        if name.components().count() == 1 {
+            // The names come from what the user asked for, never from the server.
+            let asked = expected.names.iter().position(|one| *one == *name);
+            let asked = asked.ok_or(Error::Stopped("it sent something else".into()))?;
+            expected.names.remove(asked);
+        }
+        let has_content = matches!(entry.kind, EntryType::Regular | EntryType::Continuous);
+        let size = if has_content { entry.size } else { 0 };
+        let left = (expected.entries.checked_sub(1)).zip(expected.size.checked_sub(size));
+        (expected.entries, expected.size) = left.ok_or(too_much())?;
+        let mut keep_name = || {
+            let cost = name.as_os_str().len() + AROUND_NAME;
+            names_room = names_room.checked_sub(cost).ok_or(too_much())?;
+            Ok::<PathBuf, Error>(name.clone())
+        };
+
         let path = folder.join(&name);
         let failed = |error: io::Error| match error.kind() {
             io::ErrorKind::BrokenPipe => Error::ConnectionLost,
@@ -47,21 +92,23 @@ pub(super) fn unpack(from: impl Read, folder: &Path, meter: &Meter) -> Result<Un
         };
         match entry.kind {
             EntryType::Directory => {
-                std::fs::create_dir(&path).map_err(failed)?;
-                folders.insert(name.clone());
+                let mode = entry.mode & 0o777;
+                // The system takes away what the umask of the user forbids.
+                let made = DirBuilder::new().mode(mode | OWNER).create(&path);
+                made.map_err(failed)?;
+                if mode & OWNER != OWNER {
+                    unpacked.protected.push((keep_name()?, mode));
+                }
+                folders.insert(keep_name()?);
             }
             EntryType::Regular | EntryType::Continuous => {
                 write_file(&entry, entries.content(&entry), &path, meter).map_err(failed)?;
             }
-            EntryType::Symlink => {
-                if !stays_inside(&name, &entry.link) {
-                    unpacked.skipped.push(name);
-                    continue;
-                }
+            EntryType::Symlink if stays_inside(&name, &entry.link) => {
                 std::os::unix::fs::symlink(&entry.link, &path).map_err(failed)?;
             }
             _ => {
-                unpacked.skipped.push(name);
+                unpacked.skipped.push(keep_name()?);
                 continue;
             }
         }
@@ -70,7 +117,22 @@ pub(super) fn unpack(from: impl Read, folder: &Path, meter: &Meter) -> Result<Un
             unpacked.roots.push(name.into_os_string());
         }
     }
-    Ok(unpacked)
+    let is_skipped = |name: &OsString| unpacked.skipped.iter().any(|path| *path == **name);
+    match expected.names.iter().all(is_skipped) {
+        true => Ok(unpacked),
+        false => Err(Error::Stopped("it did not send everything".into())),
+    }
+}
+
+pub(super) fn too_much() -> Error {
+    Error::Stopped("it sent more than it said".into())
+}
+
+/// Takes from a folder what its own mode does not allow. Only once it is at its place: it cannot
+/// be filled or moved after that.
+pub(super) fn protect(folder: &Path, mode: u32) -> io::Result<()> {
+    let now = std::fs::symlink_metadata(folder)?.permissions().mode();
+    std::fs::set_permissions(folder, Permissions::from_mode(now & (mode | !0o777)))
 }
 
 fn broken(error: io::Error) -> Error {
@@ -82,7 +144,9 @@ fn broken(error: io::Error) -> Error {
 
 fn is_plain(path: &Path) -> bool {
     let plain = |part| matches!(part, Component::Normal(_));
-    path.components().next().is_some() && path.components().all(plain)
+    path.as_os_str().as_bytes().len() <= LONGEST_PATH
+        && path.components().next().is_some()
+        && path.components().all(plain)
 }
 
 /// Whether a link leads to something of the same file or folder at the top. It can only go up at
@@ -98,18 +162,21 @@ fn stays_inside(link: &Path, target: &Path) -> bool {
 }
 
 fn write_file(entry: &Entry, mut content: impl Read, path: &Path, meter: &Meter) -> io::Result<()> {
-    // Fails when the same name comes twice.
+    // Fails when the same name comes twice. No bits that change who runs it, and the system
+    // takes away what the umask of the user forbids.
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .mode(0o600)
+        .mode(entry.mode & 0o777)
         .open(path)?;
     if io::copy(&mut content, &mut Counting(&mut file, meter))? < entry.size {
         return Err(io::ErrorKind::BrokenPipe.into());
     }
-    // No bits that change who runs it.
-    file.set_permissions(Permissions::from_mode(entry.mode & 0o777))?;
-    file.set_modified(UNIX_EPOCH + Duration::from_secs(entry.modified))
+    // A date that this computer cannot hold is not worth the copy.
+    if let Some(date) = UNIX_EPOCH.checked_add(Duration::from_secs(entry.modified)) {
+        let _ = file.set_modified(date);
+    }
+    Ok(())
 }
 
 struct Counting<'a>(&'a mut File, &'a Meter);
@@ -197,13 +264,28 @@ mod tests {
         archive.append(&header, body.as_bytes()).unwrap();
     }
 
+    fn expected(names: &[&str]) -> Expected {
+        Expected {
+            names: names.iter().map(OsString::from).collect(),
+            entries: 10,
+            size: 100,
+        }
+    }
+
     fn unpacked(write: impl Fn(&mut Builder<Vec<u8>>)) -> (Result<Unpacked>, Hidden) {
+        unpacked_as(expected(&["a"]), write)
+    }
+
+    fn unpacked_as(
+        expected: Expected,
+        write: impl Fn(&mut Builder<Vec<u8>>),
+    ) -> (Result<Unpacked>, Hidden) {
         let mut archive = Builder::new(Vec::new());
         write(&mut archive);
         let bytes = archive.into_inner().unwrap();
         let folder = Hidden::new(&std::env::temp_dir()).unwrap();
         let (meter, ..) = test_meter();
-        (unpack(&bytes[..], folder.path(), &meter), folder)
+        (unpack(&bytes[..], folder.path(), expected, &meter), folder)
     }
 
     #[test]
@@ -239,8 +321,9 @@ mod tests {
     #[test]
     fn a_name_that_comes_twice_is_an_error() {
         let (result, _folder) = unpacked(|archive| {
-            entry(archive, EntryType::Regular, "a", "", "1");
-            entry(archive, EntryType::Regular, "a", "", "2");
+            entry(archive, EntryType::Directory, "a", "", "");
+            entry(archive, EntryType::Regular, "a/b", "", "1");
+            entry(archive, EntryType::Regular, "a/b", "", "2");
         });
         assert!(matches!(result, Err(Error::File { .. })), "{result:?}");
     }
@@ -267,6 +350,110 @@ mod tests {
     }
 
     #[test]
+    fn only_what_was_asked_is_accepted() {
+        use EntryType::{Directory, Regular};
+        let stopped = |names: &[&str], sent: &[&str]| {
+            let (result, _folder) = unpacked_as(expected(names), |archive| {
+                for name in sent {
+                    entry(archive, Regular, name, "", "x");
+                }
+            });
+            matches!(result, Err(Error::Stopped(_)))
+        };
+        assert!(!stopped(&["report.pdf"], &["report.pdf"]));
+        assert!(!stopped(&["a", "b"], &["b", "a"]));
+        assert!(stopped(&["report.pdf"], &[".bash_profile"]));
+        assert!(stopped(&["report.pdf"], &["report.pdf", ".bash_profile"]));
+        assert!(stopped(&["a"], &["a", "a"]));
+        assert!(stopped(&["a", "b"], &["a"]));
+
+        let (result, _folder) = unpacked_as(expected(&["report.pdf"]), |archive| {
+            entry(archive, Directory, ".config", "", "");
+        });
+        assert!(matches!(result, Err(Error::Stopped(_))), "{result:?}");
+    }
+
+    #[test]
+    fn more_than_what_was_said_is_refused() {
+        let few = |entries, size| Expected {
+            entries,
+            size,
+            ..expected(&["a"])
+        };
+        let write = |archive: &mut Builder<Vec<u8>>| {
+            entry(archive, EntryType::Directory, "a", "", "");
+            entry(archive, EntryType::Regular, "a/b", "", "1234");
+        };
+        assert!(unpacked_as(few(2, 4), write).0.is_ok());
+        assert_eq!(unpacked_as(few(1, 4), write).0, Err(too_much()));
+        assert_eq!(unpacked_as(few(2, 3), write).0, Err(too_much()));
+    }
+
+    #[test]
+    fn a_date_that_does_not_fit_is_left_out() {
+        // Too large for this computer, then the largest that it can count.
+        for modified in [u64::MAX, i64::MAX as u64] {
+            let (result, folder) = unpacked(|archive| {
+                let mut header = Header::new_gnu();
+                header.set_path("a").unwrap();
+                header.set_mode(0o600);
+                header.set_size(0);
+                header.set_mtime(modified);
+                header.set_cksum();
+                archive.append(&header, io::empty()).unwrap();
+            });
+            assert_eq!(result.unwrap().roots, ["a"]);
+            assert!(folder.path().join("a").exists());
+        }
+    }
+
+    #[test]
+    fn modes_are_kept_and_never_wider_than_the_umask() {
+        let folder_with = |archive: &mut Builder<Vec<u8>>, name: &str, mode| {
+            let mut header = Header::new_gnu();
+            header.set_entry_type(EntryType::Directory);
+            header.set_path(name).unwrap();
+            header.set_mode(mode);
+            header.set_size(0);
+            header.set_cksum();
+            archive.append(&header, io::empty()).unwrap();
+        };
+        let (result, folder) = unpacked(|archive| {
+            folder_with(archive, "a", 0o777);
+            folder_with(archive, "a/secret", 0o700);
+            folder_with(archive, "a/fixed", 0o500);
+            folder_with(archive, "a/fixed/in", 0o500);
+            let mut header = Header::new_gnu();
+            header.set_path("a/open").unwrap();
+            header.set_mode(0o666);
+            header.set_size(0);
+            header.set_cksum();
+            archive.append(&header, io::empty()).unwrap();
+        });
+        let mode = |name: &str| {
+            let metadata = std::fs::metadata(folder.path().join(name)).unwrap();
+            metadata.permissions().mode() & 0o777
+        };
+        let plain = folder.path().join("plain");
+        std::fs::create_dir(&plain).unwrap();
+        std::fs::write(folder.path().join("file"), "").unwrap();
+        // What the umask gives here.
+        assert_eq!(mode("a"), mode("plain"));
+        assert_eq!(mode("a/open"), mode("file"));
+        assert_eq!(mode("a/secret"), 0o700);
+
+        let protected = result.unwrap().protected;
+        for (name, mode) in protected.iter().rev() {
+            protect(&folder.path().join(name), *mode).unwrap();
+        }
+        assert_eq!((mode("a/fixed"), mode("a/fixed/in")), (0o500, 0o500));
+        for name in ["a/fixed", "a/fixed/in"] {
+            let writable = Permissions::from_mode(0o700);
+            std::fs::set_permissions(folder.path().join(name), writable).unwrap();
+        }
+    }
+
+    #[test]
     fn links_can_only_go_up_at_their_start() {
         let inside = |link: &str, target: &str| stays_inside(Path::new(link), Path::new(target));
         assert!(inside("a/b/link", "../c"));
@@ -284,7 +471,7 @@ mod tests {
         let mut reader = PartReader::new(parts);
         let folder = Hidden::new(&std::env::temp_dir()).unwrap();
         let (meter, ..) = test_meter();
-        let result = unpack(&mut reader, folder.path(), &meter);
+        let result = unpack(&mut reader, folder.path(), expected(&["a"]), &meter);
         assert_eq!(result, Err(Error::ConnectionLost));
         assert_eq!(reader.finish(), Err(Error::ConnectionLost));
     }

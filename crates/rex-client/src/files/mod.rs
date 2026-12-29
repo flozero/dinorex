@@ -24,10 +24,14 @@ const BROWSER_FLAVOR: &str = "com.superlogical.fs.browser";
 const QUEUE: usize = 8;
 
 /// The text of a path, as the server reads it in a request where `*`, `?` and `[` are patterns.
+/// It reads a path without any of these as it is, even its `\\`.
 fn literal(path: &str) -> String {
+    if !path.contains(['*', '?', '[']) {
+        return path.to_owned();
+    }
     let mut text = String::with_capacity(path.len());
     for letter in path.chars() {
-        if matches!(letter, '*' | '?' | '[' | ']' | '\\') {
+        if matches!(letter, '*' | '?' | '[' | '\\') {
             text.push('\\');
         }
         text.push(letter);
@@ -49,7 +53,8 @@ mod tests {
     #[test]
     fn a_path_is_not_a_pattern() {
         assert_eq!(literal("/a/b c.txt"), "/a/b c.txt");
-        assert_eq!(literal(r"[1]*?\x"), r"\[1\]\*\?\\x");
+        assert_eq!(literal(r"[1]*?\x{a}"), r"\[1]\*\?\\x{a}");
+        assert_eq!(literal(r"a]\b"), r"a]\b");
     }
 
     #[test]

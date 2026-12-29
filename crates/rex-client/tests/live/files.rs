@@ -66,6 +66,9 @@ fn a_folder_goes_there_and_comes_back() {
     let script = mine.join("run.sh");
     std::fs::write(&script, "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(&script, PermissionsExt::from_mode(0o750)).unwrap();
+    let secret = mine.join("secret");
+    std::fs::create_dir(&secret).unwrap();
+    std::fs::set_permissions(&secret, PermissionsExt::from_mode(0o700)).unwrap();
     symlink("run.sh", mine.join("link")).unwrap();
     symlink("/etc/passwd", mine.join("far-link")).unwrap();
     let _listener = UnixListener::bind(mine.join("socket")).unwrap();
@@ -75,7 +78,7 @@ fn a_folder_goes_there_and_comes_back() {
     let skipped = copy.wait().unwrap().skipped;
     assert_eq!(skipped, [mine.join("socket")]);
     let progress = control.progress();
-    assert_eq!(progress.files, 10);
+    assert_eq!(progress.files, 11);
     assert_eq!(
         (progress.bytes, progress.files),
         (progress.total_bytes, progress.total_files)
@@ -96,6 +99,8 @@ fn a_folder_goes_there_and_comes_back() {
     assert_eq!(std::fs::read_to_string(came.join(inside)).unwrap(), "long");
     let run = std::fs::metadata(came.join("link")).unwrap();
     assert_eq!(run.permissions().mode() & 0o777, 0o750);
+    let secret = std::fs::metadata(came.join("secret")).unwrap();
+    assert_eq!(secret.permissions().mode() & 0o777, 0o700);
     let before = std::fs::metadata(&script).unwrap().modified().unwrap();
     let gap = before.duration_since(run.modified().unwrap()).unwrap();
     assert!(gap < Duration::from_secs(1));
@@ -111,6 +116,53 @@ fn a_folder_goes_there_and_comes_back() {
         list["blocks"].as_array().unwrap().len()
     };
     soon("the end of our blocks", || list() == 1);
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_name_is_never_a_pattern() {
+    let server = Server::start();
+    let client = Client::far(&server.socket());
+    let session = session(&client);
+    let disk = Folder::new();
+    let (there, back) = (disk.folder("th]e\\re"), disk.folder("back"));
+    let odd = ["a]b", "a\\b", "{a,b}", "a[b]{c}\\]", "*", "q?", "~"];
+    for name in odd {
+        std::fs::write(there.join(name), name).unwrap();
+        let path = there.join(name);
+        let copy = client.rex.download(&session, &[text(&path)], &back);
+        assert_eq!(copy.wait().unwrap().paths, [back.join(name)]);
+        assert_eq!(std::fs::read_to_string(back.join(name)).unwrap(), name);
+        let read = client.rex.read_file(&session, text(&path), 100);
+        assert_eq!(read.wait().unwrap(), name);
+        let written = client.rex.write_file(&session, text(&path), Bytes::new());
+        assert!(written.wait().is_err(), "{name} was replaced");
+    }
+    for path in ["~", "/", text(&there.join(".."))] {
+        let copy = client.rex.download(&session, &[path], &back);
+        assert!(matches!(copy.wait(), Err(Error::Unable(_))), "{path}");
+    }
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn leaving_in_the_middle_of_a_copy_leaves_nothing() {
+    let server = Server::start();
+    let client = Client::far(&server.socket());
+    let session = session(&client);
+    let disk = Folder::new();
+    let (mine, back) = (disk.folder("mine"), disk.folder("back"));
+    large(&mine, "large", GIB);
+    for number in 0..2000 {
+        std::fs::write(mine.join(number.to_string()), "x").unwrap();
+    }
+    let copy = client.rex.download(&session, &[text(&mine)], &back);
+    wait_for(&copy.control(), 50_000_000);
+    assert_eq!(names(&back).len(), 1);
+    client.rex.close();
+    // At once: the app ends now.
+    assert_eq!(names(&back), Vec::<String>::new());
+    assert_eq!(copy.wait(), Err(Error::Closed));
 }
 
 #[test]
@@ -372,6 +424,27 @@ fn a_file_is_dragged_out_of_the_file_browser() {
     let copy = client.rex.download_dragged(&session, &block, &item, &back);
     assert_eq!(copy.wait().unwrap().paths, [back.join("one")]);
     assert_eq!(names(&back.join("one")), ["file"]);
+
+    // A file that grew since the drag comes whole.
+    std::fs::remove_dir_all(there.join("one")).unwrap();
+    std::fs::write(there.join("one"), "x").unwrap();
+    client
+        .rex
+        .run_action(
+            "com.superlogical.fs.reload",
+            &Default::default(),
+            Origin::Palette,
+            Some((&session, &block)),
+        )
+        .wait()
+        .unwrap();
+    let file = || (0..6).find_map(find).filter(|item| item.kind == "file");
+    soon("the file", || file().is_some());
+    let item = file().unwrap();
+    std::fs::write(there.join("one"), "longer now").unwrap();
+    let copy = client.rex.download_dragged(&session, &block, &item, &back);
+    let path = &copy.wait().unwrap().paths[0];
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "longer now");
 }
 
 /// `cargo test -p rex-client --release --test live files::speed -- --ignored --nocapture`

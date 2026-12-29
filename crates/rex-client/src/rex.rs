@@ -21,7 +21,8 @@ use crate::{Error, Result, connection, outbox};
 
 /// The API revision this client is written for.
 pub const API_REVISION: u32 = 69;
-/// How long closing waits for the last actions, then for the server.
+/// How long closing waits for the last actions, then for the server, then for what the copies
+/// have to remove.
 const CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug)]
@@ -129,8 +130,8 @@ impl Rex {
         });
     }
 
-    /// Leaves the server: our blocks go to the other clients at once. Waits half a second at
-    /// most. Dropping the last `Rex` does the same.
+    /// Leaves the server: our blocks go to the other clients at once, and copies stop. Waits less
+    /// than a second. Dropping the last `Rex` does the same.
     pub fn close(&self) {
         self.client.close();
     }
@@ -152,6 +153,7 @@ impl Client {
     fn close(&self) {
         // Lets the last actions leave first. A second call finds the channel closed, and returns
         // at once.
+        self.shared.transfers.stop();
         crate::helper::close_all(&self.shared);
         let _ = self.shared.outbox.send(Task::Close);
         let ended = crate::shared::lock(&self.ended);
@@ -159,6 +161,7 @@ impl Client {
             self.shared.closing.send_replace(true);
             let _ = ended.recv_timeout(CLOSE_TIMEOUT);
         }
+        self.shared.transfers.wait(CLOSE_TIMEOUT);
     }
 }
 
