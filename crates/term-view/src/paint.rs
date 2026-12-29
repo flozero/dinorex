@@ -22,7 +22,8 @@ pub struct Scene {
     /// The drawing of each line of the frame.
     pub rows: Vec<Rc<RowDrawing>>,
     /// The pixels of each image of the frame.
-    pub images: Vec<Arc<RenderImage>>,
+    /// `None` for one that is not ready.
+    pub images: Vec<Option<Arc<RenderImage>>>,
     /// `None` when it is the one the app paints behind.
     pub background: Option<Hsla>,
     pub selection: Hsla,
@@ -224,7 +225,9 @@ impl Scene {
 
     fn paint_images(&self, layer: ImageLayer, window: &mut Window) {
         for (image, pixels) in self.frame.images.iter().zip(&self.images) {
-            if image.layer == layer {
+            if let Some(pixels) = pixels
+                && image.layer == layer
+            {
                 self.paint_image(image, pixels.clone(), window);
             }
         }

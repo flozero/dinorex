@@ -1,41 +1,92 @@
 //! The images of a terminal, as textures of the window.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use dinorex_term::{Frame, Pixels};
-use gpui::{RenderImage, Window};
+use dinorex_term::{Frame, Image, Pixels};
+use gpui::{AppContext, Context, RenderImage, Task, Window};
 
-/// What is on screen, by generation.
+use crate::view::TerminalView;
+
+/// The textures on screen. They are made in the background: a large image takes longer than a
+/// frame of the window.
 #[derive(Default)]
-pub struct ImageCache(HashMap<u64, Arc<RenderImage>>);
+pub struct ImageCache {
+    /// By generation.
+    pub ready: HashMap<u64, Texture>,
+    /// One at a time for each image, by its number.
+    making: HashMap<u32, Task<()>>,
+}
+
+pub struct Texture {
+    /// The number of its image, and the size of its pixels.
+    of: (u32, u32, u32),
+    data: Arc<RenderImage>,
+}
+
+fn identity(image: &Image) -> (u32, u32, u32) {
+    (image.id, image.pixels.width, image.pixels.height)
+}
 
 impl ImageCache {
-    /// The textures of a frame, in its order. The ones of images that are gone are released.
-    pub fn textures(&mut self, frame: &Frame, window: &mut Window) -> Vec<Arc<RenderImage>> {
-        let mut before = std::mem::take(&mut self.0);
+    /// The textures of a frame, in its order. While a new one is made, an animation keeps the one
+    /// before, and another image has none. The textures of images that are gone are released.
+    pub fn textures(
+        &mut self,
+        frame: &Frame,
+        window: &mut Window,
+        cx: &mut Context<TerminalView>,
+    ) -> Vec<Option<Arc<RenderImage>>> {
+        let mut used = HashSet::new();
         let mut textures = Vec::new();
         for image in frame.images.iter() {
-            let generation = image.pixels.generation;
-            let known = before.remove(&generation);
-            let texture = self
-                .0
-                .entry(generation)
-                .or_insert_with(|| known.unwrap_or_else(|| texture(&image.pixels)));
-            textures.push(texture.clone());
+            let mut generation = Some(image.pixels.generation);
+            if !self.ready.contains_key(&image.pixels.generation) {
+                self.make(image, cx);
+                let same = self
+                    .ready
+                    .iter()
+                    .filter(|(_, texture)| texture.of == identity(image));
+                generation = same.map(|(generation, _)| *generation).max();
+            }
+            used.extend(generation);
+            let texture = generation.map(|generation| self.ready[&generation].data.clone());
+            textures.push(texture);
         }
-        release(before, window);
+        let gone = self
+            .ready
+            .extract_if(|generation, _| !used.contains(generation));
+        release(gone.map(|(_, texture)| texture), window);
         textures
     }
 
+    fn make(&mut self, image: &Image, cx: &mut Context<TerminalView>) {
+        if self.making.contains_key(&image.id) {
+            return;
+        }
+        let (of, pixels) = (identity(image), image.pixels.clone());
+        let generation = pixels.generation;
+        let made = cx.background_spawn(async move { texture(&pixels) });
+        let task = cx.spawn(async move |view, cx| {
+            let data = made.await;
+            let _ = view.update(cx, |view, cx| {
+                view.images.making.remove(&of.0);
+                view.images.ready.insert(generation, Texture { of, data });
+                cx.notify();
+            });
+        });
+        self.making.insert(image.id, task);
+    }
+
     pub fn clear(&mut self, window: &mut Window) {
-        release(std::mem::take(&mut self.0), window);
+        self.making.clear();
+        release(self.ready.drain().map(|(_, texture)| texture), window);
     }
 }
 
-fn release(images: HashMap<u64, Arc<RenderImage>>, window: &mut Window) {
-    for image in images.into_values() {
-        if let Err(error) = window.drop_image(image) {
+fn release(textures: impl Iterator<Item = Texture>, window: &mut Window) {
+    for texture in textures {
+        if let Err(error) = window.drop_image(texture.data) {
             log::debug!("an image was not released: {error}");
         }
     }

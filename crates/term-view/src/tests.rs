@@ -245,6 +245,36 @@ fn side_edge(side: &Side, cx: &mut VisualTestContext) -> Point<Pixels> {
     side.view.read_with(cx, |view, _| view.mouse.pane.origin)
 }
 
+/// One pixel over 4 columns and 2 rows.
+fn pixel(color: &str) -> String {
+    format!("\x1b[H\x1b_Ga=T,f=32,s=1,v=1,i=7,c=4,r=2,q=2;{color}\x1b\\")
+}
+
+#[gpui::test]
+fn an_image_stays_until_the_next_one_is_ready(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    side.write(&pixel("/wAA/w=="));
+    side.wait(cx, |view| view.images.ready.len() == 1);
+    // Drawn at once, before anything runs in the background.
+    side.write(&pixel("AAD//w=="));
+    std::thread::sleep(Duration::from_millis(50));
+    let textures = cx.update(|window, cx| {
+        side.view.update(cx, |view, cx| {
+            let frame = view.terminal.frame();
+            view.follow(&frame, cx);
+            view.images.textures(&frame, window, cx)
+        })
+    });
+    assert_eq!(
+        side.view
+            .read_with(cx, |view, _| view.frame.images[0].pixels.rgba.clone()),
+        [0, 0, 255, 255]
+    );
+    assert!(textures[0].is_some());
+    side.write("\x1b_Ga=d,q=2\x1b\\");
+    side.wait(cx, |view| view.images.ready.is_empty());
+}
+
 fn text(text: &str) -> Input {
     Input::Text(text.into())
 }

@@ -88,7 +88,13 @@ impl TerminalView {
         }
     }
 
-    fn scene(&mut self, frame: Arc<Frame>, now: Instant, window: &mut Window, cx: &App) -> Scene {
+    fn scene(
+        &mut self,
+        frame: Arc<Frame>,
+        now: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Scene {
         let colors = Theme::get(cx).terminal;
         let text = window.text_system().clone();
         let dim = self.inactive.then(|| dim(cx));
@@ -107,7 +113,7 @@ impl TerminalView {
         Scene {
             rows,
             grid,
-            images: self.images.textures(&frame, window),
+            images: self.images.textures(&frame, window, cx),
             background: changed.then_some(color(background)),
             selection: color(hue(colors.selection)),
             selection_text: color(hue(colors.selection_text)),
