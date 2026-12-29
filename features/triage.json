@@ -1642,7 +1642,8 @@
  "log:mac:1508b96d8d": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the picture that follows the pointer names the tab and shows its programs; Wayland then takes one still picture"
  },
  "log:mac:1516438613": {
   "lot": 2,
@@ -2179,7 +2180,7 @@
   "lot": 1,
   "same_as": "log:mac:02fff7b8c7",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:33e2631323": {
   "lot": 1,
@@ -5609,7 +5610,8 @@
   "lot": 1,
   "same_as": "log:mac:1508b96d8d",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the picture that follows the pointer names the tab and shows its programs; Wayland then takes one still picture"
  },
  "log:mac:fc86b512cd": {
   "lot": 5,
@@ -7877,7 +7879,8 @@
  "log:windows:1c678cbcf7": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "needs a real touch screen to build and test: the hidden compositor has none"
  },
  "log:windows:1cce11a6d5": {
   "lot": 1,
