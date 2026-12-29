@@ -20,7 +20,7 @@ Icon=utilities-terminal
 Terminal=false
 Categories=Development;
 MimeType=x-scheme-handler/rex;
-Actions=new-window;quick-terminal;
+Actions=new-window;quick-terminal;quit;
 StartupWMClass=dinorex
 
 [Desktop Action new-window]
@@ -30,6 +30,10 @@ Exec=$HOME/.local/bin/dinorex --new-window
 [Desktop Action quick-terminal]
 Name=Quick Terminal
 Exec=$HOME/.local/bin/dinorex --quick-terminal
+
+[Desktop Action quit]
+Name=Quit
+Exec=$HOME/.local/bin/dinorex --quit
 EOF
 update-desktop-database -q "$HOME/.local/share/applications" || true
 echo "dinorex is in the launcher."
