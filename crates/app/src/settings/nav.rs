@@ -4,7 +4,7 @@ use super::screen::Screen;
 use dinorex_ui::Glyph;
 use dinorex_ui::controls::nav_row;
 use dinorex_ui::settings::list::Page;
-use gpui::{Context, IntoElement, ParentElement, Styled, div, prelude::*, px};
+use gpui::{Context, IntoElement, ParentElement, Pixels, Styled, div, prelude::*, px};
 
 /// The icon of a page, and the color of its tile.
 fn look(page: Page) -> (Glyph, u32) {
@@ -43,6 +43,8 @@ pub fn beside(page: Page, forward: bool) -> Page {
     pages[next]
 }
 
+const RING: Pixels = px(3.);
+
 impl Screen {
     /// `only_icons`: for a small window.
     pub(super) fn nav(&self, only_icons: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -75,6 +77,9 @@ impl Screen {
             .flex_1()
             .min_h_0()
             .gap(px(13.))
+            // Room for the ring around the row that has the focus.
+            .m(-RING)
+            .p(RING)
             .overflow_y_scroll()
             .children(groups)
     }

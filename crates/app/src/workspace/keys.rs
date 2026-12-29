@@ -309,8 +309,8 @@ impl Workspace {
         }
     }
 
-    /// A menu waits for a choice. The settings are over the panes. In the palette, only the shortcuts of lists, of text and of
-    /// other pages work.
+    /// A menu waits for a choice. The settings are over the panes. In the palette, only the
+    /// shortcuts of lists, of text and of other pages work.
     fn popup_lets(&self, action: &str) -> bool {
         if self.picker().is_some() {
             return action == "client.palette.toggle"

@@ -101,6 +101,9 @@ impl Screen {
         let found = list::settings().filter(|setting| is_found(setting, &search, cx));
         let found: Vec<_> = found.collect();
         if found.is_empty() {
+            if let Some(page) = pages(&search).next() {
+                self.go(page.into(), window, cx);
+            }
             return;
         }
         let count = found.len();

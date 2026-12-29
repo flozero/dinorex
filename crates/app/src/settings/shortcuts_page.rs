@@ -258,7 +258,10 @@ impl ShortcutsPage {
         match event.keystroke.key.as_str() {
             "down" => self.select(self.selected + 1, true),
             "up" => self.select(self.selected.saturating_sub(1), false),
-            "pagedown" => self.select((self.selected + 10).min(self.lines.len() - 1), false),
+            "pagedown" => self.select(
+                (self.selected + 10).min(self.lines.len().saturating_sub(1)),
+                false,
+            ),
             "pageup" => self.select(self.selected.saturating_sub(10), true),
             _ => return,
         }
@@ -309,16 +312,16 @@ impl ShortcutsPage {
         let reset = button("reset-all", "Reset All…", PillKind::Quiet)
             .disabled(!keymap::get(cx).has_changes())
             .on_click(cx.listener(|this, _, window, cx| {
+                let page = cx.weak_entity();
                 let question = Question {
                     title: "Reset All Shortcuts?".into(),
                     text: "Your changes are forgotten. The shortcuts of init.lua stay.".into(),
                     button: "Reset".into(),
-                    act: Rc::new(|_, cx| {
-                        let shortcuts = keymap::shared(cx).clone();
-                        let reset = shortcuts.update(cx, |shortcuts, cx| shortcuts.reset_all(cx));
-                        if let Err(problem) = reset {
-                            eprintln!("dinorex: {problem}");
-                        }
+                    act: Rc::new(move |_, cx| {
+                        // It fails when the window has closed.
+                        let _ = page.update(cx, |page, cx| {
+                            page.act(cx, |shortcuts, cx| shortcuts.reset_all(cx))
+                        });
                     }),
                 };
                 let screen = this.screen.clone();

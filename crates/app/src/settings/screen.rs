@@ -17,8 +17,8 @@ use dinorex_ui::{
 };
 use gpui::{
     App, AppContext, Context, Entity, ExternalPaths, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, ParentElement, Pixels, Render, ScrollHandle, SharedString, Size, Styled, Task,
-    WeakEntity, Window, div, point, prelude::*, px,
+    KeyDownEvent, Modifiers, ParentElement, Pixels, Render, ScrollHandle, SharedString, Size,
+    Styled, Task, WeakEntity, Window, div, point, prelude::*, px,
 };
 use gpui_base::FocusTrapElement;
 use gpui_base::input::{InputEvent, InputState};
@@ -287,10 +287,15 @@ impl Screen {
         });
     }
 
-    /// Before the field, that would use the arrows itself.
-    fn key_in_search(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// Before the fields, that would use these keys themselves.
+    fn key_before(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let search = self.search.focus_handle(cx);
         let keys = &event.keystroke;
+        // The terminal needs Ctrl+F, but there is none here.
+        if keys.key == "f" && keys.modifiers == Modifiers::control() {
+            self.find(window, cx);
+            return cx.stop_propagation();
+        }
         if !search.is_focused(window) || keys.modifiers.modified() {
             return;
         }
@@ -448,7 +453,7 @@ impl Render for Screen {
             .bg(surfaces.page)
             .text_color(surfaces.text)
             .text_role(TextRole::Row)
-            .capture_key_down(cx.listener(Self::key_in_search))
+            .capture_key_down(cx.listener(Self::key_before))
             .on_key_down(cx.listener(Self::key))
             .on_drop(cx.listener(|this, files: &ExternalPaths, window, cx| {
                 this.import_themes(files.paths(), window, cx)
