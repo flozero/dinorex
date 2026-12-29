@@ -395,27 +395,56 @@ mod tests {
     #[test]
     fn every_key_is_read_as_it_was_written() {
         let characters = (' '..='~').chain("éßıµ€яю≠".chars());
-        let characters = characters.filter(|character| {
-            *character != ' ' && !character.is_uppercase()
-        });
+        let characters =
+            characters.filter(|character| *character != ' ' && !character.is_uppercase());
         let names = NAMES.iter().map(|(name, _)| *name);
         let names = names.chain(FUNCTION_KEYS).chain(SPECIAL_KEYS);
         let names = names.map(Name::Named).chain(characters.map(Name::Char));
-        let mods = [Mods::default(), Mods { ctrl: true, shift: true, ..Mods::default() }];
+        let mods = [
+            Mods::default(),
+            Mods {
+                ctrl: true,
+                shift: true,
+                ..Mods::default()
+            },
+        ];
         let keys: Vec<_> = names
-            .flat_map(|name| mods.map(|mods| Key { mods, name: name.clone() }))
+            .flat_map(|name| {
+                mods.map(|mods| Key {
+                    mods,
+                    name: name.clone(),
+                })
+            })
             .collect();
         for first in &keys {
             assert!(first.is_known(), "{first}");
             for second in &keys {
                 let both = [first.clone(), second.clone()];
                 let written = format!("{first}>{second}");
-                assert_eq!(Key::parse_all(&written).as_deref(), Some(&both[..]), "{written}");
+                assert_eq!(
+                    Key::parse_all(&written).as_deref(),
+                    Some(&both[..]),
+                    "{written}"
+                );
             }
         }
-        for place in ["key_d", "digit_1", "numpad_7", "numpad_add", "intl_ro", "f5"] {
+        for place in [
+            "key_d",
+            "digit_1",
+            "numpad_7",
+            "numpad_add",
+            "intl_ro",
+            "f5",
+        ] {
             let name = Name::Place(place.to_owned());
-            assert!(Key { mods: mods[1], name }.is_known(), "{place}");
+            assert!(
+                Key {
+                    mods: mods[1],
+                    name
+                }
+                .is_known(),
+                "{place}"
+            );
         }
     }
 
@@ -427,8 +456,18 @@ mod tests {
             Name::Char(' '),
             Name::Char('İ'),
         ] {
-            let mods = Mods { ctrl: true, ..Mods::default() };
-            assert!(!Key { mods, name: name.clone() }.is_known(), "{name:?}");
+            let mods = Mods {
+                ctrl: true,
+                ..Mods::default()
+            };
+            assert!(
+                !Key {
+                    mods,
+                    name: name.clone()
+                }
+                .is_known(),
+                "{name:?}"
+            );
         }
     }
 

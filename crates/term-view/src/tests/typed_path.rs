@@ -37,7 +37,9 @@ fn a_started_path_is_completed_or_replaced(cx: &mut TestAppContext) {
 fn what_is_not_the_started_path_any_more_stays(cx: &mut TestAppContext) {
     let ([side, _], cx) = open(["$ cat src/m", ""], cx);
     side.write("\r\n$ other");
-    side.wait(cx, |view| view.frame.lines.len() > 1 && view.started_path().is_empty());
+    side.wait(cx, |view| {
+        view.frame.lines.len() > 1 && view.started_path().is_empty()
+    });
     assert_eq!(inserted(&side, "src/m", "x", cx), ["x"]);
 }
 

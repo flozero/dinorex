@@ -2,6 +2,7 @@
 
 use super::keys::Keyboard;
 use super::*;
+use dinorex_ui::CALM;
 use dinorex_ui::picker::Page;
 use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, RawKey};
 
@@ -238,6 +239,7 @@ fn enter_held_in_the_palette_does_nothing_in_the_next_page(cx: &mut TestAppConte
     test.write("ask one");
     test.press("enter");
     assert!(page(&mut test).is_some());
+    test.app.rest_for(CALM);
     enter_held(&mut test);
     key(&mut test, ENTER, &[Move::Up]);
     assert_eq!(

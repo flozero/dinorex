@@ -83,7 +83,9 @@ fn only_the_user_leaves_a_question(cx: &mut TestAppContext) {
     ask(&mut test, "pane.split", json!({"direction": "right"}), None).unwrap();
     // The script that has its answer can open a page of its own.
     answer(&mut test, Answer::Text("a".into()));
-    let page = test.app.workspace(0, |workspace, _, _| workspace.is_picking("rename"));
+    let page = test
+        .app
+        .workspace(0, |workspace, _, _| workspace.is_picking("rename"));
     assert!(page);
 }
 

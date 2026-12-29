@@ -78,7 +78,9 @@ impl ActionKeys {
 /// What a row is about. Its place in the list would be the one of another shortcut once this one is
 /// removed.
 fn id(binding: &Binding) -> String {
-    let Binding { source, mode, args, .. } = binding;
+    let Binding {
+        source, mode, args, ..
+    } = binding;
     let keys = readable_keys(&binding.keys);
     format!("{source} {mode:?} {keys} {args:?}")
 }

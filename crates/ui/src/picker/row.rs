@@ -5,8 +5,8 @@ use super::state::RowId;
 use super::{Item, ItemIcon, Mode, Picker, Sizes};
 use crate::{Icon, TextRole, Theme, Typography, fading_text, text_width, tile_deck};
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, ElementId, Hsla, MouseMoveEvent, Pixels, SharedString, Svg, Window,
-    div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, ElementId, Hsla, MouseMoveEvent, Pixels, SharedString,
+    Svg, Window, div, prelude::*, px,
 };
 
 const ICON: Pixels = px(13.);

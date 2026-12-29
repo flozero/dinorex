@@ -1,9 +1,8 @@
 use super::*;
 use crate::{CALM, init};
 use gpui::{
-    InputEvent as _,
-    Focusable, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, TestAppContext, VisualTestContext, actions,
-    div, point, size,
+    Focusable, InputEvent as _, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent,
+    TestAppContext, VisualTestContext, actions, div, point, size,
 };
 
 actions!(control_tests, [Shortcut]);

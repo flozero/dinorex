@@ -52,7 +52,10 @@ impl Workspace {
     pub(crate) fn has_question(&self, cx: &App) -> bool {
         let prompts = prompts::shared(cx).read(cx);
         let mut pages = self.palette.iter().flat_map(|palette| &palette.pages);
-        pages.any(|(id, _)| id.strip_prefix(PAGE).is_some_and(|id| prompts.is_waiting(id)))
+        pages.any(|(id, _)| {
+            id.strip_prefix(PAGE)
+                .is_some_and(|id| prompts.is_waiting(id))
+        })
     }
 
     /// The window closes: another one can show its questions.

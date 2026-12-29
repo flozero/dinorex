@@ -273,15 +273,17 @@ impl Picker {
         }
         (note.is_some() || !hints.is_empty()).then(|| {
             let note = note.map(|note| div().flex_1().min_w_0().child(fading_text(note)));
-            footer.children(note).children(hints.into_iter().map(|(label, keys)| {
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(label)
-                    .child(keycap(keys, cx))
-            }))
+            footer
+                .children(note)
+                .children(hints.into_iter().map(|(label, keys)| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(label)
+                        .child(keycap(keys, cx))
+                }))
         })
     }
 }
