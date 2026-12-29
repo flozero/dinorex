@@ -170,6 +170,8 @@ pub struct Settings {
     /// Such as `ss01, cv02 = 3, -calt`.
     pub terminal_font_features: SharedString,
     pub terminal_font_styles: FontStyles,
+    /// Draws a bold or an italic from the regular face of a font that does not have one.
+    pub terminal_made_up_styles: bool,
     pub improve_contrast: bool,
     /// The text only has the colors of the theme.
     pub force_theme_palette: bool,
@@ -285,6 +287,7 @@ impl Default for Settings {
             terminal_ligatures: true,
             terminal_font_features: SharedString::default(),
             terminal_font_styles: FontStyles::default(),
+            terminal_made_up_styles: true,
             improve_contrast: true,
             force_theme_palette: false,
             bold_bright: BoldBright::default(),

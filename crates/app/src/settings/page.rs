@@ -4,6 +4,7 @@ use super::files;
 use super::route::Route;
 use super::screen::{Question, Screen, row_button};
 use super::themes;
+use dinorex_term_view::missing_styles;
 use dinorex_ui::controls::{
     Card, SettingRow, button, card, card_section, marked_text, setting_row,
 };
@@ -18,6 +19,9 @@ use gpui::{
 };
 use std::path::PathBuf;
 use std::rc::Rc;
+
+/// It is there only for a font without some style.
+const MADE_UP_STYLES: &str = "terminal.advanced_fonts.synthesize";
 
 /// Finds the settings that are not as they come.
 pub const CHANGED: &str = "@changed";
@@ -58,7 +62,7 @@ impl Screen {
         let is_marked = self.marked == Some(setting.name);
         let mark = is_marked.then(|| self.marked_row.mark());
         let row = setting_row(setting.title)
-            .about(setting.description)
+            .about(about(setting, cx))
             .search(search.to_owned())
             .highlighted(is_marked)
             .control(div().children(mark).child(control));
@@ -207,9 +211,29 @@ impl Screen {
 pub fn is_shown(setting: &Setting, cx: &App) -> bool {
     let is_there = match setting.name {
         "themes.system.omarchy" => Themes::get(cx).has_omarchy(),
+        MADE_UP_STYLES => missing_styles(Settings::get(cx), cx.text_system()) != (false, false),
         _ => true,
     };
     is_there && setting.is_ready() && (setting.applies)(Settings::get(cx))
+}
+
+/// The second line of a setting.
+fn about(setting: &Setting, cx: &App) -> SharedString {
+    if setting.name != MADE_UP_STYLES {
+        return setting.description.into();
+    }
+    let settings = Settings::get(cx);
+    let (missing, are_drawn) = match missing_styles(settings, cx.text_system()) {
+        (true, true) => ("bold and no italic", "They are"),
+        (true, false) => ("bold", "It is"),
+        _ => ("italic", "It is"),
+    };
+    let (font, made) = (&settings.terminal_font, settings.terminal_made_up_styles);
+    let then = match made {
+        true => format!("{are_drawn} drawn from the regular one."),
+        false => "The text stays regular.".to_owned(),
+    };
+    format!("{font} has no {missing}. {then}").into()
 }
 
 /// Something wrong, with the file where it is.

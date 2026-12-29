@@ -8,6 +8,12 @@ use gpui::{Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, SharedStrin
 use std::sync::Arc;
 
 use crate::cell::Spacing;
+use crate::faces::Face;
+
+/// Not axes nor features: the renderer thickens or slants the glyphs of a face that has no such
+/// style.
+const MADE_BOLD: &str = "~bold";
+const MADE_ITALIC: &str = "~ital";
 
 /// Comes with dinorex.
 const BUNDLED: &str = "JetBrains Mono";
@@ -37,16 +43,19 @@ impl Fonts {
             let (bold, italic) = (bold && styles.bold(), italic && styles.italic());
             let weight = settings.terminal_font_weight;
             let weight = if bold { weight.max(700.0) } else { weight };
-            Font {
+            let mut font = Font {
                 family: family.clone(),
-                features: features(settings, weight),
+                features: FontFeatures::default(),
                 fallbacks: Some(fallbacks.clone()),
                 weight: FontWeight(weight),
                 style: match italic {
                     true => FontStyle::Italic,
                     false => FontStyle::Normal,
                 },
-            }
+            };
+            let made = made_up(&font, bold, italic, settings, text);
+            font.features = features(settings, weight, made);
+            font
         };
         Fonts {
             faces: [
@@ -67,6 +76,44 @@ impl Fonts {
     }
 }
 
+/// What gives a style to a face that does not have it.
+fn made_up(
+    font: &Font,
+    bold: bool,
+    italic: bool,
+    settings: &Settings,
+    text: &TextSystem,
+) -> Vec<(&'static str, f32)> {
+    let Some(face) = Face::of(font, text).filter(|_| bold || italic) else {
+        return Vec::new();
+    };
+    let make = settings.terminal_made_up_styles;
+    let slant = (italic && !face.is_italic).then(|| match face.slant {
+        Some(axis) => Some(axis),
+        None => make.then_some((MADE_ITALIC, 1.0)),
+    });
+    let thick = (bold && !face.is_bold && make).then_some((MADE_BOLD, 1.0));
+    slant.flatten().into_iter().chain(thick).collect()
+}
+
+/// The styles that the terminal font does not have: bold, then italic.
+pub fn missing_styles(settings: &Settings, text: &TextSystem) -> (bool, bool) {
+    let has = |style: FontStyle, weight: f32, has: fn(Face) -> bool| {
+        let font = Font {
+            family: family(settings, text),
+            features: FontFeatures::default(),
+            fallbacks: None,
+            weight: FontWeight(weight),
+            style,
+        };
+        Face::of(&font, text).is_none_or(has)
+    };
+    let weight = settings.terminal_font_weight;
+    let bold = has(FontStyle::Normal, 700.0, |face| face.is_bold);
+    let italic = |face: Face| face.is_italic || face.slant.is_some();
+    (!bold, !has(FontStyle::Italic, weight, italic))
+}
+
 /// The terminal font, or ours when it is not installed.
 pub fn family(settings: &Settings, text: &TextSystem) -> SharedString {
     match is_installed(&settings.terminal_font, text) {
@@ -83,8 +130,12 @@ fn is_installed(family: &SharedString, text: &TextSystem) -> bool {
 ///
 /// `ss01` and `+ss01` turn a feature on, `-calt` turns it off, `cv02 = 3` picks a variant. An axis
 /// of a variable font starts with `@`: `@slnt = -8`.
-fn features(settings: &Settings, weight: f32) -> FontFeatures {
+fn features(settings: &Settings, weight: f32, made: Vec<(&'static str, f32)>) -> FontFeatures {
     let mut all = vec![("@wght".to_owned(), weight.to_bits())];
+    all.extend(
+        made.into_iter()
+            .map(|(name, value)| (name.to_owned(), value.to_bits())),
+    );
     if !settings.terminal_ligatures {
         let off = ["calt", "liga", "clig", "dlig"];
         all.extend(off.map(|name| (name.to_owned(), 0)));

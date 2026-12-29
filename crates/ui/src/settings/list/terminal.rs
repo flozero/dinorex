@@ -361,7 +361,9 @@ pub const SECTIONS: &[Section] = &[
                 "Make up missing styles",
             )
             .words("force faux bold italic")
-            .feature("advanced-font-settings-force-bold-and-italic-styles"),
+            .feature("advanced-font-settings-force-bold-and-italic-styles")
+            .checked("the changelog of the Mac app")
+            .ready(field!(terminal_made_up_styles)),
             switch("terminal.advanced_fonts.smoothing", "Smooth the edges")
                 .words("antialiasing font smoothing")
                 .feature("advanced-font-settings-font-smoothing"),
