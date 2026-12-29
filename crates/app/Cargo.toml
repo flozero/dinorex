@@ -12,3 +12,8 @@ futures = "0.3"
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui-base.workspace = true
+
+[dev-dependencies]
+# For the mouse of scripts/shot.sh.
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
