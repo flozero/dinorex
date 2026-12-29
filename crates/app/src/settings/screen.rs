@@ -82,7 +82,7 @@ pub struct Screen {
     pub(super) server: Entity<ServerPage>,
     pub(super) diagnostics: Entity<DiagnosticsPage>,
     pub(super) shortcuts: Entity<ShortcutsPage>,
-    pub(super) editor: Option<Entity<ThemeEditor>>,
+    pub(crate) editor: Option<Entity<ThemeEditor>>,
     /// Why an import or a file did not work.
     pub(crate) problem: Option<SharedString>,
 }

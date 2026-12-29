@@ -9,11 +9,11 @@ use crate::palette::{Commands, GoToFolder, PaneToTab, SettingPage, TabToSession}
 use crate::panes::split_around;
 use crate::remote;
 use crate::rex_link::RexLink;
-use crate::settings::{self, Route, theme_setting};
+use crate::settings::{self, Route, Screen, theme_setting};
 use crate::workspace::{Named, Workspace, side};
 use dinorex_term_view::TerminalView;
 use dinorex_ui::settings::{ShownWhen, list};
-use dinorex_ui::themes::has_ghostty_config;
+use dinorex_ui::themes::{ThemeFile, has_ghostty_config};
 use dinorex_ui::{ColorScheme, Notice, NoticeKind, Settings, Theme, Themes, update_settings};
 use gpui::{App, ClipboardItem, Context, Focusable, Window};
 use rex_client::{BlockId, SessionId, Toward, WindowId};
@@ -75,6 +75,11 @@ pub fn copy_tab_link(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
     }
 }
 
+pub fn copy_settings_link(_: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    let name = args.text("page").unwrap_or_default();
+    copy_link(RexLink::Settings(name.to_owned()), cx);
+}
+
 fn copy_link(link: RexLink, cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(link.to_string()));
 }
@@ -115,6 +120,20 @@ pub fn no_such_theme(args: &Args, _: &Workspace, cx: &App) -> WhyNot {
         .text("name")
         .is_some_and(|name| Themes::get(cx).find(name).is_none());
     is_wrong.then_some("There is no such theme.")
+}
+
+/// For the menu of a theme, on the page of the settings.
+pub fn with_theme(
+    w: &mut Workspace,
+    args: &Args,
+    cx: Cx,
+    act: impl FnOnce(&mut Screen, ThemeFile, &mut Context<Screen>),
+) {
+    let name = args.text("name").unwrap_or_default();
+    let theme = Themes::get(cx).find(name).cloned();
+    if let (Some(screen), Some(theme)) = (w.settings().cloned(), theme) {
+        screen.update(cx, |screen, cx| act(screen, theme, cx));
+    }
 }
 
 /// What is always on screen has nothing to reveal.

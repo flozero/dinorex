@@ -4,19 +4,25 @@ use super::controls::{change, theme_setting};
 use super::files::{open_themes_folder, short};
 use super::screen::{Question, Screen};
 use super::theme_editor::ThemeEditor;
+use crate::workspace::Workspace;
 use dinorex_ui::controls::{button, card, card_section, setting_row};
 use dinorex_ui::settings::list::{Page, Setting};
 use dinorex_ui::settings::reset_setting;
 use dinorex_ui::themes::{ThemeFile, free_name, remove_theme, themes_folder};
 use dinorex_ui::{PillKind, Settings, TerminalColors, TextRole, Theme, Themes, Typography};
 use gpui::{
-    AnyElement, App, AppContext, Context, Entity, IntoElement, ParentElement, SharedString, Styled,
-    Window, div, prelude::*, px, rgb,
+    AnyElement, App, AppContext, Context, Entity, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement, SharedString, Styled, WeakEntity, Window, div, prelude::*, px, rgb,
 };
 use std::rc::Rc;
 
 /// Every theme for light or for dark. A click takes it.
-pub fn gallery(setting: &'static Setting, dark: bool, cx: &App) -> impl IntoElement + use<> {
+pub fn gallery(
+    setting: &'static Setting,
+    dark: bool,
+    workspace: &WeakEntity<Workspace>,
+    cx: &App,
+) -> impl IntoElement + use<> {
     let settings = Settings::get(cx);
     let chosen = match dark {
         true => settings.dark_theme.clone(),
@@ -25,7 +31,7 @@ pub fn gallery(setting: &'static Setting, dark: bool, cx: &App) -> impl IntoElem
     let themes = Themes::get(cx)
         .iter()
         .filter(|theme| theme.is_dark() == dark);
-    let samples = themes.map(|theme| sample(setting, theme, theme.name == chosen, cx));
+    let samples = themes.map(|theme| sample(setting, theme, theme.name == chosen, workspace, cx));
     let samples: Vec<_> = samples.collect();
     div()
         .flex()
@@ -39,6 +45,7 @@ fn sample(
     setting: &'static Setting,
     theme: &ThemeFile,
     is_chosen: bool,
+    workspace: &WeakEntity<Workspace>,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let now = Theme::get(cx);
@@ -47,6 +54,7 @@ fn sample(
         false => now.surfaces.text.opacity(0.12),
     };
     let name = theme.name.clone();
+    let (workspace, about) = (workspace.clone(), theme.name.clone());
     div()
         .id(SharedString::from(format!("theme {name}")))
         .w(px(106.))
@@ -54,6 +62,17 @@ fn sample(
         .flex_col()
         .gap(px(4.))
         .on_click(move |_, _, cx| change(setting, name.as_ref(), cx))
+        .on_mouse_down(
+            MouseButton::Right,
+            move |event: &MouseDownEvent, window, cx| {
+                // The row around it has a menu too.
+                cx.stop_propagation();
+                // It fails when the window has closed.
+                let _ = workspace.update(cx, |workspace, cx| {
+                    workspace.open_theme_menu(&about, event.position, window, cx)
+                });
+            },
+        )
         .child(
             div()
                 .p(px(1.))
@@ -145,12 +164,8 @@ impl Screen {
                 cx.listener(move |this, _, window, cx| this.edit_theme(edited.clone(), window, cx)),
             )
         });
-        let copy = button("copy", "Edit a Copy…", PillKind::Quiet).on_click(cx.listener(
-            move |this, _, window, cx| {
-                let copy = copied.copy(free_name(&copied.name, Themes::get(cx)));
-                this.edit_theme(copy, window, cx);
-            },
-        ));
+        let copy = button("copy", "Edit a Copy…", PillKind::Quiet)
+            .on_click(cx.listener(move |this, _, window, cx| this.edit_copy(&copied, window, cx)));
         let remove = (!is_ours).then(|| {
             button("remove", "Remove…", PillKind::Quiet).on_click(cx.listener(
                 move |this, _, window, cx| this.ask_to_remove(removed.clone(), window, cx),
@@ -170,7 +185,12 @@ impl Screen {
         )
     }
 
-    fn ask_to_remove(&mut self, theme: ThemeFile, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn edit_copy(&mut self, theme: &ThemeFile, window: &mut Window, cx: &mut Context<Self>) {
+        let copy = theme.copy(free_name(&theme.name, Themes::get(cx)));
+        self.edit_theme(copy, window, cx);
+    }
+
+    pub fn ask_to_remove(&mut self, theme: ThemeFile, window: &mut Window, cx: &mut Context<Self>) {
         let screen = cx.weak_entity();
         let question = Question {
             title: format!("Remove {}?", theme.name).into(),

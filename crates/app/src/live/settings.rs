@@ -254,7 +254,8 @@ fn another(setting: &Setting, now: &Settings) -> serde_json::Value {
         | Control::Shell
         | Control::Font
         | Control::FontStyle
-        | Control::Fonts => "true".into(),
+        | Control::Fonts
+        | Control::Buttons(_) => "true".into(),
     }
 }
 
@@ -468,4 +469,48 @@ fn the_files_of_another_computer_are_not_opened_here(cx: &mut TestAppContext) {
         (shortcuts.config_path().cloned(), shortcuts.config_here(cx))
     });
     assert_eq!(paths, (Some(test.folder().join("init.lua")), None));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_menus_of_the_settings_and_of_the_buttons(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let choose = |test: &mut Keyboard, keys: &str| {
+        test.draw();
+        test.press(keys);
+        test.draw();
+    };
+    let at = gpui::point(gpui::px(40.), gpui::px(40.));
+
+    // The first line hides the button. Then it can be shown again, from the menu of another one.
+    let open_buttons = |test: &mut Keyboard, button| {
+        test.app.workspace(0, |workspace, window, cx| {
+            let setting = "interface.panes.hidden_buttons";
+            workspace.open_button_menu(setting, button, at, window, cx)
+        });
+    };
+    open_buttons(&mut test, "zoom");
+    choose(&mut test, "down enter");
+    assert_eq!(test.settings().hidden_pane_buttons, "zoom");
+    open_buttons(&mut test, "close");
+    choose(&mut test, "down down enter");
+    assert_eq!(test.settings().hidden_pane_buttons, "");
+    test.types_in_the_terminal("one");
+
+    test.press("ctrl-,");
+    test.app.workspace(0, |workspace, window, cx| {
+        workspace.open_setting_menu("terminal.cursor.style", at, window, cx)
+    });
+    choose(&mut test, "down enter");
+    let copied = test.app.cx.read_from_clipboard().unwrap().text();
+    let link = "rex://settings/terminal.cursor.style";
+    assert_eq!(copied.as_deref(), Some(link));
+
+    test.app.workspace(0, |workspace, window, cx| {
+        workspace.open_theme_menu("Nord", at, window, cx)
+    });
+    choose(&mut test, "down enter");
+    test.is_on_settings(Page::Themes);
+    let has_editor = test.screen_of_settings(|screen, _| screen.editor.is_some());
+    assert_eq!(has_editor, Some(true));
 }

@@ -135,6 +135,10 @@ pub const ACTIONS: &[Action] = &[
     action("client.theme.change", "Change Theme…", Category::Settings, "colors palette choose", change_theme).takes(&[may_have("name", Kind::Text)]).only_if(no_such_theme).opens_page(),
     action("dinorex.ghostty.import", "Bring Over Ghostty Settings…", Category::Settings, "import migrate theme font terminal", bring_ghostty).only_if(|_, _, _| no_ghostty()).asks(),
     action("client.theme.import", "Import Theme", Category::Settings, "ghostty iterm file colors", import_theme).takes(&[needs("path", Kind::Text)]),
+    action("dinorex.settings.copy_link", "Copy Link", Category::Settings, "", copy_settings_link).takes(&[needs("page", Kind::Text)]).only_if(no_such_page).menu_only(),
+    action("dinorex.theme.edit", "Edit Theme…", Category::Settings, "", |w, args, window, cx| with_theme(w, args, cx, |screen, theme, cx| screen.edit_theme(theme, window, cx))).takes(&[needs("name", Kind::Text)]).only_if(no_such_theme).menu_only(),
+    action("dinorex.theme.copy", "Edit a Copy…", Category::Settings, "", |w, args, window, cx| with_theme(w, args, cx, |screen, theme, cx| screen.edit_copy(&theme, window, cx))).takes(&[needs("name", Kind::Text)]).only_if(no_such_theme).menu_only(),
+    action("dinorex.theme.remove", "Remove Theme…", Category::Settings, "", |w, args, window, cx| with_theme(w, args, cx, |screen, theme, cx| screen.ask_to_remove(theme, window, cx))).takes(&[needs("name", Kind::Text)]).only_if(no_such_theme).menu_only(),
     action("client.appearance.switch_mode", "Switch between Light and Dark", Category::Settings, "appearance night day scheme", switch_mode).takes(&[may_have("mode", Kind::OneOf(&["light", "dark", "toggle"]))]),
 
     // Session

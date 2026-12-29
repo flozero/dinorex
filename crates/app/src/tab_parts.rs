@@ -3,12 +3,12 @@
 use crate::core::{Activity, Badge, Tab};
 use crate::workspace::Workspace;
 use dinorex_ui::{
-    FadingText, Icon, IconColors, Motion, Settings, Theme, Tooltip, deck_width, fading_text, hop,
-    keycap, marquee, tile_deck, working,
+    BarButton, FadingText, Icon, IconColors, Motion, Settings, Theme, Tooltip, deck_width,
+    fading_text, hop, keycap, marquee, tile_deck, working,
 };
 use gpui::{
-    AnyElement, App, Div, ElementId, Entity, Hsla, Pixels, SharedString, Stateful, Window, div,
-    prelude::*, px,
+    AnyElement, App, Div, ElementId, Entity, Hsla, MouseButton, MouseDownEvent, Pixels,
+    SharedString, Stateful, Window, div, prelude::*, px,
 };
 use gpui_base::motion::transition;
 
@@ -143,6 +143,27 @@ pub fn shown_shortcut(
             .opacity(shown)
             .into_any_element(),
     )
+}
+
+/// A button beside the tabs, that a right click can hide.
+pub fn hideable(
+    button: BarButton,
+    view: impl IntoElement,
+    workspace: &Entity<Workspace>,
+    cx: &App,
+) -> Option<Div> {
+    let workspace = workspace.clone();
+    let view = div().relative().child(view).on_mouse_down(
+        MouseButton::Right,
+        move |event: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            workspace.update(cx, |workspace, cx| {
+                const SETTING: &str = "interface.toolbar.hidden_buttons";
+                workspace.open_button_menu(SETTING, button.name(), event.position, window, cx)
+            });
+        },
+    );
+    Settings::get(cx).shows_bar_button(button).then_some(view)
 }
 
 /// The round cross that closes a tab. It has a label: the card of the tab makes room for it.

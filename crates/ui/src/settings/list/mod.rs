@@ -170,6 +170,8 @@ pub enum Control {
     FontStyle,
     /// Names of font families with commas, the first ones first.
     Fonts,
+    /// The names of the buttons that are hidden, with commas.
+    Buttons(&'static [Choice]),
     /// The name of a theme.
     Theme {
         dark: bool,
@@ -378,6 +380,7 @@ impl Control {
             Self::Font => "the name of a font".to_owned(),
             Self::FontStyle => "the name of a style, such as Light".to_owned(),
             Self::Fonts => "names of fonts with commas".to_owned(),
+            Self::Buttons(_) => "names of buttons with commas".to_owned(),
             Self::Theme { .. } => "the name of a theme".to_owned(),
         }
     }

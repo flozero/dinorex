@@ -110,6 +110,10 @@ pub struct Settings {
     pub toolbar_placement: ToolbarPlacement,
     /// The bar, or the first line of the sidebar.
     pub toolbar_shown: ShownWhen,
+    /// Names of [`BarButton`], with commas.
+    pub hidden_bar_buttons: SharedString,
+    /// Names of [`PaneButton`], with commas.
+    pub hidden_pane_buttons: SharedString,
     /// Buttons for the panes that had the focus before.
     pub back_forward_buttons: bool,
     /// Tabs share the whole bar instead of stopping at their largest width.
@@ -261,6 +265,8 @@ impl Default for Settings {
 
             toolbar_placement: ToolbarPlacement::default(),
             toolbar_shown: ShownWhen::default(),
+            hidden_bar_buttons: SharedString::default(),
+            hidden_pane_buttons: SharedString::default(),
             back_forward_buttons: false,
             tabs_fill_space: false,
             tab_icon_count: 5,
@@ -363,9 +369,31 @@ impl Default for Settings {
 
 impl Global for Settings {}
 
+/// The names of a text such as `zoom, close`.
+pub fn listed(text: &str) -> impl Iterator<Item = &str> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
+/// The same text with this name, or without it when it is there.
+pub fn toggle_listed(text: &str, name: &str) -> String {
+    let others = listed(text).filter(|other| *other != name);
+    let added = listed(text).all(|other| other != name).then_some(name);
+    others.chain(added).collect::<Vec<_>>().join(", ")
+}
+
 impl Settings {
     pub fn get(cx: &App) -> &Self {
         cx.global::<Self>()
+    }
+
+    pub fn shows_bar_button(&self, button: BarButton) -> bool {
+        listed(&self.hidden_bar_buttons).all(|name| name != button.name())
+    }
+
+    pub fn shows_pane_button(&self, button: PaneButton) -> bool {
+        listed(&self.hidden_pane_buttons).all(|name| name != button.name())
     }
 
     /// How long the cursor stays shown, then hidden. `None`: it does not blink.
@@ -377,5 +405,17 @@ impl Settings {
             CursorBlink::Fast => Some(Duration::from_millis(350)),
             CursorBlink::Custom => Some(self.cursor_blink_interval),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_goes_in_a_list_and_out_of_it() {
+        assert_eq!(toggle_listed("", "zoom"), "zoom");
+        assert_eq!(toggle_listed("zoom,close", "float"), "zoom, close, float");
+        assert_eq!(toggle_listed("zoom, close", "zoom"), "close");
     }
 }

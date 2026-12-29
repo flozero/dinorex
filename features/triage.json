@@ -2482,7 +2482,7 @@
  "log:mac:43f94e7002": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:451cf87908": {
   "lot": "skip",
@@ -2635,7 +2635,7 @@
  "log:mac:4cc8a3d55d": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:4ce8ff3cd5": {
   "lot": "skip",
@@ -3308,7 +3308,7 @@
  "log:mac:728db6de2f": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:7290bd6983": {
   "lot": 1,
@@ -8902,7 +8902,7 @@
  "log:windows:aa2a4d100c": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:ac3c4134a9": {
   "lot": 1,

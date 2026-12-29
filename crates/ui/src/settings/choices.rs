@@ -135,6 +135,24 @@ choices! {
         Hidden = "hidden", "Never";
     }
 
+    /// The buttons beside the tabs. The user can hide each one.
+    pub enum BarButton {
+        #[default]
+        Activity = "activity", "Activity";
+        Palette = "palette", "Command Palette";
+        NewTab = "new_tab", "New Tab";
+    }
+
+    /// The buttons of the headers of panes. The user can hide each one.
+    pub enum PaneButton {
+        #[default]
+        SplitRight = "split_right", "Split Right";
+        SplitDown = "split_down", "Split Down";
+        Float = "float", "Float Pane";
+        Zoom = "zoom", "Zoom Pane";
+        Close = "close", "Close Pane";
+    }
+
     /// Accent and text are the ones of the interface, the others the ones of the theme.
     pub enum HighlightColor {
         #[default]
