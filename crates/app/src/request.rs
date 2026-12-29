@@ -1,7 +1,7 @@
 //! What a launch of dinorex asks of the app that already runs. The socket is open to any program of
 //! the user, so there is a fixed list of requests, and none of them runs a command.
 
-use crate::rex_link::RexLink;
+use crate::rex_link::{self, RexLink};
 use crate::shell::Shell;
 use crate::{quick_terminal, windows};
 use gpui::App;
@@ -74,7 +74,13 @@ fn new_window(cx: &mut App) {
 }
 
 fn open_link(link: RexLink, cx: &mut App) {
-    windows::show(cx);
+    if let Some(link) = rex_link::arrived(link, cx, show_link) {
+        windows::show(cx);
+        show_link(link, cx);
+    }
+}
+
+fn show_link(link: RexLink, cx: &mut App) {
     let window = windows::last_normal(cx).and_then(|window| window.downcast::<Shell>());
     if let Some(window) = window {
         // It fails only when the window has just closed.

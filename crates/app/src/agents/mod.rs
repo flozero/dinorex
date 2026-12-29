@@ -15,33 +15,51 @@ mod view;
 pub use skill::{Change, Tool};
 pub use view::{AskToRemove, change, list, names_row, removal};
 
+use crate::windows;
 use gpui::{App, AppContext, Context, Entity, Global, SharedString};
-use skill::{Agent, ItemState};
+use skill::{Agent, Item, ItemState};
 use std::path::PathBuf;
 
 /// How much of Rex an agent has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setup {
     None,
-    /// A part is missing, or is of an older Rex.
+    /// It reads the skill of other agents, but its own files have nothing of Rex.
+    OnlyShared,
+    /// A part is not there.
+    Partial,
+    /// A part is of an older Rex.
     Old,
     Done,
     /// A file cannot be read. It is not touched.
     Broken,
 }
 
+impl Setup {
+    /// Whether the user has set it up, as far as the files tell.
+    pub fn is_chosen(self) -> bool {
+        matches!(self, Self::Partial | Self::Old | Self::Done)
+    }
+}
+
 impl Agent {
-    pub fn setup(&self) -> Setup {
+    /// `all`: some agents read the same skill, so what is there can be there for another one.
+    pub fn setup(&self, all: &[Agent]) -> Setup {
         // Another skill with the same name stays, and the rest can be there or not.
-        let ours = self.items.iter().map(|item| item.state);
-        let ours = ours.filter(|it| !matches!(it, ItemState::Unsupported | ItemState::Foreign));
-        let states: Vec<_> = ours.collect();
-        let all = |state| states.iter().all(|it| *it == state);
-        if states.contains(&ItemState::Unreadable) {
+        let known = |it: &&Item| !matches!(it.state, ItemState::Unsupported | ItemState::Foreign);
+        let items: Vec<_> = self.items.iter().filter(known).collect();
+        let every = |state| items.iter().all(|it| it.state == state);
+        let mut own = items.iter().filter(|it| !self.shares(it, all)).peekable();
+        let has_own_files = own.peek().is_some();
+        if items.iter().any(|it| it.state == ItemState::Unreadable) {
             Setup::Broken
-        } else if all(ItemState::Missing) {
+        } else if every(ItemState::Missing) {
             Setup::None
-        } else if all(ItemState::Current) {
+        } else if has_own_files && own.all(|it| it.state == ItemState::Missing) {
+            Setup::OnlyShared
+        } else if items.iter().any(|it| it.state == ItemState::Missing) {
+            Setup::Partial
+        } else if every(ItemState::Current) {
             Setup::Done
         } else {
             Setup::Old
@@ -63,14 +81,28 @@ impl Agent {
         self.items.iter().any(|it| it.state == ItemState::Foreign)
     }
 
+    /// Whether another agent has this file too.
+    fn shares(&self, item: &Item, all: &[Agent]) -> bool {
+        let others = all.iter().filter(|other| other.id != self.id);
+        let mut items = others.flat_map(|other| &other.items);
+        item.path.is_some() && items.any(|other| other.path == item.path)
+    }
+
     /// Whether something of Rex is there, in a file that no other agent reads.
-    fn has_its_own(&self, others: &[Agent]) -> bool {
-        self.items.iter().any(|item| {
-            let is_there = matches!(item.state, ItemState::Current | ItemState::Outdated);
-            let others = others.iter().filter(|other| other.id != self.id);
-            let mut items = others.flat_map(|other| &other.items);
-            is_there && items.all(|other| other.path != item.path)
-        })
+    fn has_its_own(&self, all: &[Agent]) -> bool {
+        let mut items = self.items.iter();
+        items.any(|item| item.state.is_there() && !self.shares(item, all))
+    }
+
+    /// The other agents of this computer that read the same skill, when it is there.
+    fn sharers<'a>(&self, all: &'a [Agent]) -> Vec<&'a Agent> {
+        let there = self.items.iter().filter(|item| item.state.is_there());
+        let paths: Vec<_> = there.map(|item| &item.path).collect();
+        let others = all.iter().filter(|other| {
+            let shares = other.items.iter().any(|item| paths.contains(&&item.path));
+            other.id != self.id && other.is_here && shares
+        });
+        others.collect()
     }
 }
 
@@ -120,13 +152,10 @@ impl Agents {
         !self.changing.is_empty()
     }
 
-    /// The agents of this computer that have Rex, by id.
-    pub fn set_up(&self) -> Vec<String> {
-        let ready = self
-            .all()
-            .iter()
-            .filter(|agent| agent.is_here && matches!(agent.setup(), Setup::Done | Setup::Old));
-        ready.map(|agent| agent.id.clone()).collect()
+    /// The agents of this computer that the user has set up.
+    pub fn set_up(&self) -> impl Iterator<Item = &Agent> {
+        let all = self.all().iter();
+        all.filter(|agent| agent.is_here && agent.setup(self.all()).is_chosen())
     }
 
     /// Looks at the files again. Another program can have changed them.
@@ -135,12 +164,21 @@ impl Agents {
             return;
         }
         self.is_asking = true;
-        let tool = self.tool.clone();
-        let agents = cx.background_spawn(async move { tool.agents() });
+        let mut tool = self.tool.clone();
+        let core = windows::core(cx).read(cx);
+        let socket = core.is_same_computer().then(|| core.socket().to_owned());
+        let look = cx.background_spawn(async move {
+            if let Some(socket) = socket {
+                tool.follow(&socket);
+            }
+            (tool.agents(), tool)
+        });
         cx.spawn(async move |this, cx| {
-            let agents = agents.await;
+            let (agents, tool) = look.await;
             let _ = this.update(cx, |this, cx| {
                 this.is_asking = false;
+                // A change is then about the files that are on screen.
+                this.tool = tool;
                 this.show(agents, cx);
             });
         })
@@ -153,6 +191,12 @@ impl Agents {
             Err(error) => self.failure = Some(error.into()),
         }
         cx.notify();
+    }
+
+    /// Only the agents that the user has set up change.
+    pub fn name_sessions(&mut self, on: bool, cx: &mut Context<Self>) {
+        let ids = self.set_up().map(|agent| agent.id.clone()).collect();
+        self.change(Change::NameSessions(on), ids, cx);
     }
 
     /// Only for a click of the user on these agents.
@@ -193,7 +237,7 @@ impl Agents {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skill::Item;
+    use ItemState::*;
 
     fn agent(id: &str, items: &[(&str, ItemState)]) -> Agent {
         let items = items.iter().map(|(path, state)| Item {
@@ -211,14 +255,13 @@ mod tests {
 
     #[test]
     fn a_setup_is_read_from_all_the_files() {
-        use ItemState::*;
         let setup = |states: &[ItemState]| {
             let items: Vec<_> = states.iter().map(|state| ("/a", *state)).collect();
-            agent("claude", &items).setup()
+            agent("claude", &items).setup(&[])
         };
         assert_eq!(setup(&[Missing, Missing]), Setup::None);
         assert_eq!(setup(&[Current, Unsupported]), Setup::Done);
-        assert_eq!(setup(&[Current, Missing]), Setup::Old);
+        assert_eq!(setup(&[Current, Missing]), Setup::Partial);
         assert_eq!(setup(&[Current, Outdated]), Setup::Old);
         assert_eq!(setup(&[Foreign, Current]), Setup::Done);
         assert_eq!(setup(&[Foreign, Missing]), Setup::None);
@@ -226,23 +269,38 @@ mod tests {
     }
 
     #[test]
-    fn a_shared_file_belongs_to_nobody() {
-        use ItemState::*;
-        let codex = agent("codex", &[("/shared", Current), ("/hooks", Current)]);
+    fn the_skill_of_another_agent_is_no_choice() {
+        let codex = |hook| agent("codex", &[("/shared", Current), ("/codex", hook)]);
+        let agy = agent("agy", &[("/shared", Current), ("/agy", Missing)]);
         let pi = agent("pi", &[("/shared", Current)]);
-        let all = [codex.clone(), pi.clone()];
-        assert!(codex.has_its_own(&all));
+        let all = [codex(Current), agy.clone(), pi.clone()];
+        assert_eq!(all[0].setup(&all), Setup::Done);
+        assert_eq!(agy.setup(&all), Setup::OnlyShared);
+        // It has no other file: nothing is missing.
+        assert_eq!(pi.setup(&all), Setup::Done);
+
+        assert!(all[0].has_its_own(&all));
         assert!(!pi.has_its_own(&all));
         assert!(pi.has_its_own(std::slice::from_ref(&pi)));
+
+        let names = |agents: Vec<&Agent>| agents.iter().map(|it| it.id.clone()).collect::<Vec<_>>();
+        assert_eq!(names(pi.sharers(&all)), ["codex", "agy"]);
+        // Another agent took the skill away with it.
+        let codex = agent("codex", &[("/shared", Missing), ("/codex", Current)]);
+        let pi = agent("pi", &[("/shared", Missing)]);
+        let all = [codex.clone(), pi];
+        assert_eq!(codex.setup(&all), Setup::Partial);
+        assert!(codex.sharers(&all).is_empty());
     }
 
     #[test]
     fn a_file_with_two_hooks_is_named_once() {
-        let state = ItemState::Missing;
-        let claude = agent(
-            "claude",
-            &[("/skill", state), ("/hooks", state), ("/hooks", state)],
-        );
+        let items = [
+            ("/skill", Missing),
+            ("/hooks", Missing),
+            ("/hooks", Missing),
+        ];
+        let claude = agent("claude", &items);
         assert_eq!(claude.paths(), [PathBuf::from("/skill"), "/hooks".into()]);
     }
 }

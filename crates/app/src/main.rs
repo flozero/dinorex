@@ -7,6 +7,7 @@ mod bar;
 mod blocks;
 mod calm;
 mod close_card;
+mod command;
 mod core;
 mod diagnostics;
 mod drag;

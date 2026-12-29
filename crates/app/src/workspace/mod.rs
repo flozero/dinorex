@@ -37,7 +37,7 @@ use crate::keymap::{self, Keys};
 use crate::palette::{Openers, Palette};
 use crate::prompts;
 use crate::reveal::Reveal;
-use crate::rex_link::RexLink;
+use crate::rex_link::Waiting;
 use crate::settings::Panel;
 use crate::welcome;
 use crate::windows::{self, WindowMemory};
@@ -67,7 +67,7 @@ pub struct Workspace {
     /// A session created here, or a tab reopened here, to show as soon as the state has it.
     awaited: Option<(SessionId, Option<WindowId>)>,
     /// A link to follow once the server is there.
-    pub(crate) linked: Option<RexLink>,
+    pub(crate) linked: Option<Waiting>,
     /// The last tab sent to another session, until the server has answered.
     sent: Option<Sent>,
     /// As the last connection told it. Each connection makes a new one.
