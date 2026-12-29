@@ -50,8 +50,9 @@
 //!
 //! The client connects again by itself, with [`ConnectionState`] in the state. The last sessions
 //! stay in it, and actions fail with [`Error::NotConnected`]: typed keys are never kept for
-//! later. Streams say [`TerminalOutput::Reconnecting`], then go on where they were, or send a new
-//! snapshot. If the server was restarted, the client claims its blocks and sizes again.
+//! later, not even for a new pane. Only new panes and windows are asked again. Streams say
+//! [`TerminalOutput::Reconnecting`], then go on where they were, or send a new snapshot. The
+//! client asks for its sizes and themes again, and for its blocks if the server was restarted.
 //!
 //! # Ids of new panes
 //!
@@ -85,6 +86,8 @@ mod state;
 mod status;
 mod sync;
 mod terminal;
+#[cfg(test)]
+mod testing;
 mod view;
 
 pub use calls::{BlockDetails, CurrentSize, Reopened};

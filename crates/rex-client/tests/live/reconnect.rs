@@ -60,6 +60,67 @@ fn a_cut_resumes_without_a_new_snapshot() {
 
 #[test]
 #[ignore = "needs the rex command"]
+fn a_size_lost_in_a_cut_is_asked_again() {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    let client = Client::connect(&proxy.socket);
+    let (session, block) = client.session("a", &BlockSpec::command(&["cat"]));
+    let blocks = [block.clone()];
+    client.rex.own_blocks(&session, &blocks).unwrap();
+    client.wait("our block", |state| state.owns(&block));
+    let id = |state: &State| state.server.as_ref().unwrap().client_id.clone();
+    let before = id(&client.rex.state());
+
+    proxy.mute();
+    client.rex.resize_terminal(&session, &block, SIZE).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    proxy.cut();
+    client.wait("the loss", |state| !state.is_connected());
+    client.wait("the connection", State::is_connected);
+    assert_eq!(id(&client.rex.state()), before, "not resumed");
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let size = client.rex.terminal_size(&session, &block).wait().unwrap();
+        if (size.columns, size.rows) == (100, 30) {
+            break;
+        }
+        assert!(Instant::now() < end, "{size:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn keys_for_a_new_pane_are_not_kept_over_a_cut() {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    let client = Client::connect(&proxy.socket);
+    let (session, block) = client.session("a", &BlockSpec::command(&["cat"]));
+    let split = crate::panes::beside(&block);
+
+    proxy.mute();
+    let pending = client.rex.split(&session, &split).unwrap();
+    let old = Input::Text("old".into());
+    client.rex.input(&session, &pending, &old).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    proxy.cut();
+    let error = client.update("the lost key", |update| match update {
+        Update::Failed { action, error } => Some((action, error)),
+        _ => None,
+    });
+    assert_eq!(error, ("block.event".into(), Error::NotConnected));
+    let new = Input::Text("new".into());
+    client.rex.input(&session, &pending, &new).unwrap();
+    let mut terminal = client.rex.open_terminal(&session, &pending).unwrap();
+    assert!(matches!(next(&mut terminal), TerminalOutput::Snapshot(_)));
+    client.rex.input(&session, &pending, &new).unwrap();
+    read_until(&mut terminal, "new");
+    let text = client.rex.text(&session, &pending).wait().unwrap();
+    assert_eq!(text.trim(), "newnew");
+}
+
+#[test]
+#[ignore = "needs the rex command"]
 fn a_new_pane_asked_during_a_cut_is_made_once() {
     let server = Server::start();
     let proxy = Proxy::start(&server);

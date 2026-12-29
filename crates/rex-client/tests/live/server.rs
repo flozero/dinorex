@@ -1,9 +1,11 @@
 //! A Rex server of our own for the tests, and a proxy that can cut its connections.
 
+use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -94,33 +96,46 @@ fn is_socket(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|file| file.file_type().is_socket())
 }
 
-type Streams = Arc<Mutex<Vec<std::os::unix::net::UnixStream>>>;
+type Streams = Arc<Mutex<Vec<UnixStream>>>;
 
 /// Stands between a client and the server.
 pub struct Proxy {
     pub socket: PathBuf,
     streams: Streams,
+    /// While true, the server does not get what the client says.
+    muted: Arc<AtomicBool>,
 }
 
 impl Proxy {
     pub fn start(server: &Server) -> Self {
         let socket = server.folder.join("proxy.sock");
-        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let listener = UnixListener::bind(&socket).unwrap();
         let streams = Streams::default();
         let target = server.socket();
         let open = streams.clone();
+        let muted = Arc::<AtomicBool>::default();
+        let mute = muted.clone();
         std::thread::spawn(move || {
             for client in listener.incoming() {
                 let Ok(client) = client else { return };
-                let Ok(server) = std::os::unix::net::UnixStream::connect(&target) else {
+                let Ok(server) = UnixStream::connect(&target) else {
                     continue;
                 };
-                copy(&client, &server);
-                copy(&server, &client);
+                copy(&client, &server, mute.clone());
+                copy(&server, &client, Arc::default());
                 open.lock().unwrap().extend([client, server]);
             }
         });
-        Proxy { socket, streams }
+        Proxy {
+            socket,
+            streams,
+            muted,
+        }
+    }
+
+    /// Loses what the client says from now on, until the cut.
+    pub fn mute(&self) {
+        self.muted.store(true, Ordering::SeqCst);
     }
 
     /// Cuts every connection without a word, as a network does.
@@ -128,14 +143,20 @@ impl Proxy {
         for stream in self.streams.lock().unwrap().drain(..) {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         }
+        self.muted.store(false, Ordering::SeqCst);
     }
 }
 
-fn copy(from: &std::os::unix::net::UnixStream, to: &std::os::unix::net::UnixStream) {
+fn copy(from: &UnixStream, to: &UnixStream, muted: Arc<AtomicBool>) {
     let mut from = from.try_clone().unwrap();
     let mut to = to.try_clone().unwrap();
     std::thread::spawn(move || {
-        let _ = std::io::copy(&mut from, &mut to);
+        let mut buffer = [0; 64 * 1024];
+        while let Ok(count @ 1..) = from.read(&mut buffer) {
+            if !muted.load(Ordering::SeqCst) && to.write_all(&buffer[..count]).is_err() {
+                break;
+            }
+        }
         let _ = to.shutdown(std::net::Shutdown::Both);
     });
 }

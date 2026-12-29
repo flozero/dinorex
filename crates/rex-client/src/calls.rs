@@ -118,7 +118,8 @@ impl Rex {
         let mut op = Op::new(self.shared.next_op(), METHOD, json!({}));
         op.reply = Some(sender);
         // In the queue, so it comes after the close it undoes.
-        let queued = self.shared.queue(op);
+        let link = self.shared.link();
+        let queued = link.and_then(|link| self.shared.queue(link, op));
         self.spawn(async move {
             queued?;
             parse(METHOD, reply.await.map_err(|_| Error::Closed)??)

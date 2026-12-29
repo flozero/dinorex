@@ -58,7 +58,7 @@ pub(crate) struct Shared {
     /// Ends the wait before the next attempt to connect.
     pub retry: Notify,
     pub closing: watch::Sender<bool>,
-    /// What we last asked for each terminal, to ask again when the server forgot us.
+    /// What we last asked for each terminal, to ask again on each new connection.
     pub wishes: Mutex<HashMap<BlockId, Wish>>,
     next_op: AtomicU64,
 }
@@ -132,17 +132,18 @@ impl Shared {
         mut op: Op,
         change: impl FnOnce(&mut Model, OpId),
     ) -> Result<()> {
-        self.link()?;
+        let link = self.link()?;
         op.session = Some(session.clone());
         self.edit(|model| {
             change(model, op.id);
             // Sent under the lock, so requests leave in the order of the changes.
-            self.queue(op)
+            self.queue(link, op)
         })
     }
 
-    /// Sends a request after the ones before it.
-    pub fn queue(&self, op: Op) -> Result<()> {
+    /// Sends a request after the ones before it, if this connection is still there then.
+    pub fn queue(&self, link: Link, mut op: Op) -> Result<()> {
+        op.link = Some(link);
         let task = Task::Send(Box::new(op));
         self.outbox.send(task).map_err(|_| Error::Closed)
     }
