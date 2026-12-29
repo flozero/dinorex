@@ -115,7 +115,7 @@ impl QuickLook {
 
     fn body(&self, cx: &App) -> AnyElement {
         let theme = Theme::get(cx);
-        let place = div().flex_1().min_h_0().w_full();
+        let place = div().relative().flex_1().min_h_0().w_full();
         if let Target::Address(address) = self.item() {
             let text = "This is a web page. It opens in your browser.";
             return place
@@ -139,7 +139,13 @@ impl QuickLook {
             Shown::Ready(contents) => match &contents.holds {
                 Holds::Picture { data, .. } => place
                     .bg(theme.surfaces.popup_field)
-                    .child(img(data.clone()).size_full().object_fit(ObjectFit::Contain))
+                    .child(
+                        img(data.clone())
+                            .absolute()
+                            .inset_0()
+                            .size_full()
+                            .object_fit(ObjectFit::Contain),
+                    )
                     .into_any_element(),
                 Holds::Text(lines) => place.child(self.text(lines.clone(), cx)).into_any_element(),
                 Holds::Folder(names) => place
