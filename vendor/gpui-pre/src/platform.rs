@@ -1416,6 +1416,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
     fn draw(&self, scene: &Scene);
     fn schedule_frame(&self) {}
+    /// DINOREX: the same for a frame that came too early. The platform can ask again before.
+    fn schedule_frame_in(&self, _wait: Duration) {
+        self.schedule_frame()
+    }
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
     fn is_subpixel_rendering_supported(&self) -> bool;
 
