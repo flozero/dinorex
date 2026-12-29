@@ -24,6 +24,12 @@ impl Keyboard<'_> {
     }
 
     #[track_caller]
+    fn is_on_question(&mut self) {
+        let page = self.page().expect("a question is open");
+        assert_eq!(page.title.as_deref(), Some("Name"));
+    }
+
+    #[track_caller]
     fn item(&mut self, id: &str) -> Item {
         let page = self.page().expect("a page is open");
         let mut items = page.sections.into_iter().flat_map(|section| section.items);
@@ -521,4 +527,54 @@ fn shortcuts_are_recorded(cx: &mut TestAppContext) {
     assert_eq!(test.titles()[0], "Alt+/");
     test.press("escape escape");
     test.types_in_the_terminal("reset");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_question_goes_to_another_window_when_its_own_closes(cx: &mut TestAppContext) {
+    let init = r#"rex.action{ name = "one", title = "One", run = function(ctx, args)
+        local name = rex.ui.input({ title = "Name" })
+        if name then rex.session.set_label{ label = name } end
+    end } rex.bind("alt+1", "one")"#;
+    let mut test = Keyboard::start(init, 1, cx);
+    test.app.run(0, "client.window.new");
+    test.app.rest();
+    let first = test.app.windows[0];
+    let windows = test.app.cx.windows();
+    let second = windows
+        .into_iter()
+        .find(|window| window.window_id() != first.window_id());
+    test.app.windows.push(second.unwrap());
+    let _ = first.update(test.app.cx, |_, window, _| window.activate_window());
+    test.app.rest();
+    test.press("alt-1");
+    test.is_on_question();
+    let _ = first.update(test.app.cx, |_, window, _| window.remove_window());
+    test.app.windows.remove(0);
+    test.app.rest();
+    test.is_on_question();
+    test.write("ada");
+    test.press("enter");
+    assert_eq!(test.label(), "ada");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_very_large_folder_is_listed_by_what_is_typed(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let folder = test.folder().join("large");
+    std::fs::create_dir_all(&folder).unwrap();
+    for index in 0..12_000 {
+        std::fs::write(folder.join(format!("file-{index:05}")), "").unwrap();
+    }
+    test.press("ctrl-alt-i");
+    test.write(&format!("{}/", folder.display()));
+    // The server gives a part, and says that there is more.
+    let shown = test.titles().len();
+    assert!(shown > 100 && shown < 12_000, "{shown}");
+    test.write("file-1199");
+    let titles = test.titles();
+    assert_eq!((titles.len(), titles[9].as_str()), (10, "file-11999"));
+    test.press("escape");
+    test.types_in_the_terminal("quick");
 }

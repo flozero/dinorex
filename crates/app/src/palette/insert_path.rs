@@ -64,10 +64,11 @@ impl Content for InsertPath {
         let listing = self.listing.read(cx);
         let typed = listing.typed();
         let mut items = Vec::new();
-        if listing.folder().is_some() {
+        if let Some(whole) = listing.folder() {
             if typed.name.is_empty() && !typed.folder.is_empty() {
                 let folder = typed.folder.clone();
-                items.push(Item::new(format!("{PATH}{folder}"), folder).icon(Icon::Folder));
+                let title = listing.short(whole);
+                items.push(Item::new(format!("{PATH}{folder}"), title).icon(Icon::Folder));
             }
             for entry in listing.found() {
                 let path = format!("{}{}", typed.folder, entry.name);
