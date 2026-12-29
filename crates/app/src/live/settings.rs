@@ -51,7 +51,7 @@ fn the_keys_go_to_the_settings_and_back(cx: &mut TestAppContext) {
         Some(false)
     );
     test.press("down");
-    test.is_on_settings(Page::Interface);
+    test.is_on_settings(Page::RemoteHosts);
     test.press("up up");
     test.is_on_settings(Page::Server);
 

@@ -167,7 +167,7 @@ fn only_the_user_pastes_a_file(cx: &mut TestAppContext) {
 
     // And this is a copy in a file manager.
     write(&mut test, crate::files::as_item(vec![file]));
-    ask(&mut test, "pane.paste", json!({}), None).unwrap();
+    ask(&mut test, "pane.paste", json!({}), None).unwrap_err();
     test.app.rest();
     assert!(!copy.exists());
     test.press("ctrl-shift-v");

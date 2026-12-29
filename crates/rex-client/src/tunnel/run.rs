@@ -53,19 +53,20 @@ pub(super) async fn start(
     route: Route,
     mut closed: watch::Receiver<()>,
 ) -> Result<watch::Receiver<TunnelState>> {
+    let told = |end| super::told(end, shared.same_computer);
     let (flavor, options, end) = match route {
         Route::ToServer { listen, target } => {
             let listener = Listener::open(&listen).await?;
-            let options = dial_options(&target, &listener.address()?)?;
+            let options = dial_options(&target, &told(listener.address()?))?;
             (DIAL_FLAVOR, options, End::Listens(listener))
         }
         Route::FromServer { listen, target } => {
-            let options = listen_options(&listen, &target)?;
+            let options = listen_options(&listen, &told(target.to_string()))?;
             (LISTEN_FLAVOR, options, End::Connects(target))
         }
         Route::SshAgent(path) => {
             let target = Target::Socket(path);
-            let options = json!({"ssh_agent": true, "client_target": target.to_string()});
+            let options = json!({"ssh_agent": true, "client_target": told(target.to_string())});
             (LISTEN_FLAVOR, options, End::Connects(target))
         }
     };

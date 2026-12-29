@@ -10,6 +10,7 @@ mod floating;
 mod folder;
 mod input;
 mod panes;
+mod peers;
 mod reconnect;
 mod server;
 mod sessions;

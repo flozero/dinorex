@@ -139,6 +139,10 @@ impl Core {
         let shown = Shown::new(Settings::get(cx));
         let address = options.address.clone();
         let same_computer = options.same_computer;
+        let options = Options {
+            peers: hosts::peers(cx),
+            ..options
+        };
         let (rex, mut updates) = Rex::start(options)?;
         let core = cx.new(|_| Self {
             state: rex.state(),

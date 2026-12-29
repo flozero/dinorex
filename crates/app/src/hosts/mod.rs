@@ -26,7 +26,7 @@ use crate::core::{Core, Marks};
 use crate::failure;
 use dinorex_ui::{Icon, Settings};
 use gpui::{App, AppContext, Context, Entity, Global, SharedString, Subscription};
-use rex_client::{Address, Options, Programs};
+use rex_client::{Address, Options, Peers, Programs};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -81,6 +81,16 @@ pub struct Hosts {
 struct Shared(Entity<Hosts>);
 
 impl Global for Shared {}
+
+#[derive(Default)]
+struct Clients(Peers);
+
+impl Global for Clients {}
+
+/// What lets a client use the way of another one.
+pub fn peers(cx: &mut App) -> Peers {
+    cx.default_global::<Clients>().0.clone()
+}
 
 /// To observe the hosts, or to change them. [`start`] must come before.
 pub fn shared(cx: &App) -> &Entity<Hosts> {

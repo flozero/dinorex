@@ -15,6 +15,7 @@ use crate::address::Address;
 use crate::chain::Step;
 use crate::dial::{Dialer, Programs};
 use crate::outbox::Task;
+use crate::peers::Peers;
 use crate::shared::{Shared, Update};
 use crate::state::State;
 use crate::sync::read_again;
@@ -38,6 +39,7 @@ pub struct Options {
     pub version: String,
     /// The server runs on this computer. Then a dropped file is a path: nothing is copied.
     pub same_computer: bool,
+    pub peers: Peers,
     /// The newest revision to use. Lower it only to test what an older server gives.
     pub api_revision: u32,
 }
@@ -50,6 +52,7 @@ impl Default for Options {
             name: "dinorex".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             same_computer: true,
+            peers: Peers::default(),
             api_revision: API_REVISION,
         }
     }
@@ -85,9 +88,11 @@ impl Rex {
             runtime.handle().clone(),
             Dialer::new(options.address.clone(), options.programs.clone()),
             options.same_computer,
+            options.peers.clone(),
             update_sender,
             outbox,
         ));
+        shared.peers.join(&shared);
         let (end, ended) = std::sync::mpsc::channel();
         runtime.spawn(outbox::run(shared.clone(), ops));
         // Listens from now on, so a client closed right after its start is closed too.

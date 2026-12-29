@@ -157,8 +157,7 @@ fn dial_options(target: &Target, address: &str) -> Result<serde_json::Value> {
 }
 
 /// The options of the block that listens on the server.
-fn listen_options(listen: &Listen, target: &Target) -> Result<serde_json::Value> {
-    let target = target.to_string();
+fn listen_options(listen: &Listen, target: &str) -> Result<serde_json::Value> {
     Ok(match listen {
         Listen::Port { port, everyone } => {
             let address = Listen::address(*everyone);
@@ -166,6 +165,14 @@ fn listen_options(listen: &Listen, target: &Target) -> Result<serde_json::Value>
         }
         Listen::Socket(path) => json!({"path": text(path)?, "client_target": target}),
     })
+}
+
+/// What the server shows of the end that is here. A far one does not learn a path of this computer.
+fn told(end: String, same_computer: bool) -> String {
+    match end.starts_with('/') && !same_computer {
+        true => "a socket".into(),
+        false => end,
+    }
 }
 
 fn text(path: &std::path::Path) -> Result<&str> {
@@ -179,15 +186,23 @@ mod tests {
 
     #[test]
     fn only_this_computer_connects_by_default() {
-        let options = listen_options(&Listen::port(80), &Target::port(3000)).unwrap();
+        let options = listen_options(&Listen::port(80), "localhost:3000").unwrap();
         assert_eq!(options["address"], "127.0.0.1");
         assert_eq!(options["client_target"], "localhost:3000");
         let everyone = Listen::Port {
             port: 80,
             everyone: true,
         };
-        let options = listen_options(&everyone, &Target::port(3000)).unwrap();
+        let options = listen_options(&everyone, "localhost:3000").unwrap();
         assert_eq!(options["address"], "0.0.0.0");
+    }
+
+    #[test]
+    fn a_far_server_does_not_learn_paths() {
+        let path = "/home/me/agent.sock".to_owned();
+        assert_eq!(told(path.clone(), true), path);
+        assert_eq!(told(path, false), "a socket");
+        assert_eq!(told("localhost:80".into(), false), "localhost:80");
     }
 
     #[test]

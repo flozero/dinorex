@@ -17,7 +17,7 @@ use super::ticket;
 use crate::backoff::Backoff;
 use crate::ids::*;
 use crate::shared::{Shared, lock};
-use crate::socket::{MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
+use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
 use crate::{Error, Result};
 
 const BLOCK_CLOSED: u16 = 4000;
@@ -39,6 +39,7 @@ pub(super) async fn run(
         is_taken: false,
         waits: Backoff::default(),
         failures: 0,
+        avoids_peer: false,
     };
     while let End::Finished(error) = stream.read(&mut readers).await {
         // Someone who came too late to see anything of the stream may need another one: the
@@ -59,6 +60,8 @@ struct Stream {
     place: Option<Place>,
     /// The server has not seen yet that our last stream of this terminal ended.
     is_taken: bool,
+    /// The straight way to the host of the terminal has just failed.
+    avoids_peer: bool,
     /// The time between two attempts, whatever ended the last one.
     waits: Backoff,
     /// How many times in a row the server was there and the stream did not work.
@@ -164,10 +167,7 @@ impl Stream {
             Some(place) => frames::resume(&place.token, place.received),
             None => self.ticket().await?,
         };
-        let dialer = &self.shared.dialer;
-        let mut socket = dialer
-            .open_data(TERMINAL_PROTOCOL, Default::default())
-            .await?;
+        let mut socket = self.connect().await?;
         let sent = socket.send(Message::binary(hello)).await;
         sent.map_err(|_| Error::ConnectionLost)?;
         let reply = timeout(OPEN_TIMEOUT, socket.next()).await;
@@ -176,6 +176,7 @@ impl Stream {
         };
         match frames::parse_reply(&frame) {
             Some(Reply::Welcome { token, nonce }) => {
+                self.avoids_peer = false;
                 let place = self.place.get_or_insert_with(|| Place {
                     token,
                     received: 0,
@@ -192,6 +193,22 @@ impl Stream {
                 Err(Error::Stream(format!("refused, reason {reason}")))
             }
             None => Err(Error::Stream("unreadable welcome".into())),
+        }
+    }
+
+    /// Straight to the host of the terminal when another client is connected to it, else through
+    /// the server.
+    async fn connect(&mut self) -> Result<Socket> {
+        let shared = &self.shared;
+        let block = shared.real_id(self.block.as_str()).await?;
+        let limits = Default::default();
+        match shared.peers.way_to(&block, shared) {
+            Some(way) if !self.avoids_peer => {
+                // Until it answers.
+                self.avoids_peer = true;
+                socket::open(&way, "/api/data", TERMINAL_PROTOCOL, limits).await
+            }
+            _ => shared.dialer.open_data(TERMINAL_PROTOCOL, limits).await,
         }
     }
 

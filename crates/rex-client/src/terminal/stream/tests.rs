@@ -137,6 +137,7 @@ async fn a_long_cut_does_not_count_as_failures() {
         is_taken: false,
         waits: Backoff::default(),
         failures: 0,
+        avoids_peer: false,
     };
     let refused = || Stop::StartOver(Error::Stream("refused".into()));
     for _ in 0..50 {

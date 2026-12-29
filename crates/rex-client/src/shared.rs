@@ -17,6 +17,7 @@ use crate::helper::Held;
 use crate::ids::*;
 use crate::model::{Model, OpId};
 use crate::outbox::{Latest, Op, Task};
+use crate::peers::Peers;
 use crate::requests::{Perform, Prompt};
 use crate::sound::Sounds;
 use crate::spec::{TermSize, Theme};
@@ -68,6 +69,7 @@ pub(crate) struct Shared {
     pub dialer: Dialer,
     /// The server and this client see the same files.
     pub same_computer: bool,
+    pub peers: Peers,
     model: Mutex<Model>,
     updates: mpsc::UnboundedSender<Update>,
     /// True while an unread `Update::Changed` is in the queue.
@@ -110,6 +112,7 @@ impl Shared {
         runtime: Handle,
         dialer: Dialer,
         same_computer: bool,
+        peers: Peers,
         updates: mpsc::UnboundedSender<Update>,
         outbox: mpsc::UnboundedSender<Task>,
     ) -> Self {
@@ -117,6 +120,7 @@ impl Shared {
             runtime,
             dialer,
             same_computer,
+            peers,
             model: Mutex::default(),
             updates,
             change_queued: Arc::default(),

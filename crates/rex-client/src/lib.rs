@@ -93,6 +93,9 @@
 //! - **What the server can make**: [`State::catalog`]. [`BlockType::needs`] says what the app has
 //!   to do for a type, and [`Catalog::actions_of`] what a person can do in it.
 //!
+//! With several clients, give them the same [`Peers`]: the terminals of a block that lives on
+//! another host then go straight to it.
+//!
 //! Set [`Options::same_computer`] to false when the server is on another computer: only then are
 //! dropped files copied, and only then is there sound.
 //!
@@ -123,6 +126,7 @@ mod layout;
 mod model;
 mod news;
 mod outbox;
+mod peers;
 mod requests;
 mod rex;
 mod shared;
@@ -152,6 +156,7 @@ pub use hello::Secret;
 pub use ids::*;
 pub use input::{Input, Key, KeyAction, Mods, Mouse, MouseAction, MouseButton, Pixel, Wheel};
 pub use layout::{Anchor, Place, Toward};
+pub use peers::Peers;
 pub use requests::{
     ActionResult, Asker, AskerInfo, ClientAction, Origin, Perform, Principal, Prompt, PromptItem,
     PromptKind, Refusal,
