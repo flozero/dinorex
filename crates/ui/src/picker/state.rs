@@ -30,9 +30,9 @@ pub struct PageState {
     moved: bool,
 }
 
-/// What stays selected when the rows change.
-#[derive(Clone, PartialEq)]
-enum Selected {
+/// A row by what it shows. Its index can be the one of another row when the items change.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RowId {
     Item(SharedString),
     Typed,
 }
@@ -97,10 +97,8 @@ impl PageState {
         self.fill();
 
         let follows_best = !self.moved && !self.typed.trim().is_empty();
-        let same = kept.filter(|_| !follows_best).and_then(|kept| {
-            let mut rows = 0..self.list.rows.len();
-            rows.find(|row| self.identity(*row).as_ref() == Some(&kept))
-        });
+        let same = kept.filter(|_| !follows_best);
+        let same = same.and_then(|kept| self.find(&kept));
         self.selected = match same {
             Some(row) => Some(row),
             None if follows_best => self.list.first(),
@@ -165,11 +163,20 @@ impl PageState {
         self.item(&self.list.rows[self.selected?].content)
     }
 
-    fn identity(&self, index: usize) -> Option<Selected> {
+    fn identity(&self, index: usize) -> Option<RowId> {
         match &self.list.rows[index].content {
-            Content::Typed => Some(Selected::Typed),
-            content => Some(Selected::Item(self.item(content)?.id.clone())),
+            Content::Typed => Some(RowId::Typed),
+            content => Some(RowId::Item(self.item(content)?.id.clone())),
         }
+    }
+
+    /// Where this row is now.
+    pub fn find(&self, row: &RowId) -> Option<usize> {
+        let mut rows = self.list.rows.iter();
+        rows.position(|other| match row {
+            RowId::Item(id) => self.item(&other.content).is_some_and(|item| item.id == *id),
+            RowId::Typed => other.content == Content::Typed,
+        })
     }
 
     pub fn marks(&mut self, place: Place) -> Marks {

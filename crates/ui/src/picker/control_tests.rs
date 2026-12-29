@@ -1,7 +1,8 @@
 use super::*;
 use crate::init;
 use gpui::{
-    Focusable, KeyDownEvent, Keystroke, MouseButton, TestAppContext, VisualTestContext, actions,
+    InputEvent as _,
+    Focusable, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, TestAppContext, VisualTestContext, actions,
     div, point, size,
 };
 
@@ -342,6 +343,66 @@ fn the_pointer_selects_only_when_it_moves(cx: &mut TestAppContext) {
     assert_eq!(test.selected(), "beta");
     test.cx.simulate_click(row(1), none);
     assert_eq!(test.events(), [chosen("root", "beta")]);
+}
+
+/// The mouse acts on the last frame, even when the items have changed since.
+#[gpui::test]
+fn the_pointer_acts_on_what_is_shown(cx: &mut TestAppContext) {
+    let mut test = open(page("root", &NAMES), cx);
+    let none = Modifiers::none();
+    test.cx.simulate_mouse_move(row(0), None, none);
+    let picker = test.picker.clone();
+    let mut change_then_send = |names: &[&'static str], event: MouseMoveEvent| {
+        let sections = sections(names);
+        test.cx.update(|window, cx| {
+            picker.update(cx, |picker, cx| picker.set_sections("root", sections, cx));
+            window.dispatch_event(event.to_platform_input(), cx);
+        });
+        test.cx.run_until_parked();
+    };
+    let to = |index| MouseMoveEvent {
+        position: row(index),
+        ..Default::default()
+    };
+    // Delta has gone.
+    change_then_send(&["alpha"], to(3));
+    // Gamma is not at its place any more.
+    change_then_send(&NAMES, to(0));
+    change_then_send(&["gamma", "alpha", "beta"], to(2));
+    assert_eq!(test.selected(), "gamma");
+    test.events();
+
+    let (down, up) = press_at(row(0));
+    test.cx.simulate_event(down);
+    let picker = test.picker.clone();
+    test.cx.update(|window, cx| {
+        let other = sections(&["delta", "gamma"]);
+        picker.update(cx, |picker, cx| picker.set_sections("root", other, cx));
+        window.dispatch_event(up.to_platform_input(), cx);
+    });
+    assert_eq!(test.events(), [chosen("root", "gamma")]);
+    // Another item is there at the release: it is not a click on it.
+    let (down, up) = press_at(row(0));
+    test.cx.simulate_event(down);
+    test.picker.update(test.cx, |picker, cx| {
+        picker.set_sections("root", sections(&["alpha", "delta"]), cx)
+    });
+    test.cx.simulate_event(up);
+    assert_eq!(test.events(), []);
+}
+
+fn press_at(position: Point<Pixels>) -> (gpui::MouseDownEvent, gpui::MouseUpEvent) {
+    let down = gpui::MouseDownEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    let up = gpui::MouseUpEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    (down, up)
 }
 
 #[gpui::test]
