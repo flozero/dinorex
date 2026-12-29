@@ -8,6 +8,7 @@ use tokio::sync::watch;
 use tokio::time::sleep;
 
 use crate::backoff::Backoff;
+use crate::catalog;
 use crate::control::{self, Control, Events};
 use crate::hello::{Hello, Secret};
 use crate::ids::*;
@@ -117,16 +118,18 @@ impl Serving {
             resumed = client.resumed;
         }
         let instance_id = start(shared, &control, &welcome).await?;
-        shared.link.send_replace(Some(Link {
+        let link = Link {
             control: control.clone(),
             instance_id,
-        }));
+        };
+        shared.link.send_replace(Some(link.clone()));
         self.backoff.reset();
         if !resumed {
             claim_again(shared, &self.owned);
         }
         send_wishes(shared);
         set_connection(shared, ConnectionState::Connected);
+        catalog::refresh(shared, link);
         Ok((control, events))
     }
 }

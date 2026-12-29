@@ -33,11 +33,12 @@ pub(crate) enum Event {
         name: String,
         payload: Value,
     },
-    /// The keymap of the server may be another one. The hash is not known when a kind of block
-    /// comes or goes.
+    /// The keymap of the server may be another one.
     KeymapChanged {
         hash: Option<String>,
     },
+    /// A type of block came, went or changed.
+    BlockTypesChanged,
     Perform(Perform),
     Prompt(Prompt),
     PromptEnded {
@@ -86,7 +87,7 @@ pub(crate) fn parse(event: Value) -> Option<Event> {
         "keymap_changed" => Event::KeymapChanged {
             hash: text(&payload, "hash"),
         },
-        "block_creators_changed" => Event::KeymapChanged { hash: None },
+        "block_creators_changed" => Event::BlockTypesChanged,
         "client_perform_requested" => Event::Perform(Perform::deserialize(payload).ok()?),
         "client_prompt_requested" => match Prompt::deserialize(&payload) {
             Ok(prompt) => Event::Prompt(prompt),

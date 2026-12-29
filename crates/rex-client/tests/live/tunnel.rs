@@ -318,6 +318,9 @@ fn speed() {
         }
         sending.join().unwrap();
         let speed = SIZE as f64 / start.elapsed().as_secs_f64() / 1e6;
-        println!("tunnel {name} the server: {speed:.0} MB/s");
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let memory = status.lines().find(|line| line.starts_with("VmHWM"));
+        let memory = memory.unwrap();
+        println!("tunnel {name} the server: {speed:.0} MB/s, most memory: {memory}");
     }
 }

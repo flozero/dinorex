@@ -68,11 +68,32 @@
 //! as it is known, and [`Update::Created`] ties the two together. [`Rex::made_block`] and
 //! [`Rex::made_window`] say it too: nothing else tells which new pane is which.
 //!
+//! # Files, tunnels, sound
+//!
+//! Some blocks of Rex have no window: this client is their other end, and makes them when it
+//! needs them. Everything here stops when its handle is dropped.
+//!
+//! - **Files**: [`Rex::upload`] and [`Rex::download`] give a [`Transfer`], a future with its
+//!   progress and a [`TransferControl`] that cancels it. They never replace a file: the copy gets
+//!   another name, such as `a 2.txt`. A copy that fails leaves nothing, and does not start again.
+//! - **Drops and large pastes**: [`Rex::drop_on`] gives files, pictures and text to a block. The
+//!   server types the paths. [`Rex::drag`] and [`Rex::download_dragged`] go the other way.
+//! - **Tunnels**: [`Rex::open_tunnel`] gives a [`Tunnel`], which comes back by itself after a lost
+//!   connection.
+//! - **Sound**: [`Rex::speaker`] and [`Rex::microphone`]. Opening a microphone takes a
+//!   [`UserAgreed`]: make one only after asking. [`State::sound`] says what is open now.
+//! - **What the server can make**: [`State::catalog`]. [`BlockType::needs`] says what the app has
+//!   to do for a type, and [`Catalog::actions_of`] what a person can do in it.
+//!
+//! Set [`Options::same_computer`] to false when the server is on another computer: only then are
+//! dropped files copied, and only then is there sound.
+//!
 //! Try it: `cargo run -p rex-client --example watch`.
 
 mod actions;
 mod backoff;
 mod calls;
+mod catalog;
 mod chain;
 mod change;
 mod connection;
@@ -109,6 +130,7 @@ mod view;
 mod watchers;
 
 pub use calls::{BlockDetails, CurrentSize, Reopened};
+pub use catalog::{BlockAction, BlockType, Catalog, Needs};
 pub use error::{Error, Result};
 pub use events::BlockEvent;
 pub use files::{Cell, Downloaded, DragItem, Dropped, Entry, Folder, FolderStatus, Uploaded};

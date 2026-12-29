@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::calls::parse;
+use crate::catalog;
 use crate::control::{Events, Numbered};
 use crate::events::{self, Copy, Event};
 use crate::ids::*;
@@ -74,6 +75,13 @@ fn handle_event(shared: &Arc<Shared>, seq: u64, event: Event) {
             }
         }
         Event::KeymapChanged { hash } => shared.update(Update::KeymapChanged { hash }),
+        Event::BlockTypesChanged => {
+            if let Ok(link) = shared.link() {
+                catalog::refresh(shared, link);
+            }
+            // The keymap has the keys of the blocks too. Its new hash is not known.
+            shared.update(Update::KeymapChanged { hash: None });
+        }
         Event::Perform(perform) => shared.update(Update::Perform(perform)),
         Event::Prompt(prompt) => shared.update(Update::Prompt(prompt)),
         Event::PromptEnded { call_id, reason } => {

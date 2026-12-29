@@ -373,3 +373,33 @@ fn a_file_is_dragged_out_of_the_file_browser() {
     assert_eq!(copy.wait().unwrap().paths, [back.join("one")]);
     assert_eq!(names(&back.join("one")), ["file"]);
 }
+
+/// `cargo test -p rex-client --release --test live files::speed -- --ignored --nocapture`
+#[test]
+#[ignore = "needs the rex command"]
+fn speed() {
+    const SIZE: u64 = 1024 * 1024 * 1024;
+    let server = Server::start();
+    let client = Client::far(&server.socket());
+    let session = session(&client);
+    let disk = Folder::new();
+    let (there, back) = (disk.folder("there"), disk.folder("back"));
+    let file = large(&disk.folder("here"), "large", SIZE);
+    let show = |what: &str, start: std::time::Instant| {
+        let speed = SIZE as f64 / start.elapsed().as_secs_f64() / 1e6;
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let memory = status.lines().find(|line| line.starts_with("VmHWM"));
+        println!("{what}: {speed:.0} MB/s, most memory: {}", memory.unwrap());
+    };
+    let start = std::time::Instant::now();
+    let copy = client.rex.upload(&session, &[&file], text(&there));
+    copy.wait().unwrap();
+    show("upload", start);
+    let start = std::time::Instant::now();
+    let copy = client
+        .rex
+        .download(&session, &[text(&there.join("large"))], &back);
+    copy.wait().unwrap();
+    show("download", start);
+    assert!(is_large(&back.join("large"), SIZE));
+}
