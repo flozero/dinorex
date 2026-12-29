@@ -47,6 +47,7 @@ impl Parts {
                 others: None,
             },
             given: self.palette,
+            file: None,
         })
     }
 }

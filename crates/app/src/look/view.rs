@@ -78,8 +78,14 @@ impl QuickLook {
                 .child(step("previous", Icon::ChevronUp, "Previous", false))
                 .child(step("next", Icon::ChevronDown, "Next", true))
         });
-        let open = pill_button("open", "Open", PillKind::Quiet, cx)
-            .on_click(cx.listener(|this, _, window, cx| this.open(window, cx)));
+        let open = pill_button("open", "Open", PillKind::Quiet, cx).on_click(cx.listener(
+            |this, _, window, cx| {
+                // A click meant for what was there before.
+                if this.calm.is_calm() {
+                    this.open(window, cx);
+                }
+            },
+        ));
         let close = icon_button("close", Icon::Close)
             .pane_header()
             .tooltip(Tooltip::new("Close"))
@@ -252,6 +258,9 @@ fn only_words(title: SharedString, text: &str, cx: &App) -> Div {
 
 impl Render for QuickLook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.visible >= 1. && !self.calm.has_begun() {
+            cx.defer_in(window, Self::take_keyboard);
+        }
         let size = self.size(window);
         let card = popup(Elevation::Palette, window, cx)
             .id("quick-look")

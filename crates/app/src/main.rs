@@ -4,6 +4,7 @@ mod actions;
 mod activity;
 mod bar;
 mod blocks;
+mod calm;
 mod close_card;
 mod core;
 mod drag;
@@ -25,7 +26,9 @@ mod panes;
 mod prompts;
 mod remote;
 mod reorder;
+mod reveal;
 mod server_view;
+mod settings;
 mod shell;
 mod sidebar;
 mod sound;
@@ -90,9 +93,12 @@ fn start(options: Options, launches: Launches) {
             folder: options.folder,
             is_first_run,
         };
-        open(remembered, server, start, cx);
-        cx.spawn(async move |cx| follow_launches(launches, cx).await)
-            .detach();
+        cx.spawn(async move |cx| {
+            // All in one update: a notice about a wrong file waits for the first window.
+            cx.update(|cx| open(remembered, server, start, cx));
+            follow_launches(launches, cx).await
+        })
+        .detach();
     });
 }
 
@@ -118,7 +124,8 @@ fn open(memory: Memory, server: rex_client::Options, start: Start, cx: &mut App)
             remote::start(&core, cx);
             prompts::start(&core, cx);
             palette::recent_paths::init(memory.recent_paths.clone(), cx);
-            windows::restore(core, memory, cx)
+            windows::restore(core, memory, cx);
+            settings::follow_mistakes(cx)
         }
         Err(error) => {
             eprintln!("dinorex: {error}");

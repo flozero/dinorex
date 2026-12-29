@@ -5,13 +5,14 @@ use crate::core::Title;
 use crate::drag::{Carried, drag};
 use crate::files::{copies, show_transfers};
 use crate::workspace::{Named, Workspace};
+use dinorex_ui::settings::ShownWhen;
 use dinorex_ui::{
-    Icon, IconButton, Metrics, Motion, Settings, TextRole, Theme, Tile, Tooltip, Typography,
-    fading_text, icon_button, working,
+    Elevation, Icon, IconButton, Metrics, Motion, Settings, TextRole, Theme, Tile, Tooltip,
+    Typography, fading_text, hairline, icon_button, working,
 };
 use gpui::{
-    AnyElement, App, Context, Entity, MouseButton, MouseDownEvent, Pixels, SharedString, Window,
-    div, prelude::*, px,
+    AnyElement, App, Context, Div, Entity, MouseButton, MouseDownEvent, Pixels, SharedString,
+    Stateful, Window, div, prelude::*, px,
 };
 use gpui_base::motion::transition;
 use rex_client::{BlockId, SessionId, Toward};
@@ -33,12 +34,16 @@ pub struct Look {
     pub alone: bool,
     /// A card asks whether to close the pane.
     pub asked: bool,
+    /// An action shows the header for a moment.
+    pub revealed: bool,
 }
 
 pub struct PaneHeader {
     workspace: Entity<Workspace>,
     look: Look,
     pane_hovered: bool,
+    /// Over the terminal, the pointer leaves the pane for them.
+    pills_hovered: bool,
     title_hovered: bool,
 }
 
@@ -57,6 +62,7 @@ impl PaneHeader {
             workspace,
             look,
             pane_hovered: false,
+            pills_hovered: false,
             title_hovered: false,
         }
     }
@@ -236,48 +242,21 @@ impl PaneHeader {
     }
 }
 
-impl Render for PaneHeader {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let metrics = Metrics::get(cx);
+impl PaneHeader {
+    /// The buttons, with the mark of the question about closing the pane.
+    fn button_row(&self, cx: &App) -> gpui::Div {
         let asked = self.workspace.read(cx).asked_about(&self.named());
-        let buttons_shown = transition(
-            "buttons",
-            if self.look.focused || self.pane_hovered || self.look.asked {
-                1.
-            } else {
-                0.
-            },
-            Motion::PaneHeaderButton.transition(Settings::get(cx).animation),
-            window,
-            cx,
-        );
-        div()
-            .id("pane-header")
-            .flex()
-            .items_center()
-            .size_full()
-            .pl(metrics.pane_header_inset)
-            .pt(px(1.))
-            .pr(metrics.pane_header_inset + px(1.5))
-            .text_role(TextRole::PaneTitle)
-            .text_color(Theme::get(cx).palette.content)
-            .child(self.title(window, cx))
-            .child(div().flex_1())
-            .children(self.copies(cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .gap(px(2.))
-                    .relative()
-                    .opacity(buttons_shown)
-                    .children(self.buttons(cx))
-                    // The button that closes is the last one.
-                    .children(asked.map(|target| {
-                        let place = div().absolute().right_0().size(BUTTON);
-                        place.child(target.mark())
-                    })),
-            )
+        let row = div().flex().flex_none().gap(px(2.)).relative();
+        // The button that closes is the last one.
+        row.children(self.buttons(cx)).children(asked.map(|target| {
+            let place = div().absolute().right_0().size(BUTTON);
+            place.child(target.mark())
+        }))
+    }
+
+    /// A left press carries the pane, a right one opens its menu.
+    fn grip(element: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        element
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -300,5 +279,76 @@ impl Render for PaneHeader {
                     cx.stop_propagation();
                 }),
             )
+    }
+
+    /// Over the terminal, that has the mouse between the two pills.
+    fn floating(&self, row: Div, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let settings = Settings::get(cx);
+        let is_hovered = self.pane_hovered || self.pills_hovered;
+        let is_hovered = is_hovered && settings.pane_headers == ShownWhen::OnHover;
+        let is_shown = is_hovered || self.look.revealed || self.look.asked;
+        let policy = Motion::PaneHeaderButton.transition(settings.animation);
+        let share = if is_shown { 1. } else { 0. };
+        let share = transition("floating", share, policy, window, cx);
+        if share == 0. {
+            return row;
+        }
+        let theme = Theme::get(cx);
+        let fill = theme.surfaces.pane.alpha(1.);
+        let shadows = Elevation::Popup.shadows(theme.dark, hairline(window));
+        let pill = |id: &'static str, cx: &mut Context<Self>| {
+            let pill = div()
+                .id(id)
+                .min_w_0()
+                .rounded(TITLE_HEIGHT / 2.)
+                .bg(fill)
+                .shadow(shadows.clone())
+                .opacity(share)
+                .occlude()
+                .on_hover(cx.listener(|this, is_hovered: &bool, _, cx| {
+                    this.pills_hovered = *is_hovered;
+                    cx.notify();
+                }));
+            Self::grip(pill, cx)
+        };
+        let title = pill("title-place", cx).child(self.title(window, cx));
+        let buttons = pill("buttons-place", cx).flex().flex_none();
+        row.justify_between()
+            .gap(px(8.))
+            .child(title)
+            .child(buttons.children(self.copies(cx)).child(self.button_row(cx)))
+    }
+}
+
+impl Render for PaneHeader {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let metrics = Metrics::get(cx);
+        let row = div()
+            .flex()
+            .items_center()
+            .size_full()
+            .pl(metrics.pane_header_inset)
+            .pt(px(1.))
+            .pr(metrics.pane_header_inset + px(1.5))
+            .text_role(TextRole::PaneTitle)
+            .text_color(Theme::get(cx).palette.content);
+        if Settings::get(cx).pane_headers != ShownWhen::Always {
+            return self.floating(row, window, cx).into_any_element();
+        }
+        let is_shown = self.look.focused || self.pane_hovered || self.look.asked;
+        let buttons_shown = transition(
+            "buttons",
+            if is_shown { 1. } else { 0. },
+            Motion::PaneHeaderButton.transition(Settings::get(cx).animation),
+            window,
+            cx,
+        );
+        let row = row
+            .id("pane-header")
+            .child(self.title(window, cx))
+            .child(div().flex_1())
+            .children(self.copies(cx))
+            .child(self.button_row(cx).opacity(buttons_shown));
+        Self::grip(row, cx).into_any_element()
     }
 }

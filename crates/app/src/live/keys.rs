@@ -159,7 +159,7 @@ impl<'a> Keyboard<'a> {
         done
     }
 
-    fn shortcut(&mut self, action: &'static str) -> Option<String> {
+    pub fn shortcut(&mut self, action: &'static str) -> Option<String> {
         let shown = self.app.cx.update(|cx| actions::shortcut(action, cx));
         shown.map(|keys| keys.to_string())
     }

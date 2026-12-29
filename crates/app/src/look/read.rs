@@ -1,6 +1,7 @@
 //! What a file holds, to be shown without the app that opens it. The file can come from anyone:
 //! nothing in it is run, and its size is limited everywhere.
 
+use super::svg;
 use crate::files::size;
 use gpui::{ImageFormat, RenderImage, SharedString, SvgRenderer};
 use image::metadata::Orientation;
@@ -17,8 +18,8 @@ const TEXT: usize = 1024 * 1024;
 const LINES: usize = 20_000;
 const LINE: usize = 1000;
 const NAMES: usize = 1000;
-/// The memory that a decoded picture can take.
-const DECODED: u64 = 512 * 1024 * 1024;
+/// The memory that a picture can take.
+pub const DECODED: u64 = 512 * 1024 * 1024;
 /// The longest side of a texture, in pixels.
 const SIDE: u32 = 4096;
 
@@ -153,7 +154,7 @@ fn picture_format(bytes: &[u8], path: &Path) -> Option<ImageFormat> {
 fn picture(format: ImageFormat, bytes: &[u8], svg: SvgRenderer) -> Option<Contents> {
     let (name, data, width, height) = match format {
         ImageFormat::Svg => {
-            let (data, width, height) = drawing(bytes, svg)?;
+            let (data, width, height) = svg::draw(bytes, svg)?;
             ("SVG Image", data, width, height)
         }
         format => {
@@ -187,19 +188,30 @@ fn picture_name(format: ImageFormat) -> &'static str {
 }
 
 /// The first picture of the file, the right way up.
-fn decode(bytes: &[u8]) -> Option<DynamicImage> {
-    let mut reader = ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?;
-    // A small file can say that it is huge.
-    let mut limits = Limits::default();
-    limits.max_alloc = Some(DECODED);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().ok()?;
+pub fn decode(bytes: &[u8]) -> Option<DynamicImage> {
+    let mut decoder = decoder(bytes).filter(|decoder| !is_huge(decoder))?;
     let way_up = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut image = DynamicImage::from_decoder(decoder).ok()?;
     image.apply_orientation(way_up);
     Some(image)
+}
+
+fn decoder(bytes: &[u8]) -> Option<impl ImageDecoder> {
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(DECODED);
+    reader.limits(limits);
+    reader.into_decoder().ok()
+}
+
+/// A small file can say that it has a huge picture. The limits of the decoders leave out the
+/// picture itself.
+fn is_huge(decoder: &impl ImageDecoder) -> bool {
+    let (width, height) = decoder.dimensions();
+    let as_texture = u64::from(width) * u64::from(height) * 4;
+    decoder.total_bytes().max(as_texture) > DECODED
 }
 
 fn texture(image: DynamicImage) -> Arc<RenderImage> {
@@ -213,31 +225,6 @@ fn texture(image: DynamicImage) -> Arc<RenderImage> {
         pixel.0.swap(0, 2);
     }
     Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
-}
-
-/// Draws an SVG so that it is sharp on a large screen.
-fn drawing(bytes: &[u8], svg: SvgRenderer) -> Option<(Arc<RenderImage>, f32, f32)> {
-    const SHARP: f32 = 2048.;
-    let text = std::str::from_utf8(bytes).ok()?;
-    if asks_for_files(text) {
-        return None;
-    }
-    let options = usvg::Options::default();
-    let size = usvg::Tree::from_str(text, &options).ok()?.size();
-    let scale = SHARP / size.width().max(size.height());
-    let data = svg.render_single_frame(bytes, scale).ok()?;
-    Some((data, size.width(), size.height()))
-}
-
-/// Whether an SVG has a link to anything outside of it: drawing it would read that.
-fn asks_for_files(svg: &str) -> bool {
-    svg.split("href").skip(1).any(|after| {
-        let Some(value) = after.trim_start().strip_prefix('=') else {
-            return false;
-        };
-        let value = value.trim_start().trim_start_matches(['"', '\'']);
-        !value.starts_with('#') && !value.starts_with("data:")
-    })
 }
 
 /// The lines of a text, and whether some are left out. `None` when it is not a text.
@@ -346,32 +333,18 @@ mod tests {
     }
 
     #[test]
-    fn an_svg_reads_no_other_file() {
-        let svg = |inside: &str| {
-            format!(
-                "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
-                 width=\"40\" height=\"20\">{inside}</svg>"
-            )
+    fn a_small_file_cannot_ask_for_all_the_memory() {
+        let bmp = |side: u32| {
+            let mut bytes = b"BM\0\0\0\0\0\0\0\0".to_vec();
+            for number in [54, 40, side, side, 24 << 16 | 1, 0, 0, 0, 0, 0, 0] {
+                bytes.extend(u32::to_le_bytes(number));
+            }
+            bytes.extend([0; 4]);
+            bytes
         };
-        let is_drawn = |inside: &str| {
-            let seen = look("a.svg", svg(inside).as_bytes());
-            matches!(seen.holds, Holds::Picture { .. })
-        };
-        assert!(is_drawn(
-            "<rect width=\"10\" height=\"10\" id=\"a\"/><use href=\"#a\"/>"
-        ));
-        for link in [
-            "/dev/zero",
-            "file:///etc/passwd",
-            "../a.png",
-            "&#47;dev/zero",
-        ] {
-            assert!(!is_drawn(&format!("<image href=\"{link}\"/>")), "{link}");
-            assert!(
-                !is_drawn(&format!("<image xlink:href = '{link}'/>")),
-                "{link}"
-            );
-        }
+        assert!(matches!(look("a", &bmp(1)).holds, Holds::Picture { .. }));
+        assert!(is_huge(&decoder(&bmp(40_000)).unwrap()));
+        assert!(matches!(look("a", &bmp(40_000)).holds, Holds::Other));
     }
 
     #[test]

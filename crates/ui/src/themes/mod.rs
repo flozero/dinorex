@@ -20,12 +20,14 @@ mod built_in;
 mod extended;
 mod ghostty;
 mod iterm;
+mod of_user;
 
 pub(crate) use ghostty::color_of;
+pub use of_user::{add_theme, free_name, import_theme, remove_theme, save_theme};
 
 use crate::color::{hue, is_dark};
 use crate::settings::files;
-use crate::{Settings, TerminalColors, Theme};
+use crate::{ColorScheme, Settings, TerminalColors, Theme};
 use futures::StreamExt;
 use gpui::{App, Global, SharedString};
 use std::path::{Path, PathBuf};
@@ -40,12 +42,31 @@ pub struct ThemeFile {
     pub colors: TerminalColors,
     /// The numbered colors that the file has. Those from 16 replace the ones worked out.
     given: Vec<(u8, u32)>,
+    /// `None` for the ones of dinorex.
+    pub file: Option<PathBuf>,
+}
+
+/// What is wrong with a file of the user.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mistake {
+    /// A sentence for the user.
+    pub text: String,
+    pub file: PathBuf,
 }
 
 impl ThemeFile {
     /// Whether it goes with the dark themes.
     pub fn is_dark(&self) -> bool {
         is_dark(hue(self.colors.background))
+    }
+
+    /// The same colors under another name, without a file yet.
+    pub fn copy(&self, name: SharedString) -> Self {
+        Self {
+            name,
+            file: None,
+            ..self.clone()
+        }
     }
 }
 
@@ -54,8 +75,9 @@ pub struct Themes {
     ours: Vec<ThemeFile>,
     of_user: Vec<ThemeFile>,
     omarchy: Option<ThemeFile>,
-    /// About the files of the user, in sentences.
-    mistakes: Vec<String>,
+    /// The one of the editor, on every terminal until it is saved.
+    draft: Option<TerminalColors>,
+    mistakes: Vec<Mistake>,
 }
 
 impl Global for Themes {}
@@ -67,6 +89,7 @@ impl Default for Themes {
             name: name.into(),
             colors: colors.clone(),
             given: Vec::new(),
+            file: None,
         };
         let mut ours = vec![
             default(DEFAULT_DARK, &TerminalColors::DARK),
@@ -77,6 +100,7 @@ impl Default for Themes {
             ours,
             of_user: Vec::new(),
             omarchy: None,
+            draft: None,
             mistakes: Vec::new(),
         }
     }
@@ -102,12 +126,15 @@ impl Themes {
         self.omarchy.is_some()
     }
 
-    pub fn mistakes(&self) -> &[String] {
+    pub fn mistakes(&self) -> &[Mistake] {
         &self.mistakes
     }
 
     /// The colors that the settings ask for. A theme that is gone leaves its place to the default.
     pub(crate) fn chosen(&self, settings: &Settings, dark: bool) -> TerminalColors {
+        if let Some(draft) = &self.draft {
+            return draft.clone();
+        }
         let (name, has_extended) = match dark {
             true => (&settings.dark_theme, settings.dark_extended_palette),
             false => (&settings.light_theme, settings.light_extended_palette),
@@ -135,33 +162,40 @@ fn find<'a>(themes: &'a [ThemeFile], name: &str) -> Option<&'a ThemeFile> {
 /// Shows a theme before the user chooses it, in the place of the light or the dark one: the one
 /// that is on screen. See [`crate::cancel_preview`] and [`crate::keep_preview`].
 pub fn preview_theme(name: &str, cx: &mut App) {
-    let name = SharedString::from(name.to_owned());
     let dark = Theme::get(cx).dark;
+    crate::preview_settings(cx, |settings| use_theme(settings, name, dark));
+}
+
+/// The same for the light or the dark one, whatever is on screen: the window turns light or dark
+/// until the end of the preview.
+pub fn try_theme(name: &str, dark: bool, cx: &mut App) {
     crate::preview_settings(cx, |settings| {
-        settings.follow_omarchy = false;
-        match dark {
-            true => settings.dark_theme = name,
-            false => settings.light_theme = name,
-        }
+        use_theme(settings, name, dark);
+        settings.color_scheme = match dark {
+            true => ColorScheme::Dark,
+            false => ColorScheme::Light,
+        };
     });
+}
+
+fn use_theme(settings: &mut Settings, name: &str, dark: bool) {
+    let name = SharedString::from(name.to_owned());
+    settings.follow_omarchy = false;
+    match dark {
+        true => settings.dark_theme = name,
+        false => settings.light_theme = name,
+    }
+}
+
+/// Shows the colors of a theme that is not saved yet. `None` ends it.
+pub fn show_draft(draft: Option<TerminalColors>, cx: &mut App) {
+    cx.global_mut::<Themes>().draft = draft;
+    crate::refresh_theme(cx);
 }
 
 /// Where the themes of the user are.
 pub fn themes_folder() -> Option<PathBuf> {
     Some(files::config_folder()?.join("themes"))
-}
-
-/// Puts a theme of Ghostty or iTerm2 in the folder of the user, and gives its name. The error is a
-/// sentence for the user.
-pub fn import_theme(file: &Path, folder: &Path) -> Result<SharedString, String> {
-    let theme = read_theme(file)?;
-    let copy = folder.join(theme.name.as_str());
-    if copy.exists() {
-        return Err(format!("There is already a theme \"{}\".", theme.name));
-    }
-    files::write_safely(&copy, &ghostty::write(&theme))
-        .map_err(|error| format!("The theme cannot be written: {error}."))?;
-    Ok(theme.name)
 }
 
 /// The endings that are not a part of the name. Themes of Ghostty often have none.
@@ -177,14 +211,18 @@ fn read_theme(file: &Path) -> Result<ThemeFile, String> {
     let name = name.unwrap_or_default().to_string_lossy();
     let text = std::fs::read_to_string(file)
         .map_err(|error| format!("The theme \"{name}\" cannot be read: {error}."))?;
-    match ending {
+    let theme = match ending {
         Some("itermcolors") => iterm::parse(&name, &text),
         _ => ghostty::parse(&name, &text),
-    }
+    };
+    Ok(ThemeFile {
+        file: Some(file.to_owned()),
+        ..theme?
+    })
 }
 
 /// The themes of a folder by name, and what is wrong with the others.
-fn read_folder(folder: &Path) -> (Vec<ThemeFile>, Vec<String>) {
+fn read_folder(folder: &Path) -> (Vec<ThemeFile>, Vec<Mistake>) {
     let (mut themes, mut mistakes) = (Vec::new(), Vec::new());
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let file = entry.path();
@@ -197,7 +235,7 @@ fn read_folder(folder: &Path) -> (Vec<ThemeFile>, Vec<String>) {
         }
         match read_theme(&file) {
             Ok(theme) => themes.push(theme),
-            Err(mistake) => mistakes.push(mistake),
+            Err(text) => mistakes.push(Mistake { text, file }),
         }
     }
     themes.sort_by_key(|theme| theme.name.to_lowercase());
@@ -212,7 +250,7 @@ pub fn follow_themes_folder(folder: PathBuf, cx: &mut App) {
     follow(vec![folder.clone()], cx, move |themes| {
         let (of_user, mistakes) = read_folder(&folder);
         for mistake in &mistakes {
-            log::warn!("{mistake}");
+            log::warn!("{}", mistake.text);
         }
         themes.of_user = of_user;
         themes.mistakes = mistakes;
@@ -353,23 +391,6 @@ mod tests {
         let names: Vec<_> = themes.iter().map(|theme| theme.name.as_str()).collect();
         assert_eq!(names, ["Mine", "v1.2"]);
         assert_eq!(mistakes.len(), 1);
-        std::fs::remove_dir_all(folder).unwrap();
-    }
-
-    #[test]
-    fn an_import_does_not_write_over_a_theme() {
-        let folder = test_folder("import");
-        let file = folder.join("Mine.conf");
-        std::fs::write(&file, MINE).unwrap();
-        let themes = folder.join("themes");
-        assert_eq!(import_theme(&file, &themes).unwrap(), "Mine");
-        assert!(
-            import_theme(&file, &themes)
-                .unwrap_err()
-                .contains("already")
-        );
-        let (themes, _) = read_folder(&themes);
-        assert_eq!(themes[0].colors.background, 0x001122);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

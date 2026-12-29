@@ -33,15 +33,19 @@ impl Workspace {
         let Some((session, block)) = self.current_pane(cx).filter(|_| self.target.is_some()) else {
             return false;
         };
-        let session = self.session(cx).filter(|shown| shown.id == session);
+        !self.is_on_screen(&session, &block, cx)
+    }
+
+    /// Whether this window shows this pane now.
+    pub fn is_on_screen(&self, session: &SessionId, block: &BlockId, cx: &App) -> bool {
+        let session = self.session(cx).filter(|shown| shown.id == *session);
         let tab = session.as_ref().and_then(|session| self.tab(session));
-        let is_shown = tab.is_some_and(|tab| {
+        tab.is_some_and(|tab| {
             let zoomed = tab.tiled_zoomed_block.as_ref();
-            tab.block(&block).is_some()
-                && zoomed.is_none_or(|zoomed| *zoomed == block)
+            tab.block(block).is_some()
+                && zoomed.is_none_or(|zoomed| zoomed == block)
                 && !self.is_elsewhere(&tab.id, cx)
-        });
-        !is_shown
+        })
     }
 
     /// Runs an action on the current pane, if there is one.
@@ -63,7 +67,7 @@ impl Workspace {
         toward: Toward,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.core.read(cx).shell_beside(Some(block));
+        let shell = self.core.read(cx).shell_beside(Some(block), cx);
         self.split_with(session, block, toward, shell, cx);
     }
 

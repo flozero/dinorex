@@ -3,12 +3,15 @@
 //! - `copies.rs`: the copies on their way, how far they are, and how to stop them.
 //! - `bring.rs`: from the server to this computer.
 //! - `send.rs`: from this computer to a folder of the server.
-//! - `drag.rs`: out of a file browser.
+//! - `drag.rs`: out of a file browser. `drag_cache.rs`: the copies that this leaves.
+//! - `open.rs`: in a pane, or in another app.
 //! - `page.rs`: Open File, and Download File.
 
 mod bring;
 mod copies;
 mod drag;
+mod drag_cache;
+mod open;
 mod page;
 mod places;
 mod send;
@@ -26,10 +29,9 @@ use crate::failure;
 use crate::workspace::Workspace;
 use dinorex_term_view::{Target, TerminalView};
 use gpui::{App, Context, Entity, SharedString, Window};
-use rex_client::{BlockId, Direction, DragItem, SessionId};
+use rex_client::{BlockId, DragItem, SessionId};
 use serde::Deserialize;
 use serde_json::json;
-use std::path::{Path, PathBuf};
 
 pub fn init(places: Places, cx: &mut App) {
     cx.set_global(places);
@@ -56,7 +58,7 @@ impl Place {
         rex.shares_files_with(&self.session, &self.block)
     }
 
-    fn terminal(&self, w: &Workspace, cx: &App) -> Option<Entity<TerminalView>> {
+    pub fn terminal(&self, w: &Workspace, cx: &App) -> Option<Entity<TerminalView>> {
         w.terminal_of(&self.session, &self.block, cx)
     }
 }
@@ -151,45 +153,6 @@ pub fn link_in_pane(w: &mut Workspace, cx: &mut Context<Workspace>) {
 pub fn download_link(w: &mut Workspace, cx: &mut Context<Workspace>) {
     if let Some((place, path)) = menu_file(w, cx) {
         w.download(&place, path, cx);
-    }
-}
-
-impl Workspace {
-    /// Opens a file or a folder of the machine of this block in a pane beside it. The server says
-    /// which type of block shows it.
-    pub fn open_in_pane(&mut self, place: &Place, path: &str, cx: &mut Context<Self>) {
-        let toward = self.best_side_of(&place.session, &place.block, cx);
-        let (direction, _) = crate::workspace::side(toward);
-        let direction = match direction {
-            Direction::Horizontal => "horizontal",
-            Direction::Vertical => "vertical",
-        };
-        let args = json!({
-            "session_id": place.session, "opener": place.block, "direction": direction,
-            "items": [{"kind": "file", "path": path}],
-        });
-        let answer = self.core().read(cx).rex().call("session.open_items", args);
-        cx.spawn(async move |_, cx| {
-            if let Err(error) = answer.await {
-                cx.update(|cx| failure::tell(&error, cx));
-            }
-        })
-        .detach();
-    }
-
-    /// Opens a file with the app that the desktop has for it. A copy comes first when it is on
-    /// another machine.
-    pub fn open_in_app(&mut self, place: &Place, path: &Path, cx: &mut Context<Self>) {
-        let Some(terminal) = place.terminal(self, cx) else {
-            return;
-        };
-        let open = move |path: PathBuf, cx: &mut App| {
-            terminal.update(cx, |terminal, cx| terminal.open_file(path, cx))
-        };
-        match place.is_here(self, cx) {
-            true => open(path.to_owned(), cx),
-            false => self.bring_to_open(place, path, open, cx),
-        }
     }
 }
 

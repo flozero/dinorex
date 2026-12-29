@@ -23,12 +23,15 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - The keys that can come next, when a shortcut has several
 - Your windows come back at the next start, and the screen stays when the server restarts
 - Light and dark, as the desktop
+- Settings over the window, with a search, and every one of them in the palette and for `rex do`
+- 30 themes, yours from Ghostty or iTerm2, an editor of colors, and the theme of Omarchy
+- Every shortcut on one page: find one by its name or its keys, change it, add one, reset
+- A toolbar and pane headers that hide until the pointer comes
 
 ## Not there yet
 
 - Activity panel, notifications
 - Floating panes
-- Settings, themes
 - A list of remote servers, and connecting to them
 
 ## Install
@@ -66,6 +69,8 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | Show or hide the sidebar | `Alt+/` |
 | Tabs in the bar or in the sidebar | `Ctrl+Shift+S` |
 | Close the notice | `Ctrl+Shift+.` |
+| Settings, the server | `Ctrl+,`, `Ctrl+Shift+,` |
+| Show the hidden toolbar, the hidden pane header | `Ctrl+Alt+T`, `Ctrl+Alt+Shift+T` |
 
 | Tabs | |
 | --- | --- |
@@ -103,7 +108,7 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 
 ### Your own
 
-In the command palette, `Ctrl+Enter` on an action changes its shortcuts.
+The page Shortcuts of the settings has them all. In the command palette, `Ctrl+Enter` on an action changes its shortcuts.
 
 `init.lua` works as in the Rex app for Mac: `rex.bind`, `rex.unbind`, sequences, modes, your own actions. A shortcut with `cmd` gets a key that Linux programs do not need: `cmd+t` is `Alt+T`. `crates/app/src/keymap/mac.rs` has the whole rule. The Super key works too.
 
@@ -116,7 +121,15 @@ The palette writes `~/.config/dinorex/shortcuts.json`, that comes before `init.l
 }
 ```
 
-`rex client ls` gives the name of the app, and `rex -C <name> actions` lists its actions.
+With Remote control on, in the settings, scripts can use the app. `rex client ls` gives its name, and `rex -C <name> actions` lists its actions.
+
+### Settings
+
+They are in `~/.config/dinorex/settings.json`, and your themes in `~/.config/dinorex/themes`. The app follows the files when you edit them, and says where a mistake is.
+
+```sh
+rex -C <name> do client.setting.interface.panes.density value=compact
+```
 
 ## For developers
 

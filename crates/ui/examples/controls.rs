@@ -86,7 +86,7 @@ impl Controls {
                 .name(setting.title)
                 .on_change(|on, _, cx| change(setting, on.into(), cx))
                 .into_any_element(),
-            Control::Choices(choices) => {
+            Control::Choices(choices) | Control::Colors(choices) => {
                 let selected = choices.iter().position(|choice| value == choice.name);
                 let labels = choices.iter().map(|choice| choice.label);
                 let choose = |index: usize, _: &mut _, cx: &mut App| {

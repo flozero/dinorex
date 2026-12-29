@@ -1,13 +1,14 @@
 //! The first page of the palette: every action, then the sessions and the tabs.
 
-use super::{ActionKeys, Choice, Content, Then, arguments, go_to};
+use super::{ActionKeys, Choice, Content, SettingPage, Then, arguments, go_to};
 use crate::actions::{self, Action, Call};
 use crate::core::kinds;
 use crate::keymap::{self, ServerAction};
 use crate::remote;
 use crate::workspace::Workspace;
-use dinorex_ui::Icon;
 use dinorex_ui::picker::{Heading, Item, Page, Section};
+use dinorex_ui::settings::list::{Control, Setting, section_of};
+use dinorex_ui::{Icon, Settings};
 use gpui::{App, Context, SharedString};
 use rex_client::SessionId;
 
@@ -67,6 +68,10 @@ impl Content for Commands {
             Choice::Item(item) => match item.strip_prefix(ACTION) {
                 Some(name) => {
                     let call = call(name);
+                    let setting = actions::find(name).and_then(|action| action.setting);
+                    if let Some(page) = setting.and_then(|it| SettingPage::of(it, cx)) {
+                        return Then::Open(Box::new(page));
+                    }
                     match arguments::Arguments::of(&call, cx) {
                         Some(page) => Then::Open(Box::new(page)),
                         None => Then::Run(call),
@@ -140,13 +145,43 @@ fn ours_item(action: &'static Action, workspace: &Workspace, cx: &App) -> Item {
         Some(keys) => item.shortcut(keys),
         None => item,
     };
-    let item = match action.opens_page || action.needs_arguments() {
+    let item = match &action.setting {
+        Some(setting) => item.subtitle(place(setting)).detail(shown(setting, cx)),
+        None => item,
+    };
+    let has_choices = action
+        .setting
+        .is_some_and(|setting| setting.control != Control::Switch);
+    let item = match action.opens_page || action.needs_arguments() || has_choices {
         true => item.opens_page(),
         false => item,
     };
     match actions::missing(action.name, workspace, cx) {
         Some(why) => item.disabled(why),
         None => item,
+    }
+}
+
+/// Where a setting is.
+fn place(setting: &Setting) -> String {
+    let page = section_of(setting).map_or("", |section| section.page.title());
+    format!("Settings › {page}")
+}
+
+/// Its value, for what fits in a word.
+fn shown(setting: &Setting, cx: &App) -> SharedString {
+    let value = setting.value(Settings::get(cx)).unwrap_or_default();
+    match setting.control {
+        Control::Switch => if value == true { "On" } else { "Off" }.into(),
+        Control::Choices(choices) | Control::Colors(choices) => {
+            let mut choices = choices.iter();
+            let choice = choices.find(|choice| value == choice.name);
+            choice.map_or("", |choice| choice.label).into()
+        }
+        Control::Font | Control::Theme { .. } => {
+            value.as_str().unwrap_or_default().to_owned().into()
+        }
+        _ => SharedString::default(),
     }
 }
 

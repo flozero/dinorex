@@ -43,7 +43,7 @@ impl Place {
 fn spec(flavor: &str, beside: Option<&BlockId>, w: &Workspace, cx: &App) -> BlockSpec {
     let core = w.core().read(cx);
     if flavor == SHELL_FLAVOR {
-        return core.shell_beside(beside);
+        return core.shell_beside(beside, cx);
     }
     let mut spec = BlockSpec::new(flavor);
     if flavor == kinds::BROWSER

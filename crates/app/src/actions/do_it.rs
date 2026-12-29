@@ -5,15 +5,18 @@ use crate::core::Core;
 use crate::failure;
 use crate::files;
 use crate::keymap::{self, Key};
-use crate::palette::{Commands, GoToFolder, PaneToTab, TabToSession};
+use crate::palette::{Commands, GoToFolder, PaneToTab, SettingPage, TabToSession};
 use crate::panes::split_around;
 use crate::remote;
+use crate::settings::{self, Route, theme_setting};
 use crate::workspace::{Named, Workspace, side};
 use dinorex_term_view::TerminalView;
-use dinorex_ui::{Notice, NoticeKind};
+use dinorex_ui::settings::{ShownWhen, list};
+use dinorex_ui::{ColorScheme, Notice, NoticeKind, Settings, Theme, Themes, update_settings};
 use gpui::{App, ClipboardItem, Context, Focusable, Window};
 use rex_client::{BlockId, SessionId, Toward, WindowId};
 use serde_json::json;
+use std::path::Path;
 
 type Cx<'a, 'b> = &'a mut Context<'b, Workspace>;
 type WhyNot = Option<&'static str>;
@@ -64,6 +67,75 @@ pub fn copy_version(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
         rex_client::API_REVISION,
     );
     cx.write_to_clipboard(ClipboardItem::new_string(text));
+}
+
+// Settings
+
+pub fn no_such_page(args: &Args, _: &Workspace, _: &App) -> WhyNot {
+    let is_wrong = args
+        .text("page")
+        .is_some_and(|name| Route::named(name).is_none());
+    is_wrong.then_some("There is no such page or setting.")
+}
+
+/// Without a page, as on the Mac: where the user was.
+pub fn open_settings(w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx) {
+    match args.text("page").and_then(Route::named) {
+        Some(route) => w.open_settings(Some(route), window, cx),
+        None => w.toggle_settings(window, cx),
+    }
+}
+
+pub fn no_such_theme(args: &Args, _: &Workspace, cx: &App) -> WhyNot {
+    let is_wrong = args
+        .text("name")
+        .is_some_and(|name| Themes::get(cx).find(name).is_none());
+    is_wrong.then_some("There is no such theme.")
+}
+
+/// What is always on screen has nothing to reveal.
+pub fn no_hidden_toolbar(_: &Args, _: &Workspace, cx: &App) -> WhyNot {
+    let is_shown = Settings::get(cx).toolbar_shown == ShownWhen::Always;
+    is_shown.then_some("The toolbar is always shown.")
+}
+
+pub fn no_hidden_header(_: &Args, _: &Workspace, cx: &App) -> WhyNot {
+    let is_shown = Settings::get(cx).pane_headers == ShownWhen::Always;
+    is_shown.then_some("The pane headers are always shown.")
+}
+
+/// For light or for dark, as the window is now.
+pub fn change_theme(w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx) {
+    let Some(setting) = list::find(theme_setting(Theme::get(cx).dark)) else {
+        return;
+    };
+    if let Some(name) = args.text("name") {
+        settings::change(setting, name, cx);
+    } else if let Some(page) = SettingPage::of(setting, cx) {
+        w.toggle_page(page, None, window, cx);
+    }
+}
+
+pub fn import_theme(_: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    let path = args.text("path").unwrap_or_default();
+    if let Err(problem) = settings::import_theme(Path::new(path), cx) {
+        let notice = Notice::new(NoticeKind::Error, "Theme Not Imported").detail(problem);
+        crate::shell::notify(notice, cx);
+    }
+}
+
+pub fn switch_mode(_: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    let dark = match args.text("mode") {
+        Some("light") => false,
+        Some("dark") => true,
+        _ => !Theme::get(cx).dark,
+    };
+    update_settings(cx, |settings| {
+        settings.color_scheme = match dark {
+            true => ColorScheme::Dark,
+            false => ColorScheme::Light,
+        }
+    });
 }
 
 pub fn no_config(cx: &App) -> WhyNot {
@@ -369,6 +441,12 @@ pub fn to_terminal(w: &Workspace, action: &dyn gpui::Action, window: &mut Window
     if let Some(terminal) = w.terminal(cx) {
         let focus = terminal.focus_handle(cx);
         focus.dispatch_action(action, window, cx);
+    }
+}
+
+pub fn paste_for_script(w: &Workspace, window: &mut Window, cx: Cx) {
+    if let Some(terminal) = w.terminal(cx) {
+        terminal.update(cx, |terminal, cx| terminal.paste_for_script(window, cx));
     }
 }
 

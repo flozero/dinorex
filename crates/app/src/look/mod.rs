@@ -3,16 +3,18 @@
 //! What comes from another machine is copied in memory only.
 
 mod read;
+mod svg;
 mod view;
 
 use crate::actions::Args;
+use crate::calm::Calm;
 use crate::failure;
 use crate::files::{self, Place, name_of};
 use crate::workspace::{Popup, Workspace};
 use dinorex_term_view::Target;
 use dinorex_ui::{Notice, NoticeKind};
 use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, KeyDownEvent, SharedString, Task,
+    App, AppContext, Context, Entity, FocusHandle, Focusable, KeyDownEvent, SharedString, Task,
     UniformListScrollHandle, Window,
 };
 use read::{Contents, Entry, Holds, LARGEST};
@@ -43,6 +45,9 @@ pub struct QuickLook {
     copy: Option<TransferControl>,
     reading: Option<Task<()>>,
     focus: FocusHandle,
+    calm: Calm,
+    /// From 0 to 1 while it opens, set by the window.
+    pub visible: f32,
     scroll: UniformListScrollHandle,
 }
 
@@ -65,8 +70,6 @@ impl QuickLook {
         cx: &mut Context<Self>,
     ) -> Self {
         let is_here = rex.shares_files_with(&place.session, &place.block);
-        let focus = cx.focus_handle();
-        focus.focus(window, cx);
         let mut this = Self {
             workspace,
             rex,
@@ -77,11 +80,21 @@ impl QuickLook {
             shown: Shown::Reading(None),
             copy: None,
             reading: None,
-            focus,
+            focus: cx.focus_handle(),
+            calm: Calm::default(),
+            visible: 0.,
             scroll: UniformListScrollHandle::new(),
         };
         this.read(window, cx);
         this
+    }
+
+    /// The keys typed before the user can see it are for the terminal.
+    fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.workspace.read(cx).is_looking() {
+            self.calm.begin();
+            self.focus.focus(window, cx);
+        }
     }
 
     fn item(&self) -> &Target {
@@ -216,6 +229,7 @@ impl QuickLook {
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let was_calm = self.calm.key();
         let keystroke = &event.keystroke;
         if keystroke.modifiers.control || keystroke.modifiers.alt || keystroke.modifiers.platform {
             return;
@@ -228,7 +242,7 @@ impl QuickLook {
             "pagedown" => self.scroll_by(view::PAGE, cx),
             "pageup" => self.scroll_by(-view::PAGE, cx),
             // The key that opened it can still be down.
-            "enter" if !event.is_held => self.open(window, cx),
+            "enter" if was_calm && !event.is_held => self.open(window, cx),
             "escape" | "space" if !event.is_held => self.close(window, cx),
             _ => {}
         }
@@ -270,7 +284,10 @@ pub fn toggle(w: &mut Workspace, _: &Args, window: &mut Window, cx: &mut Context
         let path = selected.await.and_then(|item| item.path);
         // It fails only when the window has closed.
         let _ = workspace.update_in(cx, |workspace, window, cx| match path {
-            Some(path) => workspace.look_at_path(&place, path, window, cx),
+            Some(path) if workspace.is_typing_in(&place, window, cx) => {
+                workspace.look_at_path(&place, path, window, cx)
+            }
+            Some(_) => {}
             None => nothing_to_see(cx),
         });
     })
@@ -287,6 +304,14 @@ impl Workspace {
     pub fn is_looking(&self) -> bool {
         let popup = self.popup().filter(|open| !open.closing);
         popup.is_some_and(|open| matches!(open.popup, Popup::Look(_)))
+    }
+
+    /// Whether the keys go to this pane. Quick Look can come late: it must not take the keyboard
+    /// from what the user does by then.
+    pub fn is_typing_in(&self, place: &Place, window: &Window, cx: &App) -> bool {
+        let terminal = place.terminal(self, cx);
+        !self.is_asking()
+            && terminal.is_some_and(|terminal| terminal.focus_handle(cx).is_focused(window))
     }
 
     pub fn look_at_path(

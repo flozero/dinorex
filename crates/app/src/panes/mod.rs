@@ -18,6 +18,7 @@ pub use places::{Places, even_ratios, split_around};
 
 use crate::drag::{Carried, LIFTED_OPACITY, drag, zone};
 use crate::workspace::{Named, Workspace};
+use dinorex_ui::settings::ShownWhen;
 use dinorex_ui::{HighlightAnimation, Metrics, Motion, Settings, Theme, hairline};
 use divider::Drag;
 use gpui::{
@@ -214,6 +215,11 @@ impl PaneArea {
         };
         let bounds = frame.bounds;
         let header = metrics.pane_header;
+        // Hidden, the headers come over the terminals.
+        let content_top = match settings.pane_headers {
+            ShownWhen::Always => header,
+            _ => px(0.),
+        };
         let (left, right) = self.corners(bounds);
 
         let full = StyleRefinement::default().size_full();
@@ -226,9 +232,9 @@ impl PaneArea {
             .child(pane.header.clone().cached(full.clone()));
         let content = div()
             .absolute()
-            .top(header)
+            .top(content_top)
             .w(frame.content.width)
-            .h((frame.content.height - header).max(px(0.)))
+            .h((frame.content.height - content_top).max(px(0.)))
             .child(pane.content.clone().cached(full));
         let content = match state.focused || frame.leaving {
             true => content,
@@ -444,7 +450,7 @@ fn settings_follow_mouse(cx: &App) -> bool {
 }
 
 fn line(cx: &App) -> gpui::Div {
-    let color = Theme::get(cx).palette.accent;
+    let color = Settings::get(cx).pane_highlight_color.color(Theme::get(cx));
     div()
         .absolute()
         .rounded(Metrics::get(cx).pane_radius)

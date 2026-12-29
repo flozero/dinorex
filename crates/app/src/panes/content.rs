@@ -227,7 +227,9 @@ impl PaneContent {
             TerminalEvent::Preview(links, first) => {
                 let (place, links) = (self.place(), links.clone());
                 self.workspace.update(cx, |workspace, cx| {
-                    workspace.look(place, links, *first, window, cx)
+                    if workspace.is_typing_in(&place, window, cx) {
+                        workspace.look(place, links, *first, window, cx)
+                    }
                 });
             }
             TerminalEvent::Sending(sending) => {

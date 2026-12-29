@@ -43,6 +43,10 @@ impl Workspace {
         };
         if !actions::opens_page(&call.name) {
             self.answered(window, cx);
+            // What acts on the panes must show them.
+            if !crate::settings::lets(&call.name) {
+                self.close_settings(window, cx);
+            }
         } else if let Some(palette) = &mut self.palette {
             palette.answers = true;
         }

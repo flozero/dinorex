@@ -4,15 +4,13 @@
 //! what the user was still typing.
 
 use super::Kind;
+use crate::calm::Calm;
 use crate::workspace::Workspace;
-use dinorex_ui::{
-    CALM, Elevation, Icon, PillKind, TextRole, Theme, Typography, pill_button, popup,
-};
+use dinorex_ui::{Elevation, Icon, PillKind, TextRole, Theme, Typography, pill_button, popup};
 use gpui::{
     Context, Entity, FocusHandle, KeyDownEvent, Pixels, SharedString, Window, div, prelude::*, px,
 };
 use rex_client::{SessionId, UserAgreed};
-use std::time::Instant;
 
 const WIDTH: Pixels = px(300.);
 
@@ -21,8 +19,7 @@ pub struct MicrophoneCard {
     session: SessionId,
     name: SharedString,
     focus: FocusHandle,
-    /// Since when the user can read it, or the last key.
-    calm_since: Option<Instant>,
+    calm: Calm,
     /// From 0 to 1 while it opens, set by the window.
     pub shown: f32,
 }
@@ -39,30 +36,23 @@ impl MicrophoneCard {
             session,
             name: name.replace(char::is_control, " ").into(),
             focus: cx.focus_handle(),
-            calm_since: None,
+            calm: Calm::default(),
             shown: 0.,
         }
     }
 
     /// The keys typed before the user can see the question are for the terminal.
     fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.calm_since = Some(Instant::now());
+        self.calm.begin();
         self.focus.focus(window, cx);
     }
 
-    fn is_calm(&self) -> bool {
-        self.calm_since.is_some_and(|since| since.elapsed() > CALM)
-    }
-
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let is_calm = self.is_calm();
-        if self.calm_since.is_some() {
-            self.calm_since = Some(Instant::now());
-        }
+        let was_calm = self.calm.key();
         cx.stop_propagation();
         match event.keystroke.key.as_str() {
             "escape" => self.cancel(window, cx),
-            "enter" if is_calm && !event.is_held => self.agree(window, cx),
+            "enter" if was_calm && !event.is_held => self.agree(window, cx),
             _ => {}
         }
     }
@@ -83,7 +73,7 @@ impl MicrophoneCard {
 
 impl Render for MicrophoneCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.shown >= 1. && self.calm_since.is_none() {
+        if self.shown >= 1. && !self.calm.has_begun() {
             cx.defer_in(window, Self::take_keyboard);
         }
         let theme = Theme::get(cx);
@@ -96,7 +86,7 @@ impl Render for MicrophoneCard {
             .flex_1()
             .on_click(cx.listener(|this, _, window, cx| {
                 // A click meant for what was there before.
-                if this.is_calm() {
+                if this.calm.is_calm() {
                     this.agree(window, cx);
                 }
             }));

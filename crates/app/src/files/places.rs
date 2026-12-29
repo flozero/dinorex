@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 pub struct Places {
     pub downloads: PathBuf,
-    /// The copies made for a drag. They are only for a moment: each start of the app removes them.
+    /// The copies made for drags.
     pub drags: PathBuf,
 }
 

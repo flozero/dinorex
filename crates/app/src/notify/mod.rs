@@ -317,7 +317,7 @@ impl Notifier {
         if shown.on_desktop {
             let _ = self.desktop.send(Order::Close(topic.clone()));
         } else {
-            shell::take_back(notice_topic(topic), cx);
+            shell::dismiss(notice_topic(topic), cx);
         }
     }
 
@@ -374,12 +374,15 @@ impl Notifier {
                     gpui_linux::set_activation_token(token);
                 }
                 window.activate_window();
-                shell.workspace.update(cx, |workspace, cx| match pane {
-                    Some(pane) if workspace.has_pane(&session, &pane, cx) => {
-                        workspace.go_to_pane(&session, &pane, cx)
+                shell.workspace.update(cx, |workspace, cx| {
+                    workspace.close_settings(window, cx);
+                    match pane {
+                        Some(pane) if workspace.has_pane(&session, &pane, cx) => {
+                            workspace.go_to_pane(&session, &pane, cx)
+                        }
+                        Some(_) => workspace.show_session(&session, cx),
+                        None => workspace.show_activity(window, cx),
                     }
-                    Some(_) => workspace.show_session(&session, cx),
-                    None => workspace.show_activity(window, cx),
                 });
             });
         });

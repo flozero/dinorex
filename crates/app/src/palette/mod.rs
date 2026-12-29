@@ -25,6 +25,7 @@ pub mod recent_paths;
 mod recorder;
 mod rename;
 mod sessions;
+mod setting;
 mod target;
 mod view;
 
@@ -33,11 +34,12 @@ pub use commands::{BlockActions, Commands};
 pub use folder_page::GoToFolder;
 pub use go_to::{GoTo, Scope};
 pub use insert_path::InsertPath;
-pub use key_page::{ActionKeys, ActionList};
+pub use key_page::{ActionKeys, ActionList, bindings_of, origin};
 pub use listing::{Listing, is_deceptive};
 pub use move_to::{PaneToTab, TabToSession};
-pub use recorder::Recorder;
+pub use recorder::{Heard, Recorder};
 pub use rename::Rename;
+pub use setting::SettingPage;
 pub use view::layer;
 
 use crate::actions::Call;
@@ -63,6 +65,9 @@ pub trait Content {
 
     /// The user wants another part of the page.
     fn show_scope(&mut self, _scope: usize) {}
+
+    /// The user is on this item, in a page that has `previews`.
+    fn preview(&mut self, _item: &str, _: &mut Context<Workspace>) {}
 
     fn choose(
         &mut self,
@@ -396,7 +401,10 @@ impl Workspace {
                 }
             }
             PickerEvent::Dismissed { .. } => self.close_palette(window, cx),
-            PickerEvent::Previewed { .. } | PickerEvent::Refused { .. } => {}
+            PickerEvent::Previewed { page, item } => {
+                self.with_content(&page, cx, |content, _, cx| content.preview(&item, cx));
+            }
+            PickerEvent::Refused { .. } => {}
         }
     }
 

@@ -152,7 +152,7 @@ impl TabBar {
 
         let button = session_button::width(name.as_ref(), window);
         self.tabs_x = metrics.bar_inset + button + SPACE + INSET;
-        let room = layout::room_for_tabs(width, button, &metrics);
+        let room = layout::room_for_tabs(width, button, button_count(cx), &metrics);
         let fill = Settings::get(cx).tabs_fill_space;
         let layout = TabsLayout::new(room, tabs.len(), fill, self.frozen);
         let active = self.workspace.read(cx).tab_id().cloned();
@@ -185,10 +185,18 @@ impl TabBar {
     }
 }
 
+fn button_count(cx: &App) -> f32 {
+    match Settings::get(cx).back_forward_buttons {
+        true => 5.,
+        false => 3.,
+    }
+}
+
 fn buttons(workspace: &Entity<Workspace>, connected: bool, cx: &App) -> Div {
     div()
         .flex()
         .flex_none()
+        .children(navigate_buttons(workspace, cx))
         .child(
             div()
                 .relative()
@@ -210,6 +218,29 @@ fn buttons(workspace: &Entity<Workspace>, connected: bool, cx: &App) -> Div {
                 )
                 .on_click(|_, window, cx| crate::actions::dispatch("client.tab.new", window, cx)),
         )
+}
+
+/// Back and Forward, when the user wants them. They are in the sidebar too.
+pub fn navigate_buttons(workspace: &Entity<Workspace>, cx: &App) -> Vec<IconButton> {
+    if !Settings::get(cx).back_forward_buttons {
+        return Vec::new();
+    }
+    let button = |id: &'static str, icon, label, forward| {
+        let tooltip = Tooltip::new(label).shortcut(crate::actions::shortcut(id, cx));
+        icon_button(id, icon)
+            .disabled(workspace.read(cx).next_place(forward, cx).is_none())
+            .tooltip(tooltip)
+            .on_click(move |_, window, cx| crate::actions::dispatch(id, window, cx))
+    };
+    vec![
+        button("client.navigate.back", Icon::ChevronLeft, "Back", false),
+        button(
+            "client.navigate.forward",
+            Icon::ChevronRight,
+            "Forward",
+            true,
+        ),
+    ]
 }
 
 /// The same one is in the sidebar. Mark where it is drawn, in `Workspace::openers`.

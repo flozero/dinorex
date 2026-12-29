@@ -7,6 +7,7 @@ use super::{Named, Popup, Workspace};
 use crate::actions::{self, Call, NotDone};
 use crate::keymap::{self, Binding, Keymap, Keys, Press, Situation, Step};
 use crate::remote;
+use crate::settings;
 use dinorex_term_view::{FindShortcuts, TerminalView};
 use gpui::{App, Context, Entity, KeyDownEvent, Window};
 use gpui_base::input;
@@ -23,6 +24,7 @@ struct Now<'a> {
 impl Situation for Now<'_> {
     fn is_available(&self, binding: &Binding) -> bool {
         remote::is_function(binding)
+            || self.workspace.settings().is_some() && settings::takes(&binding.action)
             || self.in_field && edit_in_field(&binding.action).is_some()
             || actions::why_not(&binding.call(), self.workspace, self.cx).is_none()
     }
@@ -270,6 +272,9 @@ impl Workspace {
         {
             return;
         }
+        if self.use_in_settings(&binding.action, window, cx) {
+            return;
+        }
         if self.is_in_field(window, cx)
             && let Some(edit) = edit_in_field(&binding.action)
         {
@@ -304,8 +309,8 @@ impl Workspace {
         }
     }
 
-    /// A menu waits for a choice. In the palette, only the shortcuts of lists, of text and of
-    /// other pages work.
+    /// A menu waits for a choice. The settings are over the panes. In the palette, only the
+    /// shortcuts of lists, of text and of other pages work.
     fn popup_lets(&self, action: &str) -> bool {
         let is_activity = self.activity_popup().is_some();
         if is_activity && matches!(action, "client.tab.next" | "client.tab.previous") {
@@ -317,6 +322,11 @@ impl Workspace {
                 || action.starts_with("client.list.")
                 || action == "client.key_hints.show"
                 || actions::opens_page(action)
+                || edit_in_field(action).is_some();
+        }
+        if self.settings().is_some() {
+            return settings::lets(action)
+                || settings::takes(action)
                 || edit_in_field(action).is_some();
         }
         let popup = self.popup().filter(|open| !open.closing);
