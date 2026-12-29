@@ -15,6 +15,7 @@
 //! is above or below them in `Screen::before` and `Screen::after`.
 
 mod controls;
+mod desktop_shortcuts;
 mod files;
 mod hosts_page;
 mod mistakes;

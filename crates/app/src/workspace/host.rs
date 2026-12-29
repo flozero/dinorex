@@ -1,6 +1,7 @@
 //! The host that the window shows. Only one at a time: its sessions, tabs and panes are the ones
 //! that every action is about.
 
+use super::floating::Floating;
 use super::{Selection, Workspace};
 use crate::core::Core;
 use crate::hosts::{self, HostId};
@@ -13,6 +14,7 @@ pub(super) struct Left {
     session: Option<SessionId>,
     tab: Option<WindowId>,
     recent: Vec<SessionId>,
+    floating: Floating,
 }
 
 impl Workspace {
@@ -22,7 +24,7 @@ impl Workspace {
 
     /// Shows the sessions of this host. Without session, the one that was on screen the last time.
     pub fn enter_host(&mut self, host: &HostId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.only_tab {
+        if self.only_tab || self.quick.is_some() {
             return;
         }
         let core = hosts::get(host, cx).and_then(|host| host.core.clone());
@@ -42,12 +44,14 @@ impl Workspace {
             session: self.session.take(),
             tab: self.tab.take(),
             recent: std::mem::take(&mut self.recent),
+            floating: std::mem::take(&mut self.floating),
         };
         self.left.insert(before, left);
         let back = self.left.remove(&next).unwrap_or_default();
         self.session = back.session;
         self.tab = back.tab;
         self.recent = back.recent;
+        self.floating = back.floating;
         // All of it was about the other host, and its ids mean nothing here.
         self.selection = Selection::default();
         self.awaited = None;
@@ -75,8 +79,12 @@ impl Workspace {
         let host = self.host(cx).clone();
         let core = hosts::get(&host, cx).and_then(|host| host.core.clone());
         match core.or_else(|| hosts::here(cx).cloned()) {
-            // It was made for a tab of that host.
-            Some(core) if core != self.core && self.only_tab && *core.read(cx).host() != host => {
+            // It was made for that host.
+            Some(core)
+                if core != self.core
+                    && (self.only_tab || self.quick.is_some())
+                    && *core.read(cx).host() != host =>
+            {
                 window.remove_window()
             }
             Some(core) if core != self.core => self.change_core(core, window, cx),

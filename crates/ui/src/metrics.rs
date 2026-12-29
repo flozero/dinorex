@@ -13,6 +13,15 @@ pub struct Metrics {
     pub pane_header: Pixels,
     /// From the edge of the pane to the title.
     pub pane_header_inset: Pixels,
+    /// Floating panes keep round corners when the others touch.
+    pub floating_radius: Pixels,
+    /// How far the handle on the edge of a floating pane reaches, inside and outside.
+    pub floating_handle: Pixels,
+    /// A minimized floating pane.
+    pub capsule: Size<Pixels>,
+    pub capsule_gap: Pixels,
+    /// From the capsules to the edges of the panes.
+    pub capsule_margin: Pixels,
     /// A divider stops there. Smaller panes exist only when the window is too small.
     pub pane_min: Size<Pixels>,
     /// The width of the invisible handle over a divider.
@@ -53,6 +62,11 @@ impl Metrics {
             pane_radius: px(10.),
             pane_header: px(36.),
             pane_header_inset: px(6.),
+            floating_radius: px(10.),
+            floating_handle: px(4.),
+            capsule: size(px(176.), px(30.)),
+            capsule_gap: px(8.),
+            capsule_margin: px(12.),
             pane_min: size(px(160.), px(120.)),
             divider_handle: px(16.),
             tab_track_height: px(34.),

@@ -1,6 +1,7 @@
 //! Taking tabs and panes to another place: what a drag, a menu or a key asks for. When the server
 //! refuses, everything stays where it was.
 
+use super::floating::tiles;
 use super::rename::{known_pane, known_tab};
 use super::{Workspace, panes::side};
 use crate::drag::{self, Carried, Chip, Load, PaneSpot, Spot, Target};
@@ -162,7 +163,7 @@ impl Workspace {
     fn takes(&self, carried: &Carried, target: &Target, cx: &App) -> bool {
         let carried = self.whole(carried.clone(), cx);
         let into = match target {
-            Target::Gap(..) | Target::Session(_) => return true,
+            Target::Gap(..) | Target::Session(_) | Target::Float(_) | Target::Here => return true,
             Target::Tab(_, tab) => Some(tab),
             Target::Panes(_) => self.tab.as_ref(),
         };
@@ -206,6 +207,14 @@ impl Workspace {
                 let place = found.and_then(|found| beside_focus(found.window(&tab)?));
                 if let Some(place) = place {
                     self.put_in_panes(carried, &session, &place, cx);
+                }
+            }
+            Target::Here => {}
+            Target::Float(place) => {
+                let found = self.session(cx);
+                let tab = found.as_ref().and_then(|session| self.tab(session));
+                if let (Carried::Pane(session, pane), Some(tab)) = (&carried, tab) {
+                    self.float(session, tab, pane, place, cx);
                 }
             }
             Target::Panes(PaneSpot::Swap(other)) => {
@@ -426,7 +435,7 @@ impl Workspace {
 
 /// On the right of the pane that has the focus.
 fn beside_focus(tab: &Tab) -> Option<Place> {
-    let layout = tab.tiled()?.layout.as_ref()?;
+    let layout = tiles(tab).or_else(|| tab.floating().next_back()?.layout.as_ref())?;
     let blocks = layout.blocks();
     let focused = tab.focused_block.as_ref();
     let focused = focused.filter(|focused| blocks.contains(focused));
@@ -435,11 +444,10 @@ fn beside_focus(tab: &Tab) -> Option<Place> {
 }
 
 fn place_of(spot: &PaneSpot, tab: &Tab) -> Option<Place> {
-    let layout = tab.tiled()?.layout.as_ref()?;
     let (anchor, toward) = match spot {
         PaneSpot::Swap(_) => return None,
         PaneSpot::Beside(pane, toward) => (Anchor::Block(pane.clone()), toward),
-        PaneSpot::Along(toward) => match &layout.content {
+        PaneSpot::Along(toward) => match &tiles(tab)?.content {
             Content::Block(pane) => (Anchor::Block(pane.clone()), toward),
             Content::Split(all) => (Anchor::Split(all.id.clone()), toward),
         },

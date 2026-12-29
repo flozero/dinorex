@@ -380,7 +380,11 @@ impl Notifier {
         let host = shown.core.read(cx).host().clone();
         self.withdraw(&click.topic, cx);
         cx.defer(move |cx| {
-            let window = windows::last(cx).and_then(|window| window.downcast::<Shell>());
+            // The app may be hidden.
+            if windows::last_normal(cx).is_none() {
+                windows::show(cx);
+            }
+            let window = windows::last_normal(cx).and_then(|window| window.downcast::<Shell>());
             let Some(window) = window else { return };
             // It fails only when the window has just closed.
             let _ = window.update(cx, |shell, window, cx| {

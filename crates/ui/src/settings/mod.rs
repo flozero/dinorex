@@ -59,6 +59,31 @@ impl StatusAlerts {
     }
 }
 
+/// The panel that a shortcut of the desktop shows over everything.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuickTerminal {
+    pub edge: QuickEdge,
+    pub screen: QuickScreen,
+    /// Shares of the screen.
+    pub width: f32,
+    pub height: f32,
+    pub close_unfocused: bool,
+    pub toolbar: bool,
+}
+
+impl Default for QuickTerminal {
+    fn default() -> Self {
+        Self {
+            edge: QuickEdge::default(),
+            screen: QuickScreen::default(),
+            width: 0.6,
+            height: 0.5,
+            close_unfocused: true,
+            toolbar: true,
+        }
+    }
+}
+
 /// Where each default comes from is in the [`list`]. The fields that are not there are values of
 /// the interface that the user does not choose.
 #[derive(Clone, Debug, PartialEq)]
@@ -103,6 +128,10 @@ pub struct Settings {
     pub inactive_surface_opacity: f32,
     /// Shares the space evenly when a pane opens or closes.
     pub autobalance_splits: bool,
+    pub minimized_corner: MinimizedCorner,
+    pub quick_terminal: QuickTerminal,
+    /// The name of a remote host. Empty: this computer.
+    pub quick_terminal_host: SharedString,
     pub focus_follows_mouse: bool,
     pub confirm_close: ConfirmClose,
     /// How long a program has "just finished", for the question before closing.
@@ -241,6 +270,9 @@ impl Default for Settings {
             inactive_content_opacity: 0.7,
             inactive_surface_opacity: 0.7,
             autobalance_splits: true,
+            minimized_corner: MinimizedCorner::default(),
+            quick_terminal: QuickTerminal::default(),
+            quick_terminal_host: SharedString::default(),
             focus_follows_mouse: false,
             confirm_close: ConfirmClose::default(),
             just_finished_limit: Duration::from_secs(60),

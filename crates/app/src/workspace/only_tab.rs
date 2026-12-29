@@ -14,7 +14,8 @@ impl Workspace {
 
     /// Another window was made for this tab.
     pub fn is_elsewhere(&self, tab: &WindowId, cx: &App) -> bool {
-        !self.only_tab && windows::holder(self.host(cx), tab, cx).is_some()
+        let holder = windows::holder(self.host(cx), tab, cx);
+        holder.is_some_and(|holder| holder != self.id)
     }
 
     /// Follows the tab wherever it goes. False when it has closed: the window goes with it.

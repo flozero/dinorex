@@ -12,6 +12,10 @@ pub enum Elevation {
     Popup,
     /// The command palette.
     Palette,
+    /// A floating pane, over the others.
+    Pane,
+    /// The same, minimized.
+    Capsule,
     /// A window of the desktop that draws its own shadow.
     Window,
 }
@@ -20,6 +24,8 @@ impl Elevation {
     pub fn radius(self) -> Pixels {
         match self {
             Self::Tooltip => px(6.),
+            Self::Pane => px(10.),
+            Self::Capsule => px(15.),
             Self::Popup | Self::Palette | Self::Window => px(16.),
         }
     }
@@ -43,6 +49,10 @@ impl Elevation {
             ],
             (Self::Popup, false) => vec![outline(0.18), soft(8., 28., 0.18), soft(2., 6., 0.08)],
             (Self::Popup, true) => vec![outline(0.6), inner_light(0.12), soft(10., 30., 0.45)],
+            (Self::Pane, false) => vec![outline(0.12), soft(10., 40., 0.22), soft(2., 8., 0.06)],
+            (Self::Pane, true) => vec![outline(0.7), soft(12., 44., 0.55), soft(2., 8., 0.25)],
+            (Self::Capsule, false) => vec![soft(3., 12., 0.18)],
+            (Self::Capsule, true) => vec![outline(0.4), soft(3., 12., 0.4)],
             (Self::Window, false) => vec![outline(0.18), soft(4., 16., 0.22)],
             (Self::Window, true) => vec![outline(0.6), soft(4., 16., 0.4)],
             (Self::Tooltip, false) => vec![outline(0.18), soft(2., 6., 0.12)],

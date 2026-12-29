@@ -6,6 +6,7 @@ mod carry;
 mod catalog;
 mod client;
 mod files;
+mod floating;
 mod folder;
 mod input;
 mod panes;

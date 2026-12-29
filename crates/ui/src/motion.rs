@@ -18,6 +18,10 @@ pub enum Motion {
     PaneZoom,
     /// Panes that change places or sizes.
     PaneMove,
+    /// A floating pane that goes to its capsule, or comes back.
+    PaneMinimize,
+    /// The Quick Terminal that slides from its edge, or goes back.
+    QuickTerminal,
     /// Tabs that move or change width.
     TabGeometry,
     /// The tabs of the session that leaves the bar, then those of the next one.
@@ -66,8 +70,9 @@ impl Motion {
         Duration::from_millis(match self {
             Self::Hover => 140,
             Self::PaneHeaderButton | Self::Shortcut => 70,
-            Self::PaneSplit => 180,
+            Self::PaneSplit | Self::QuickTerminal => 180,
             Self::PaneZoom | Self::PaneMove => 300,
+            Self::PaneMinimize => 240,
             Self::TabGeometry => 280,
             Self::TabsOut => 120,
             Self::TabsIn => 200,

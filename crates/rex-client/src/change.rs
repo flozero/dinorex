@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use crate::ids::*;
 use crate::layout::{Anchor, Place};
-use crate::view::{Block, Session, Window, default_label};
+use crate::view::{Block, Layer, Rect, Session, Window, default_label};
 
 #[derive(Clone, Debug)]
 pub(crate) enum Change {
@@ -58,6 +58,25 @@ pub(crate) enum Change {
         before: Option<WindowId>,
         focus: bool,
     },
+    Float {
+        block: BlockId,
+        layer: LayerId,
+        bounds: Rect,
+    },
+    /// A floating layer around a new block.
+    NewLayer {
+        window: WindowId,
+        layer: Box<Layer>,
+        focus: bool,
+        known: HashSet<LayerId>,
+    },
+    Bounds {
+        layer: LayerId,
+        bounds: Rect,
+    },
+    Raise(LayerId),
+    Minimize(LayerId),
+    Restore(LayerId),
     SessionLabel(String),
     WindowLabel {
         window: WindowId,
@@ -150,6 +169,32 @@ impl Change {
                     add_window(session, window, before.as_ref(), *focus);
                 }
             }
+            Change::Float {
+                block,
+                layer,
+                bounds,
+            } => session.float(block, layer, *bounds),
+            Change::NewLayer {
+                window,
+                layer,
+                focus,
+                known,
+            } => {
+                let Some(window) = session.window_mut(window) else {
+                    return;
+                };
+                let is_new = |other: &Layer| other.id == layer.id || !known.contains(&other.id);
+                if !window.layers.iter().any(is_new) {
+                    window.layers.push((**layer).clone());
+                    if *focus && let Some(block) = layer.blocks.first() {
+                        session.focus(&block.id);
+                    }
+                }
+            }
+            Change::Bounds { layer, bounds } => session.set_bounds(layer, *bounds),
+            Change::Raise(layer) => session.raise(layer),
+            Change::Minimize(layer) => session.minimize(layer, recent),
+            Change::Restore(layer) => session.restore(layer, recent),
             Change::SessionLabel(label) => session.label = label.clone(),
             Change::WindowLabel { window, label } => {
                 if let Some(window) = session.window_mut(window) {
@@ -172,7 +217,10 @@ impl Change {
 
     /// True for a change that makes something new, which is safe to ask twice.
     pub fn creates(&self) -> bool {
-        matches!(self, Change::Split { .. } | Change::NewWindow { .. })
+        matches!(
+            self,
+            Change::Split { .. } | Change::NewWindow { .. } | Change::NewLayer { .. }
+        )
     }
 
     /// Puts the server's ids in place of the ones made here.
@@ -232,6 +280,18 @@ impl Change {
                     names.fix(&mut before.0);
                 }
             }
+            Change::Float { block, layer, .. } => {
+                names.fix(&mut block.0);
+                names.fix(&mut layer.0);
+            }
+            Change::NewLayer { window, layer, .. } => {
+                names.fix(&mut window.0);
+                names.fix_layer(layer);
+            }
+            Change::Bounds { layer, .. }
+            | Change::Raise(layer)
+            | Change::Minimize(layer)
+            | Change::Restore(layer) => names.fix(&mut layer.0),
             Change::WindowLabel { window, .. } => names.fix(&mut window.0),
             Change::SessionLabel(_) => {}
         }
@@ -302,16 +362,21 @@ impl Names {
             self.fix(&mut block.0);
         }
         for layer in &mut window.layers {
-            for block in &mut layer.blocks {
-                self.fix(&mut block.id.0);
-            }
-            if let Some(layout) = &mut layer.layout {
-                layout.rename(&|id| {
-                    let mut id = id.clone();
-                    self.fix(&mut id.0);
-                    Some(id)
-                });
-            }
+            self.fix_layer(layer);
+        }
+    }
+
+    fn fix_layer(&self, layer: &mut Layer) {
+        self.fix(&mut layer.id.0);
+        for block in &mut layer.blocks {
+            self.fix(&mut block.id.0);
+        }
+        if let Some(layout) = &mut layer.layout {
+            layout.rename(&|id| {
+                let mut id = id.clone();
+                self.fix(&mut id.0);
+                Some(id)
+            });
         }
     }
 }

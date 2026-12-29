@@ -465,6 +465,7 @@ mod tests {
             "override-window-appearance-use-system",
             "a material of macOS",
         ),
+        ("quick-terminal-shortcut", "the desktop has its shortcuts"),
         ("advanced-customization-", "opens a page"),
         (
             "experimental-features-advanced-appearance",

@@ -9,6 +9,8 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Sessions, tabs and split panes, always the same as in the `rex` command
 - Tabs above, below, or in a sidebar on the left or on the right
 - Dragging of tabs and panes: change their order, split, or give them a window of their own
+- Floating windows over the panes: move, resize, split and zoom them, or minimize them to a corner
+- The Quick Terminal: a panel over every app, from an edge of the screen
 - Terminals with colors, mouse, images, links, dead keys and input methods
 - What each program is doing: working, waiting for you, failed, finished. On its tab, on a card when the pointer rests on the tab, and in the list of the activity.
 - Notifications and sounds of programs: in the window while you use it, on the desktop while you use another app. A click opens the pane.
@@ -32,7 +34,6 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 
 ## Not there yet
 
-- Floating panes
 - A list of remote servers, and connecting to them
 
 ## Install
@@ -53,6 +54,8 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | `--light`, `--dark` | Does not follow the desktop |
 | `--tabs above`, `below`, `left` or `right` | Where the tabs are. The app remembers it. |
 | `--remote` | The server of `REX_SOCK` is on another computer: files are copied, and ports forwarded |
+| `--quick-terminal` | Shows the Quick Terminal, or hides it |
+| `--toggle` | Shows dinorex, or hides it when it is in front |
 | `FOLDER` | Opens a new tab there, also when dinorex is already running |
 
 ## Shortcuts
@@ -96,6 +99,15 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | Zoom | `Ctrl+Shift+Enter` |
 | Close | `Alt+W` |
 
+| Floating windows | |
+| --- | --- |
+| Float the pane, or dock it | `Ctrl+Alt+Enter` |
+| Minimize the window, or bring it back | `Ctrl+Alt+M` |
+| Minimize all, or bring them back | `Ctrl+Alt+Shift+Enter` |
+| Move it | Drag its header or along an edge, or hold `Ctrl+Alt` and drag it anywhere |
+| Resize it | Drag an edge or a corner |
+| Dock it with the mouse | Hold `Ctrl` while you drag it |
+
 | Terminal | |
 | --- | --- |
 | Copy, cut, paste, select all | `Ctrl+Shift+C`, `X`, `V`, `A` |
@@ -109,6 +121,12 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | Copy mode | `Ctrl+Shift+M` |
 | Open a folder in a new tab | `Ctrl+Shift+G`, when the find bar is closed |
 | Insert a path | `Ctrl+Alt+I` |
+
+### From any app
+
+On Wayland, only the desktop can have shortcuts that work everywhere. The page Quick Terminal of the settings has the lines to add for Hyprland. For another desktop, make a shortcut that runs `dinorex --quick-terminal`. The panel needs a desktop with `wlr-layer-shell`, which GNOME does not have.
+
+dinorex hides by closing its windows. It goes on without them, and opens them again at the next `dinorex --toggle`.
 
 ### Your own
 

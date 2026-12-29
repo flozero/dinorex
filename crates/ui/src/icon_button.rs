@@ -34,6 +34,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: Icon) -> IconButton {
         icon,
         place: Place::Bar,
         active: false,
+        accent: false,
         disabled: false,
         dot: false,
         tooltip: None,
@@ -47,6 +48,7 @@ pub struct IconButton {
     icon: Icon,
     place: Place,
     active: bool,
+    accent: bool,
     disabled: bool,
     dot: bool,
     tooltip: Option<Tooltip>,
@@ -75,6 +77,12 @@ impl IconButton {
     /// Whether what the button opens is open.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
+        self
+    }
+
+    /// Whether what the button does is done, and a click undoes it.
+    pub fn accent(mut self, accent: bool) -> Self {
+        self.accent = accent;
         self
     }
 
@@ -123,16 +131,19 @@ impl RenderOnce for IconButton {
 
         let theme = Theme::get(cx);
         let color = match (self.active, self.place) {
+            _ if self.accent => theme.palette.accent,
             (true, _) => theme.surfaces.text,
             (false, Place::Bar | Place::Sidebar | Place::Page) => theme.surfaces.bar_icon,
             (false, Place::PaneHeader) => theme.palette.content_secondary,
         };
         let icon_opacity = match self.disabled {
             true => 0.175,
+            false if self.accent => 1.,
             false => rest_opacity + (1. - rest_opacity) * hover,
         };
         let fill = match self.active {
             true => theme.surfaces.button_active,
+            false if self.accent => theme.palette.accent.opacity(0.14 + 0.08 * hover),
             false => theme.surfaces.button_hover.opacity(hover),
         };
 

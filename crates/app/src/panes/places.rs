@@ -13,6 +13,14 @@ pub struct Sizes {
     pub min: Size<Pixels>,
 }
 
+impl Sizes {
+    /// For a layout as small as it gets.
+    pub const NONE: Self = Self {
+        gap: px(0.),
+        min: size(px(0.), px(0.)),
+    };
+}
+
 impl From<Metrics> for Sizes {
     fn from(metrics: Metrics) -> Self {
         Self {
@@ -46,6 +54,18 @@ impl Places {
         let mut places = Self::default();
         places.add(layout, Bounds::new(Point::default(), area), sizes);
         places
+    }
+
+    /// The same places, from this point.
+    pub fn from(mut self, origin: Point<Pixels>) -> Self {
+        for (_, pane) in &mut self.panes {
+            pane.origin += origin;
+        }
+        for divider in &mut self.dividers {
+            divider.area.origin += origin;
+            divider.gap.origin += origin;
+        }
+        self
     }
 
     pub fn of(&self, block: &BlockId) -> Option<Bounds<Pixels>> {

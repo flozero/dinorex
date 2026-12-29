@@ -10,10 +10,12 @@ use crate::files;
 use crate::hosts::actions as hosts;
 use crate::look;
 use crate::palette::{ActionList, BlockActions, GoTo, InsertPath, Scope};
+use crate::quick_terminal;
 use crate::settings::{Route, copy_debug_info};
 use crate::sound;
 use crate::tunnels;
 use crate::welcome;
+use crate::windows;
 use crate::workspace::Workspace;
 use dinorex_term_view::{self as term, TerminalView};
 use dinorex_ui::{ActivityGrouping, update_settings};
@@ -114,6 +116,8 @@ pub const ACTIONS: &[Action] = &[
     action("client.window.new", "New Window", Category::Window, "create open another", |w, _, _, cx| w.new_window(cx)),
     action("client.window.close", "Close Window", Category::Window, "quit remove", |_, _, window, _| window.remove_window()),
     action("client.window.fullscreen.toggle", "Toggle Full Screen", Category::Window, "fullscreen maximize", |_, _, window, _| window.toggle_fullscreen()),
+    action("client.visibility.toggle", "Toggle Visibility", Category::Window, "hide show app", |_, _, _, cx| cx.defer(windows::toggle_visibility)),
+    action("client.quick_terminal.toggle", "Toggle Quick Terminal", Category::Window, "quake dropdown panel show hide", |_, _, _, cx| quick_terminal::toggle(cx)),
     action("client.close", "Close", Category::Window, "quit pane tab window", |w, _, window, cx| w.close_current_pane(window, cx)).asks(),
 
     // App
@@ -232,6 +236,10 @@ pub const ACTIONS: &[Action] = &[
     action("pane.resize", "Resize Pane", Category::Pane, "divider larger smaller wider taller", resize).takes(&[SIDE, may_have("amount", Kind::Size)]).needs(&[Server, Panes, NoZoom]).only_if(no_divider).repeats(),
     action("pane.balance", "Balance Splits", Category::Pane, "even equal size", |w, _, _, cx| w.balance(cx)).needs(&[Server, Panes, NoZoom]),
     action("pane.zoom", "Zoom Pane", Category::Pane, "maximize fill restore", |w, _, _, cx| w.with_pane(cx, Workspace::toggle_zoom)).needs(&[Server, Panes]),
+    action("pane.float", "Float or Dock Pane", Category::Pane, "floating window over tiled detach", |w, _, _, cx| w.with_pane(cx, Workspace::toggle_float)).needs(&[Server, Pane]).only_if(cannot_float),
+    action("pane.new_floating", "New Floating Pane", Category::Pane, "window over terminal create", |w, _, _, cx| w.new_floating(cx)).needs(&[Server, Tab]),
+    action("pane.minimize_floating", "Minimize Floating Window", Category::Pane, "hide restore capsule", |w, _, _, cx| w.toggle_minimized(cx)).needs(&[Server, Pane]).only_if(none_floats),
+    action("pane.minimize_all_floating", "Minimize All Floating Windows", Category::Pane, "hide show restore capsules", |w, _, _, cx| w.toggle_all_minimized(cx)).needs(&[Server, Tab]).only_if(none_floats),
     action("pane.rename", "Rename Pane", Category::Pane, "name title label", rename_pane).needs(&[Server, Pane]).opens_page(),
     action("pane.copy_id", "Copy Block ID", Category::Pane, "identifier clipboard", |w, _, _, cx| w.with_pane(cx, |w, _, block, cx| w.copy_pane_id(block, cx))).needs(&[Pane]),
     action("pane.close", "Close Pane", Category::Pane, "remove end", |w, _, window, cx| w.close_current_pane(window, cx)).needs(&[Server, Pane]).asks(),

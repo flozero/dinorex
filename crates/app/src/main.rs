@@ -8,6 +8,7 @@ mod calm;
 mod close_card;
 mod core;
 mod drag;
+mod edges;
 mod failure;
 mod files;
 mod gpu;
@@ -25,8 +26,10 @@ mod options;
 mod palette;
 mod panes;
 mod prompts;
+mod quick_terminal;
 mod remote;
 mod reorder;
+mod request;
 mod reveal;
 mod server_view;
 mod settings;
@@ -47,8 +50,7 @@ use dinorex_ui::{Assets, Settings, force_settings};
 use gpui::{App, AsyncApp};
 use instance::{Instance, Launches};
 use options::Options;
-use shell::Shell;
-use std::path::PathBuf;
+use request::Request;
 use windows::Memory;
 
 fn main() {
@@ -64,7 +66,7 @@ fn main() {
         }
     };
     gpu::skip_absent_drivers();
-    match instance::claim(options.folder.as_deref()) {
+    match instance::claim(&options.request) {
         Instance::AlreadyRunning => println!("dinorex is already running."),
         Instance::First(launches) => start(options, launches),
     }
@@ -95,7 +97,7 @@ fn start(options: Options, launches: Launches) {
             ..rex_client::Options::default()
         };
         let start = Start {
-            folder: options.folder,
+            request: options.request,
             is_first_run,
         };
         cx.spawn(async move |cx| {
@@ -108,8 +110,7 @@ fn start(options: Options, launches: Launches) {
 }
 
 struct Start {
-    /// Where to open a tab.
-    folder: Option<PathBuf>,
+    request: Request,
     is_first_run: bool,
 }
 
@@ -120,10 +121,7 @@ fn open(memory: Memory, server: rex_client::Options, start: Start, cx: &mut App)
     sound::init(cx);
     match Core::start(server, memory.marks.clone(), cx) {
         Ok(core) => {
-            core.update(cx, |core, _| {
-                core.folder_to_open = start.folder;
-                core.is_first_run = start.is_first_run;
-            });
+            core.update(cx, |core, _| core.is_first_run = start.is_first_run);
             let saved = hosts::File::of_the_user();
             hosts::start(core.clone(), saved, memory.hosts.clone(), cx);
             notify::start(cx);
@@ -131,7 +129,8 @@ fn open(memory: Memory, server: rex_client::Options, start: Start, cx: &mut App)
             remote::start(&core, cx);
             prompts::start(&core, cx);
             palette::recent_paths::init(memory.recent_paths.clone(), cx);
-            windows::restore(core, memory, cx);
+            windows::init(core, memory, cx);
+            start.request.answer(cx);
             settings::follow_mistakes(cx)
         }
         Err(error) => {
@@ -141,27 +140,16 @@ fn open(memory: Memory, server: rex_client::Options, start: Start, cx: &mut App)
     }
 }
 
-/// Launching dinorex again shows the window used last, with a new tab when a folder is given.
+/// Does what the later launches ask.
 async fn follow_launches(mut launches: Launches, cx: &mut AsyncApp) {
     while let Some(launch) = launches.next().await {
         cx.update(|cx| {
-            let window = windows::last(cx);
-            let folder = launch.folder.clone();
-            let window = window.and_then(|window| window.downcast::<Shell>());
-            let shown = window.map(|window| {
-                window.update(cx, |shell, window, cx| {
-                    window.activate_window();
-                    if let Some(folder) = folder {
-                        shell
-                            .workspace
-                            .update(cx, |workspace, cx| workspace.open_folder(folder, cx));
-                    }
-                })
-            });
-            // Without a window the app is stopping: the other one takes its place.
-            if let Some(Ok(())) = shown {
-                launch.answer();
+            let message = launch.message.clone();
+            if let Some(token) = message.token {
+                gpui_linux::set_activation_token(token);
             }
+            message.request.answer(cx);
+            launch.answer();
         });
     }
 }

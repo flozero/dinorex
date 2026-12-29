@@ -13,11 +13,13 @@ mod clipboard;
 mod drops;
 mod files;
 mod find_and_copy;
+mod floating;
 mod held_keys;
 mod hints;
 mod hosts;
 mod keys;
 mod palette;
+mod quick_terminal;
 mod remote;
 mod settings;
 mod sound;
@@ -93,7 +95,8 @@ impl<'a> TestApp<'a> {
                 windows,
                 ..Memory::default()
             };
-            windows::restore(core.clone(), memory, cx);
+            windows::init(core.clone(), memory, cx);
+            windows::show(cx);
             core
         });
         let windows = cx.windows();

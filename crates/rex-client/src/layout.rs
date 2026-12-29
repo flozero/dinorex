@@ -1,5 +1,7 @@
 //! The layout tree: the same edits the server makes, done here so the screen does not wait.
 
+use std::cmp::Ordering;
+
 use crate::ids::*;
 use crate::view::{Content, Direction, Node, Rect, Side, Split};
 
@@ -204,8 +206,10 @@ fn divide(rect: Rect, direction: Direction, ratio: f64) -> (Rect, Rect) {
     }
 }
 
-/// The block across the given edge of `from`. When several share that edge, the one focused last
-/// wins, then the one closest to the top left corner of `from`. `recent` is oldest first.
+/// The block to go to from `from`. One that shares that edge comes first: when several do, the one
+/// focused last wins, then the one closest to the top left corner of `from`. Floating blocks can
+/// also lie further that way: then the nearest one of the same rows or columns wins, then of the
+/// others. `recent` is oldest first, and `panes` goes from back to front.
 pub(crate) fn neighbour(
     panes: &[(BlockId, Rect)],
     from: &BlockId,
@@ -213,7 +217,9 @@ pub(crate) fn neighbour(
     recent: &[BlockId],
 ) -> Option<BlockId> {
     let (_, start) = panes.iter().find(|(id, _)| id == from)?;
-    across(panes, from, start, toward, recent)
+    let ways = ways(panes, from, start, toward, recent);
+    best(ways.iter().filter(|way| way.shares_edge()))
+        .or_else(|| best(ways.iter().filter(|way| way.gap > -CLOSE)))
 }
 
 /// Where focus goes on when `from` is at the edge of the window: across the opposite edge.
@@ -236,52 +242,81 @@ pub(crate) fn opposite(
             ..*start
         },
     };
-    across(panes, from, &outside, toward, recent)
+    let ways = ways(panes, from, &outside, toward, recent);
+    best(ways.iter().filter(|way| way.shares_edge()))
+        .or_else(|| best(ways.iter().filter(|way| way.gap > -CLOSE && way.is_level)))
 }
 
-fn across(
-    panes: &[(BlockId, Rect)],
+/// How another block lies from the one that has focus.
+struct Way<'a> {
+    block: &'a BlockId,
+    /// From edge to edge. Negative when they overlap.
+    gap: f64,
+    /// Whether they have some rows in common, or columns when it goes up or down.
+    is_level: bool,
+    /// The place in the blocks used last. The highest is the last one.
+    used: Option<usize>,
+    /// Between their left or top ends.
+    shift: f64,
+}
+
+impl Way<'_> {
+    fn shares_edge(&self) -> bool {
+        self.is_level && self.gap.abs() < CLOSE
+    }
+
+    fn order(&self, other: &Self) -> Ordering {
+        (other.is_level.cmp(&self.is_level))
+            .then(order(self.gap, other.gap))
+            .then(other.used.cmp(&self.used))
+            .then(order(self.shift, other.shift))
+    }
+}
+
+/// The other blocks, from front to back: the first of two equal ones wins.
+fn ways<'a>(
+    panes: &'a [(BlockId, Rect)],
     from: &BlockId,
     start: &Rect,
     toward: Toward,
     recent: &[BlockId],
-) -> Option<BlockId> {
-    let mut best: Option<(&BlockId, Option<usize>, f64)> = None;
-    for (id, rect) in panes {
-        if id == from || !shares_edge(start, rect, toward) {
+) -> Vec<Way<'a>> {
+    let mut ways = Vec::new();
+    for (block, rect) in panes.iter().rev() {
+        if block == from {
             continue;
         }
-        let used = recent.iter().rposition(|other| other == id);
-        let distance = match toward {
-            Toward::Left | Toward::Right => (rect.y - start.y).abs(),
-            Toward::Up | Toward::Down => (rect.x - start.x).abs(),
+        let rows = (start.y + start.h).min(rect.y + rect.h) - start.y.max(rect.y);
+        let columns = (start.x + start.w).min(rect.x + rect.w) - start.x.max(rect.x);
+        let (gap, common, shift) = match toward {
+            Toward::Left => (start.x - rect.x - rect.w, rows, start.y - rect.y),
+            Toward::Right => (rect.x - start.x - start.w, rows, start.y - rect.y),
+            Toward::Up => (start.y - rect.y - rect.h, columns, start.x - rect.x),
+            Toward::Down => (rect.y - start.y - start.h, columns, start.x - rect.x),
         };
-        let better = match best {
-            None => true,
-            Some((_, best_used, best_distance)) => {
-                used > best_used || (used == best_used && distance < best_distance)
-            }
-        };
-        if better {
-            best = Some((id, used, distance));
-        }
+        ways.push(Way {
+            block,
+            gap,
+            is_level: common > CLOSE,
+            used: recent.iter().rposition(|other| other == block),
+            shift: shift.abs(),
+        });
     }
-    best.map(|(id, _, _)| id.clone())
+    ways
 }
 
-fn shares_edge(from: &Rect, to: &Rect, toward: Toward) -> bool {
-    const CLOSE: f64 = 1e-6;
-    let touches = match toward {
-        Toward::Left => to.x + to.w - from.x,
-        Toward::Right => from.x + from.w - to.x,
-        Toward::Up => to.y + to.h - from.y,
-        Toward::Down => from.y + from.h - to.y,
-    };
-    let overlap = match toward {
-        Toward::Left | Toward::Right => (from.y + from.h).min(to.y + to.h) - from.y.max(to.y),
-        Toward::Up | Toward::Down => (from.x + from.w).min(to.x + to.w) - from.x.max(to.x),
-    };
-    touches.abs() < CLOSE && overlap > CLOSE
+fn best<'a>(ways: impl Iterator<Item = &'a Way<'a>>) -> Option<BlockId> {
+    ways.min_by(|one, other| one.order(other))
+        .map(|way| way.block.clone())
+}
+
+const CLOSE: f64 = 1e-6;
+
+fn order(one: f64, other: f64) -> Ordering {
+    match (one - other).abs() < CLOSE {
+        true => Ordering::Equal,
+        false => one.total_cmp(&other),
+    }
 }
 
 #[cfg(test)]
@@ -384,6 +419,24 @@ mod tests {
         assert_eq!(go("c", Toward::Left), Some(block("a")));
         assert_eq!(go("a", Toward::Left), None);
         assert_eq!(go("a", Toward::Up), None);
+    }
+
+    #[test]
+    fn focus_reaches_floating_panes_that_share_no_edge() {
+        let mut panes = panes(&three());
+        let mut float = |name: &str, rect: [f64; 4]| panes.push((block(name), rect.into()));
+        float("near", [0.5, 0.2, 0.1, 0.2]);
+        float("far", [0.7, 0.3, 0.2, 0.2]);
+        float("low", [0.65, 0.7, 0.2, 0.2]);
+        let go = |from: &str, toward| neighbour(&panes, &block(from), toward, &[]);
+        // `low` is nearer, but `far` has rows in common.
+        assert_eq!(go("near", Toward::Right), Some(block("far")));
+        assert_eq!(go("far", Toward::Right), None);
+        assert_eq!(go("near", Toward::Left), Some(block("a")));
+        assert_eq!(go("near", Toward::Down), Some(block("c")));
+        assert_eq!(go("low", Toward::Up), Some(block("far")));
+        // The tiled neighbour comes first.
+        assert_eq!(go("a", Toward::Right), Some(block("b")));
     }
 
     #[test]

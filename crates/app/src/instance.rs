@@ -1,16 +1,16 @@
 //! One dinorex per session: a second launch wakes the first one and stops.
 //!
-//! The second one connects to the socket of the first, says which folder to open, if any, and
-//! waits for a byte: a window is there.
+//! The second one connects to the socket of the first, says what it is asked for, and waits for a
+//! byte: it is done.
 //! If the connection ends without it, the first one was stopping, and the second takes its place.
 
+use crate::request::{LONGEST, Message, Request};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
-use std::ffi::OsString;
-use std::fs::File;
+use std::fs::{File, Permissions};
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -24,21 +24,20 @@ pub enum Instance {
     AlreadyRunning,
 }
 
-/// Another launch of dinorex, which waits to hear that a window is there.
+/// Another launch of dinorex, which waits for the answer.
 pub struct Launch {
     stream: UnixStream,
-    /// Where it wants a new tab.
-    pub folder: Option<PathBuf>,
+    pub message: Message,
 }
 
 impl Launch {
-    fn read(mut stream: UnixStream) -> Self {
-        // A version from before folders says nothing, and leaves its side open.
+    /// `None` when the other program says something else.
+    fn read(stream: UnixStream) -> Option<Self> {
         let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-        let mut folder = Vec::new();
-        let _ = stream.read_to_end(&mut folder);
-        let folder = (!folder.is_empty()).then(|| OsString::from_vec(folder).into());
-        Self { stream, folder }
+        let mut message = Vec::new();
+        (&stream).take(LONGEST).read_to_end(&mut message).ok()?;
+        let message = Message::read(&message)?;
+        Some(Self { stream, message })
     }
 
     pub fn answer(mut self) {
@@ -62,11 +61,11 @@ impl Launches {
 }
 
 /// When the lock cannot be used, the app opens anyway.
-pub fn claim(folder: Option<&Path>) -> Instance {
+pub fn claim(request: &Request) -> Instance {
     let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") else {
         return Instance::First(no_launches());
     };
-    claim_in(&PathBuf::from(runtime), folder).unwrap_or_else(|error| {
+    claim_in(&PathBuf::from(runtime), request).unwrap_or_else(|error| {
         eprintln!("dinorex: cannot tell if it is already running: {error}");
         Instance::First(no_launches())
     })
@@ -80,7 +79,7 @@ fn no_launches() -> Launches {
     }
 }
 
-fn claim_in(runtime: &Path, folder: Option<&Path>) -> io::Result<Instance> {
+fn claim_in(runtime: &Path, request: &Request) -> io::Result<Instance> {
     let socket = runtime.join("dinorex.sock");
     let lock = File::create(runtime.join("dinorex.lock"))?;
     let end = Instant::now() + PATIENCE;
@@ -88,7 +87,7 @@ fn claim_in(runtime: &Path, folder: Option<&Path>) -> io::Result<Instance> {
         match lock.try_lock() {
             Ok(()) => break,
             Err(std::fs::TryLockError::WouldBlock) => {
-                if wake(&socket, folder).is_ok() || Instant::now() > end {
+                if wake(&socket, request).is_ok() || Instant::now() > end {
                     return Ok(Instance::AlreadyRunning);
                 }
                 // The first one starts or stops.
@@ -103,11 +102,13 @@ fn claim_in(runtime: &Path, folder: Option<&Path>) -> io::Result<Instance> {
         std::fs::remove_file(&socket)?;
     }
     let listener = UnixListener::bind(&socket)?;
+    std::fs::set_permissions(&socket, Permissions::from_mode(0o600))?;
     let (sender, receiver) = unbounded();
     thread::spawn(move || {
         for connection in listener.incoming() {
             if let Ok(connection) = connection
-                && sender.unbounded_send(Launch::read(connection)).is_err()
+                && let Some(launch) = Launch::read(connection)
+                && sender.unbounded_send(launch).is_err()
             {
                 break;
             }
@@ -119,12 +120,10 @@ fn claim_in(runtime: &Path, folder: Option<&Path>) -> io::Result<Instance> {
     }))
 }
 
-/// Asks the first instance for a window, and waits for its answer.
-fn wake(socket: &Path, folder: Option<&Path>) -> io::Result<()> {
+/// Asks that of the first instance, and waits for its answer.
+fn wake(socket: &Path, request: &Request) -> io::Result<()> {
     let mut first = UnixStream::connect(socket)?;
-    if let Some(folder) = folder {
-        first.write_all(folder.as_os_str().as_bytes())?;
-    }
+    first.write_all(&Message::new(request.clone()).write())?;
     first.shutdown(Shutdown::Write)?;
     first.set_read_timeout(Some(PATIENCE))?;
     first.read_exact(&mut [0])
@@ -142,16 +141,24 @@ mod tests {
         // As after a crash.
         std::fs::write(folder.join("dinorex.sock"), "").unwrap();
 
-        let Instance::First(mut launches) = claim_in(&folder, None).unwrap() else {
+        let Instance::First(mut launches) = claim_in(&folder, &Request::Show).unwrap() else {
             panic!("nothing runs yet");
         };
+        let socket = folder.join("dinorex.sock");
+        let mode = std::fs::metadata(&socket).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        // Anything else is dropped without an answer.
+        let mut stranger = UnixStream::connect(&socket).unwrap();
+        stranger.write_all(b"\nrm -rf").unwrap();
+        stranger.shutdown(Shutdown::Write).unwrap();
+        assert_eq!(stranger.read(&mut [0]).unwrap(), 0);
         let claim = || {
             let folder = folder.clone();
-            thread::spawn(move || claim_in(&folder, Some(Path::new("/tmp"))).unwrap())
+            thread::spawn(move || claim_in(&folder, &Request::ToggleVisibility).unwrap())
         };
         let second = claim();
         let launch = block_on(launches.next()).unwrap();
-        assert_eq!(launch.folder.as_deref(), Some(Path::new("/tmp")));
+        assert_eq!(launch.message.request, Request::ToggleVisibility);
         launch.answer();
         assert!(matches!(second.join().unwrap(), Instance::AlreadyRunning));
 

@@ -72,6 +72,7 @@ svg_set! { Icon in "icons" {
     Laptop => "laptop",
     Link => "link",
     Microphone => "mic",
+    Minimize => "minus",
     Move => "move",
     Muted => "volume-x",
     Package => "package",

@@ -246,7 +246,7 @@ impl Layer {
     }
 
     pub fn is_minimized(&self) -> bool {
-        self.state.as_deref() == Some("minimized")
+        self.state.as_deref() == Some(crate::layers::MINIMIZED)
     }
 
     pub fn contains(&self, block: &BlockId) -> bool {
