@@ -1,27 +1,33 @@
 //! Requests that only make sense together, such as the ones that carry a tab into another.
 //!
-//! After a refusal the next ones do not leave, and the ones that repair do.
+//! After a refusal the next ones do not leave, and the ones that repair do. Those get there even if
+//! the connection was lost meanwhile: nothing must stay halfway.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::Result;
 use crate::ids::SessionId;
-use crate::outbox::Task;
+use crate::outbox::{Op, Task};
 use crate::rex::Rex;
-use crate::shared::Shared;
+use crate::shared::{Link, Shared, lock};
 
 /// The place of a request in its chain.
 #[derive(Clone)]
 pub(crate) struct Step {
     chain: Arc<Chain>,
     leaves: Leaves,
+    /// For a request that waits for the end of the chain: its place in `Chain::repairs`.
+    group: Option<usize>,
 }
 
 pub(crate) struct Chain {
     /// The sessions it changes. They are not settled before its end.
     sessions: Vec<SessionId>,
+    link: Link,
     broken: AtomicBool,
+    /// One group for each step that can be undone. The last step is undone first.
+    repairs: Mutex<Vec<Vec<Op>>>,
     /// A request got no answer in time: the server can still do it after the end.
     unsure: AtomicBool,
 }
@@ -45,7 +51,7 @@ impl Step {
 
     /// This request was not done. What cleans up or repairs does not decide for the others.
     pub fn failed(&self) {
-        if self.leaves == Leaves::WhileWhole {
+        if !self.cleans() {
             self.chain.broken.store(true, Ordering::Relaxed);
         }
     }
@@ -57,6 +63,26 @@ impl Step {
     pub fn is_repair(&self) -> bool {
         self.leaves == Leaves::OnceBroken
     }
+
+    /// Whether it repairs, or takes away what only served to carry. Twice does no harm.
+    pub fn cleans(&self) -> bool {
+        self.leaves != Leaves::WhileWhole
+    }
+
+    /// The connection the chain began on.
+    pub fn link(&self) -> Link {
+        self.chain.link.clone()
+    }
+}
+
+/// Keeps a request that must wait for the end of its chain, and gives back any other.
+pub(crate) fn put_off(op: Op) -> Option<Op> {
+    let step = op.chain.clone();
+    let Some((chain, group)) = step.and_then(|step| Some((step.chain, step.group?))) else {
+        return Some(op);
+    };
+    lock(&chain.repairs)[group].push(op);
+    None
 }
 
 impl Chain {
@@ -79,40 +105,54 @@ impl Rex {
     ) -> Result<T> {
         let chain = Arc::new(Chain {
             sessions: sessions.map(Clone::clone).to_vec(),
+            link: self.shared.link()?,
             broken: AtomicBool::new(false),
+            repairs: Mutex::default(),
             unsure: AtomicBool::new(false),
         });
         self.shared.edit(|model| model.hold(&chain.sessions));
-        let result = steps(&self.linked(&chain, Leaves::WhileWhole));
+        let result = steps(&self.linked(&chain, Leaves::WhileWhole, None));
         if result.is_err() {
             chain.broken.store(true, Ordering::Relaxed);
         }
-        // It fails only when the client is closed.
-        let _ = self.shared.outbox.send(Task::EndChain(chain));
+        let repairs = std::mem::take(&mut *lock(&chain.repairs));
+        let repairs = repairs.into_iter().rev().flatten();
+        let mut tasks: Vec<_> = repairs.map(|op| Task::Send(Box::new(op))).collect();
+        tasks.push(Task::EndChain(chain));
+        for task in tasks {
+            // It fails only when the client is closed.
+            let _ = self.shared.outbox.send(task);
+        }
         result
     }
 
     /// For a request of the chain that leaves even after a refusal.
     pub(crate) fn anyway(&self) -> Rex {
-        self.in_same_chain(Leaves::Always)
-    }
-
-    /// For the requests that put things back after a refusal. They show nothing in advance.
-    pub(crate) fn repair(&self) -> Rex {
-        self.in_same_chain(Leaves::OnceBroken)
-    }
-
-    fn in_same_chain(&self, leaves: Leaves) -> Rex {
         match &self.chain {
-            Some(step) => self.linked(&step.chain, leaves),
+            Some(step) => self.linked(&step.chain, Leaves::Always, step.group),
             None => self.clone(),
         }
     }
 
-    fn linked(&self, chain: &Arc<Chain>, leaves: Leaves) -> Rex {
+    /// For the requests that undo one step after a refusal, at the end of the chain. They show
+    /// nothing in advance.
+    pub(crate) fn repair(&self) -> Rex {
+        let Some(Step { chain, .. }) = &self.chain else {
+            return self.clone();
+        };
+        let mut repairs = lock(&chain.repairs);
+        repairs.push(Vec::new());
+        self.linked(chain, Leaves::OnceBroken, Some(repairs.len() - 1))
+    }
+
+    fn linked(&self, chain: &Arc<Chain>, leaves: Leaves, group: Option<usize>) -> Rex {
         let mut rex = self.clone();
         let chain = chain.clone();
-        rex.chain = Some(Step { chain, leaves });
+        rex.chain = Some(Step {
+            chain,
+            leaves,
+            group,
+        });
         rex
     }
 }

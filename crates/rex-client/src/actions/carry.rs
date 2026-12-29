@@ -1,5 +1,7 @@
 //! Carrying panes and windows further than one request of the server can. When it refuses a part,
-//! everything goes back where it was.
+//! everything goes back where it was: each step says how, with `repair`.
+
+mod home;
 
 use std::time::Duration;
 
@@ -9,8 +11,9 @@ use crate::ids::*;
 use crate::layout::{Anchor, Place};
 use crate::rex::Rex;
 use crate::spec::{BlockSpec, NewSplit};
-use crate::view::{Content, Direction, Node, Session, Side, Window};
+use crate::view::{Direction, Node, Rect, Side, Window};
 use crate::{Error, Result};
+use home::{Home, Origin, first, next_window, rebuild};
 
 impl Rex {
     /// Moves windows, in this order, just before another one or to the end. `to` can be another
@@ -23,17 +26,25 @@ impl Rex {
         before: Option<&WindowId>,
         focus: bool,
     ) -> Result<()> {
+        let view = self.session(from)?;
         self.chained([from, to], |chain| {
+            chain.repair().focus_again([from, to])?;
             for window in windows {
-                match from == to {
-                    true => chain.move_window(from, window, before)?,
-                    false => chain.transfer_window(from, window, to, before, focus)?,
+                let next = next_window(&view, window);
+                if from == to {
+                    chain.move_window(from, window, before)?;
+                    chain.repair().move_window(from, window, next.as_ref())?;
+                } else {
+                    chain.transfer_window(from, window, to, before, focus)?;
+                    chain
+                        .repair()
+                        .transfer_back(to, window, from, next.as_ref())?;
                 }
             }
-            if let (Some(last), true) = (windows.last(), focus && from == to) {
-                chain.focus_window(to, last)?;
+            match windows.last() {
+                Some(last) if focus && from == to => chain.focus_window(to, last),
+                _ => Ok(()),
             }
-            Ok(())
         })
     }
 
@@ -48,17 +59,18 @@ impl Rex {
         focus: bool,
     ) -> Result<WindowId> {
         let block = &self.known(block);
-        let origin = Origin::of(&*self.session(from)?, block)?;
+        let view = self.session(from)?;
+        let origin = Origin::of(&view, block)?;
         self.chained([from, to], |chain| {
+            chain.repair().focus_again([from, to])?;
             let window = chain.take_out(from, block, &origin, focus)?;
             match from == to {
-                true if before.is_some() || origin.place.is_none() => {
+                true if before.is_some() || origin.is_alone() => {
                     chain.move_window(from, &window, before)?;
                 }
                 true => {}
                 false => chain.transfer_window(from, &window, to, before, focus)?,
             }
-            chain.repair().put_back(from, block, &origin)?;
             Ok(window)
         })
     }
@@ -72,19 +84,19 @@ impl Rex {
         place: &Place,
     ) -> Result<()> {
         let block = &self.known(block);
-        let origin = Origin::of(&*self.session(from)?, block)?;
+        let view = self.session(from)?;
+        let origin = Origin::of(&view, block)?;
         self.chained([from, to], |chain| {
-            if from == to {
-                chain.put(to, block, place)?;
-                return chain.focus_block(to, block);
+            if from != to {
+                chain.repair().focus_again([from, to])?;
+                let window = chain.take_out(from, block, &origin, false)?;
+                chain.transfer_window(from, &window, to, None, false)?;
+                chain
+                    .repair()
+                    .transfer_back(to, &window, from, origin.next.as_ref())?;
             }
-            let window = chain.take_out(from, block, &origin, false)?;
-            chain.transfer_window(from, &window, to, None, false)?;
             chain.put(to, block, place)?;
-            chain.focus_block(to, block)?;
-            let repair = chain.repair();
-            repair.transfer_back(to, &window, from, origin.next.as_ref())?;
-            repair.put_back(from, block, &origin)
+            chain.focus_block(to, block)
         })
     }
 
@@ -98,41 +110,61 @@ impl Rex {
         place: &Place,
     ) -> Result<()> {
         let view = self.session(from)?;
+        self.session(to)?;
+        let mut moved = Vec::new();
+        for id in windows {
+            let window = view.window(id).ok_or(Error::Unknown("window"))?;
+            main_layout(window)?;
+            moved.push(window);
+        }
         self.chained([from, to], |chain| {
-            let mut moved = Vec::new();
-            for window in windows {
-                let found = view.window(window).ok_or(Error::Unknown("window"))?;
-                moved.push((found, next_window(&view, window)));
-                if from != to {
-                    chain.transfer_window(from, window, to, None, false)?;
-                }
-            }
-            // Each one goes next to the anchor, and pushes the ones before it away.
-            let mut order: Vec<_> = moved.iter().collect();
-            if place.side == Side::After {
-                order.reverse();
-            }
-            for (window, _) in order {
-                chain.put_window(to, window, place)?;
-            }
-            let last = moved.last();
-            if let Some(focused) = last.and_then(|(window, _)| window.focused_block.as_ref()) {
-                chain.focus_block(to, focused)?;
-            }
+            chain.repair().focus_again([from, to])?;
             if from != to {
-                for (window, next) in moved.iter().rev() {
+                for window in &moved {
+                    chain.transfer_window(from, &window.id, to, None, false)?;
+                    let next = next_window(&view, &window.id);
                     chain
                         .repair()
                         .transfer_back(to, &window.id, from, next.as_ref())?;
                 }
             }
-            Ok(())
+            // Each one goes next to the anchor, and pushes the ones before it away.
+            let mut order = moved.clone();
+            if place.side == Side::After {
+                order.reverse();
+            }
+            for window in order {
+                chain.put_window(to, window, place)?;
+            }
+            let last = moved.last();
+            match last.and_then(|window| window.focused_block.as_ref()) {
+                Some(focused) => chain.focus_block(to, focused),
+                None => Ok(()),
+            }
         })
     }
 
+    /// Moves all the blocks of a window to a place in another one.
     fn put_window(&self, session: &SessionId, window: &Window, place: &Place) -> Result<()> {
-        let layer = window.tiled().ok_or(Error::Unknown("window"))?;
-        let layout = layer.layout.as_ref().ok_or(Error::Unknown("window"))?;
+        let layout = main_layout(window)?;
+        // The server closes a window with its last block: a stand-in keeps it until the end of the
+        // chain, for what has to come back.
+        let beside = Place {
+            anchor: Anchor::Block(first(layout).clone()),
+            direction: Direction::Horizontal,
+            side: Side::After,
+            ratio: 0.5,
+        };
+        let keeper = self.stand_in_at(session, &beside)?;
+        let repair = self.repair();
+        for layer in &window.layers {
+            if let Some(layout) = &layer.layout {
+                let bounds = (!layer.is_tiled()).then_some(layer.bounds);
+                repair.put_layout_back(session, layout, bounds, &keeper)?;
+            }
+        }
+        repair.drop_stand_in(session, &keeper)?;
+
         self.put(session, first(layout), place)?;
         for (block, place) in rebuild(layout) {
             self.put(session, &block, &place)?;
@@ -146,34 +178,46 @@ impl Rex {
         Ok(())
     }
 
+    /// Builds a layout again in the window of `beside`, wherever its blocks are in the session.
+    /// With `bounds` it is the one of a floating layer.
+    fn put_layout_back(
+        &self,
+        session: &SessionId,
+        layout: &Node,
+        bounds: Option<Rect>,
+        beside: &BlockId,
+    ) -> Result<()> {
+        self.put_beside(session, first(layout), beside)?;
+        if let Some(bounds) = bounds {
+            self.float(session, first(layout), bounds)?;
+        }
+        for (block, place) in rebuild(layout) {
+            self.put(session, &block, &place)?;
+        }
+        Ok(())
+    }
+
     /// Moves a block to a place in a window of its session.
     fn put(&self, session: &SessionId, block: &BlockId, place: &Place) -> Result<()> {
-        let Place {
-            anchor,
-            direction,
-            side,
-            ratio,
-        } = place;
-        let beside = match anchor {
-            Anchor::Block(beside) => {
-                return self.move_block_sharing(session, block, beside, *direction, *side, *ratio);
-            }
-            // The server only moves a block beside a block: a stand-in opens the place.
-            Anchor::Split(_) => self.split(
-                session,
-                &NewSplit {
-                    anchor: anchor.clone(),
-                    direction: *direction,
-                    side: *side,
-                    ratio: *ratio,
-                    block: stand_in(),
-                    focus: false,
-                },
-            )?,
-        };
-        let half = Direction::Horizontal;
-        self.move_block_sharing(session, block, &beside, half, Side::After, 0.5)?;
+        if let Anchor::Block(beside) = &place.anchor {
+            let (direction, side) = (place.direction, place.side);
+            return self.move_block_sharing(session, block, beside, direction, side, place.ratio);
+        }
+        // The server only moves a block beside a block: a stand-in opens the place.
+        let beside = self.stand_in_at(session, place)?;
+        self.put_beside(session, block, &beside)?;
         self.drop_stand_in(session, &beside)
+    }
+
+    fn put_beside(&self, session: &SessionId, block: &BlockId, beside: &BlockId) -> Result<()> {
+        let half = Direction::Horizontal;
+        self.move_block_sharing(session, block, beside, half, Side::After, 0.5)
+    }
+
+    /// Makes a layer of its own for a block of a layout.
+    fn float(&self, session: &SessionId, block: &BlockId, bounds: Rect) -> Result<()> {
+        let payload = json!({"session_id": session, "block_id": block, "bounds": bounds});
+        self.act(session, None, "session.float_block", payload)
     }
 
     /// Gives a block a window of its own at the end of its session, if it shares one.
@@ -186,25 +230,42 @@ impl Rex {
         origin: &Origin,
         focus: bool,
     ) -> Result<WindowId> {
-        if origin.place.is_none() {
+        if origin.is_alone() {
             return Ok(origin.window.clone());
         }
         let (window, beside) = self.new_window(session, &stand_in(), focus)?;
-        let half = Direction::Horizontal;
-        self.move_block_sharing(session, block, &beside, half, Side::After, 0.5)?;
+        self.put_beside(session, block, &beside)?;
+        self.repair().put_back(session, block, &origin.home)?;
         self.drop_stand_in(session, &beside)?;
         Ok(window)
     }
 
-    fn drop_stand_in(&self, session: &SessionId, block: &BlockId) -> Result<()> {
-        // A repair runs whole or not at all.
-        let is_repair = self.chain.as_ref().is_some_and(|step| step.is_repair());
-        let rex = if is_repair {
-            self.clone()
-        } else {
-            self.anyway()
+    fn put_back(&self, session: &SessionId, block: &BlockId, home: &Home) -> Result<()> {
+        match home {
+            Home::Alone => Ok(()),
+            Home::Beside(place) => self.put(session, block, place),
+            Home::Layer { other, bounds } => {
+                self.put_beside(session, block, other)?;
+                self.float(session, block, *bounds)
+            }
+        }
+    }
+
+    fn stand_in_at(&self, session: &SessionId, place: &Place) -> Result<BlockId> {
+        let split = NewSplit {
+            anchor: place.anchor.clone(),
+            direction: place.direction,
+            side: place.side,
+            ratio: place.ratio,
+            block: stand_in(),
+            focus: false,
         };
-        rex.close_block(session, block, Duration::ZERO).map(drop)
+        self.split(session, &split)
+    }
+
+    fn drop_stand_in(&self, session: &SessionId, block: &BlockId) -> Result<()> {
+        let closed = self.anyway().close_block(session, block, Duration::ZERO);
+        closed.map(drop)
     }
 
     /// Undoes a `transfer_window`. The state may show that window no more: only the server knows.
@@ -216,7 +277,7 @@ impl Rex {
         before: Option<&WindowId>,
     ) -> Result<()> {
         let mut payload = json!({
-            "session_id": from, "window_id": window, "to_session_id": to, "focus": true,
+            "session_id": from, "window_id": window, "to_session_id": to, "focus": false,
         });
         if let Some(before) = before {
             payload["before_window_id"] = before.as_str().into();
@@ -226,146 +287,30 @@ impl Rex {
         self.act_op(from, None, op)
     }
 
-    fn put_back(&self, session: &SessionId, block: &BlockId, origin: &Origin) -> Result<()> {
-        match &origin.place {
-            Some(place) => self.put(session, block, place),
-            None => Ok(()),
+    /// Gives the focus back to the blocks that have it now. Goes first, to be done last.
+    fn focus_again(&self, sessions: [&SessionId; 2]) -> Result<()> {
+        for session in sessions {
+            let view = self.session(session).ok();
+            let window = view.as_ref().and_then(|view| view.active());
+            if let Some(block) = window.and_then(|window| window.focused_block.as_ref()) {
+                self.focus_block(session, block)?;
+            }
         }
+        Ok(())
     }
 }
 
+/// The server closes a block when its program ends well: this one must outlast the carry, also over
+/// a cut. One that is forgotten goes away by itself.
 fn stand_in() -> BlockSpec {
-    BlockSpec::command(&["true"])
+    BlockSpec::command(&["sleep", "600"])
 }
 
-/// Where a block was.
-struct Origin {
-    window: WindowId,
-    next: Option<WindowId>,
-    /// `None`: alone in its window.
-    place: Option<Place>,
-}
-
-impl Origin {
-    fn of(session: &Session, block: &BlockId) -> Result<Self> {
-        let window = session.window_of(block).ok_or(Error::Unknown("block"))?;
-        let layout = window.tiled().and_then(|layer| layer.layout.as_ref());
-        Ok(Self {
-            window: window.id.clone(),
-            next: next_window(session, &window.id),
-            place: layout.and_then(|layout| place_of(layout, block)),
-        })
-    }
-}
-
-fn next_window(session: &Session, id: &WindowId) -> Option<WindowId> {
-    let mut windows = session.windows.iter().map(|window| &window.id);
-    windows.find(|window| *window == id)?;
-    windows.next().cloned()
-}
-
-fn first(node: &Node) -> &BlockId {
-    match &node.content {
-        Content::Block(block) => block,
-        Content::Split(split) => first(&split.before),
-    }
-}
-
-/// The place of a block, from what shares its split.
-fn place_of(node: &Node, block: &BlockId) -> Option<Place> {
-    let Content::Split(split) = &node.content else {
-        return None;
-    };
-    let anchor = |node: &Node| match &node.content {
-        Content::Block(block) => Anchor::Block(block.clone()),
-        Content::Split(split) => Anchor::Split(split.id.clone()),
-    };
-    let place = |other: &Node, side| Place {
-        anchor: anchor(other),
-        direction: split.direction,
-        side,
-        ratio: split.ratio,
-    };
-    let is = Anchor::Block(block.clone());
-    if split.before.is(&is) {
-        return Some(place(&split.after, Side::Before));
-    }
-    if split.after.is(&is) {
-        return Some(place(&split.before, Side::After));
-    }
-    place_of(&split.before, block).or_else(|| place_of(&split.after, block))
-}
-
-/// The moves that build this layout again around its first block.
-fn rebuild(node: &Node) -> Vec<(BlockId, Place)> {
-    let Content::Split(split) = &node.content else {
-        return Vec::new();
-    };
-    // At that time the first block has all the space of the part before.
-    let place = Place {
-        anchor: Anchor::Block(first(&split.before).clone()),
-        direction: split.direction,
-        side: Side::After,
-        ratio: split.ratio,
-    };
-    let mut moves = vec![(first(&split.after).clone(), place)];
-    moves.extend(rebuild(&split.before));
-    moves.extend(rebuild(&split.after));
-    moves
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::view::Rect;
-
-    /// `a` on the left, `b` above `c` on the right.
-    fn three() -> Node {
-        let mut node = Node::leaf(BlockId::new("a"));
-        for (id, anchor, direction, ratio) in [
-            ("b", "a", Direction::Horizontal, 0.25),
-            ("c", "b", Direction::Vertical, 0.6),
-        ] {
-            let place = beside(anchor, direction, Side::After, ratio);
-            node.insert(&place, SplitId::new(id), Node::leaf(BlockId::new(id)));
-        }
-        node.lay_out(Rect::FULL);
-        node
-    }
-
-    fn beside(anchor: &str, direction: Direction, side: Side, ratio: f64) -> Place {
-        Place {
-            anchor: Anchor::Block(BlockId::new(anchor)),
-            direction,
-            side,
-            ratio,
-        }
-    }
-
-    #[test]
-    fn a_layout_is_built_again() {
-        let mut built = Node::leaf(first(&three()).clone());
-        for (block, place) in rebuild(&three()) {
-            let id = SplitId::new(block.as_str());
-            assert!(built.insert(&place, id, Node::leaf(block)));
-        }
-        built.lay_out(Rect::FULL);
-        assert_eq!(built, three());
-    }
-
-    #[test]
-    fn a_block_remembers_its_place() {
-        for name in ["a", "b", "c"] {
-            let block = BlockId::new(name);
-            let place = place_of(&three(), &block).unwrap();
-            let mut without = three().without(&block).unwrap();
-            assert!(without.insert(&place, SplitId::new("new"), Node::leaf(block.clone())));
-            without.lay_out(Rect::FULL);
-            assert_eq!(without.rect_of(&block), three().rect_of(&block), "{name}");
-        }
-        assert_eq!(
-            place_of(&Node::leaf(BlockId::new("a")), &BlockId::new("a")),
-            None
-        );
-    }
+/// The tiled one, or the one of the first floating layer when there are only floating panes.
+fn main_layout(window: &Window) -> Result<&Node> {
+    let mut layouts = window
+        .layers
+        .iter()
+        .filter_map(|layer| layer.layout.as_ref());
+    layouts.next().ok_or(Error::Unknown("window"))
 }

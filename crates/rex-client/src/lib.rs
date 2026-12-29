@@ -50,7 +50,8 @@
 //!
 //! The client connects again by itself, with [`ConnectionState`] in the state. The last sessions
 //! stay in it, and actions fail with [`Error::NotConnected`]: typed keys are never kept for
-//! later, not even for a new pane. Only new panes and windows are asked again. Streams say
+//! later, not even for a new pane. Only new panes and windows are asked again, and a carry such as
+//! [`Rex::carry_block`] that was cut halfway goes back to where it began. Streams say
 //! [`TerminalOutput::Reconnecting`], then go on where they were, or send a new snapshot. The
 //! client asks for its sizes and themes again, and for its blocks if the server was restarted.
 //!

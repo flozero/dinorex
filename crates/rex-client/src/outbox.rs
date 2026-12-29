@@ -83,6 +83,10 @@ impl Op {
     pub fn shows(&self) -> bool {
         !self.chain.as_ref().is_some_and(chain::Step::is_repair)
     }
+
+    fn cleans(&self) -> bool {
+        self.chain.as_ref().is_some_and(chain::Step::cleans)
+    }
 }
 
 /// Requests leave in order: the server also runs keys, focus and layout changes in order. One
@@ -118,6 +122,9 @@ pub(crate) async fn run(shared: Arc<Shared>, mut tasks: mpsc::UnboundedReceiver<
             forget(&shared, &op);
             continue;
         }
+        if op.cleans() {
+            let _ = shared.wait_link().await;
+        }
         // Sent here, and not in the task, to keep the order.
         let sent = send(&shared, &op);
         let hold = op.hold;
@@ -146,11 +153,11 @@ struct Sent {
     instance_id: String,
 }
 
-/// Only what creates something may leave on a later connection than its own: typed keys must not
-/// reach a program long after they were typed.
+/// Only what creates something, or cleans up after a chain, may leave on a later connection than
+/// its own: typed keys must not reach a program long after they were typed.
 fn send(shared: &Shared, op: &Op) -> Result<Sent> {
     let link = match &op.link {
-        Some(link) if op.creates.is_none() => link.clone(),
+        Some(link) if op.creates.is_none() && !op.cleans() => link.clone(),
         _ => shared.link()?,
     };
     if !link.control.is_open() {
@@ -177,21 +184,32 @@ async fn wait_answer(shared: Arc<Shared>, op: Op, sent: Result<Sent>) {
         Err(error) => Err(error),
     };
     if op.creates.is_some() && result.as_ref().is_err_and(Error::is_connection) {
-        result = send_again(&shared, op.method, &op.payload, instance_id.as_deref()).await;
+        // What a chain made must be known, to be taken away.
+        let patience = match op.chain {
+            Some(_) => Duration::MAX,
+            None => RETRY_TIMEOUT,
+        };
+        let instance_id = instance_id.as_deref();
+        result = send_again(&shared, op.method, &op.payload, instance_id, patience).await;
+    }
+    while op.creates.is_none() && op.cleans() && result.as_ref().is_err_and(Error::is_connection) {
+        result = send_again(&shared, op.method, &op.payload, None, Duration::MAX).await;
     }
     finish(&shared, op, result);
 }
 
 /// Repeats a request that has an idempotency key, after a reconnect. The server gives the first
 /// answer again if it already did the work. Another run of the server does not remember: give up
-/// then. `instance_id` is the run that may have the request.
+/// then. `instance_id` is the run that may have the request, and `patience` how long to wait for
+/// the server.
 pub(crate) async fn send_again(
     shared: &Shared,
     method: &str,
     payload: &Value,
     instance_id: Option<&str>,
+    patience: Duration,
 ) -> Result<Answer> {
-    let link = timeout(RETRY_TIMEOUT, shared.wait_link())
+    let link = timeout(patience, shared.wait_link())
         .await
         .map_err(|_| Error::ConnectionLost)??;
     if instance_id.is_some_and(|id| id != link.instance_id) {

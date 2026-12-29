@@ -120,6 +120,15 @@ enum Fate {
     /// Each one takes this long.
     Late(Duration),
     Lost,
+    /// This many more arrive, then the connection is cut: before the last one, or before the
+    /// answer to it.
+    CutAfter(usize, Lost),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lost {
+    Request,
+    Answer,
 }
 
 impl Proxy {
@@ -159,6 +168,11 @@ impl Proxy {
         *self.fate.lock().unwrap() = Fate::Late(delay);
     }
 
+    /// Cuts the connection at one of the next messages of the client.
+    pub fn cut_after(&self, messages: usize, lost: Lost) {
+        *self.fate.lock().unwrap() = Fate::CutAfter(messages, lost);
+    }
+
     /// Cuts every connection without a word, as a network does.
     pub fn cut(&self) {
         for stream in self.streams.lock().unwrap().drain(..) {
@@ -174,11 +188,21 @@ fn copy(from: &UnixStream, to: &UnixStream, fate: Option<Arc<Mutex<Fate>>>) {
     std::thread::spawn(move || {
         let mut buffer = [0; 64 * 1024];
         while let Ok(count @ 1..) = from.read(&mut buffer) {
-            let now = fate.as_ref().map(|fate| *fate.lock().unwrap());
+            let now = fate
+                .as_ref()
+                .map(|fate| next_fate(&mut fate.lock().unwrap()));
             match now.unwrap_or(Fate::Arrives) {
                 Fate::Lost => continue,
                 Fate::Late(delay) => sleep(delay),
-                Fate::Arrives => {}
+                Fate::CutAfter(0, Lost::Request) => break,
+                Fate::CutAfter(0, Lost::Answer) => {
+                    let _ = from.shutdown(std::net::Shutdown::Write);
+                    let _ = to.write_all(&buffer[..count]);
+                    // The server has the time to do it.
+                    sleep(Duration::from_millis(30));
+                    break;
+                }
+                Fate::Arrives | Fate::CutAfter(..) => {}
             }
             if to.write_all(&buffer[..count]).is_err() {
                 break;
@@ -187,4 +211,15 @@ fn copy(from: &UnixStream, to: &UnixStream, fate: Option<Arc<Mutex<Fate>>>) {
         let _ = from.shutdown(std::net::Shutdown::Both);
         let _ = to.shutdown(std::net::Shutdown::Both);
     });
+}
+
+/// The fate of this message. Changes the one of the next.
+fn next_fate(fate: &mut Fate) -> Fate {
+    let now = *fate;
+    match now {
+        Fate::CutAfter(0, _) => *fate = Fate::Arrives,
+        Fate::CutAfter(left, lost) => *fate = Fate::CutAfter(left - 1, lost),
+        _ => {}
+    }
+    now
 }

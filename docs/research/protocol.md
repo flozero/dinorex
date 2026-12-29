@@ -191,7 +191,7 @@ Start with `session.bootstrap {event_scope:"session", attach_session_ids:[…], 
 - Labels, `session.move`, `session.destroy`, `resize_pane` and all block methods are not in the ordered list: wait for the answer before the next one that depends on it.
 - A client that closes its connection cancels its calls still running on the server. Wait for the answers first.
 - After a close, focus goes to the pane of that window used last.
-- A terminal made with `command` stays after its program ends. A plain shell closes.
+- A terminal closes by itself when its program ends with code 0. With another code it stays.
 - `idempotency_key` works across a dropped connection: the same key gives the first answer again.
 
 **Undo close** (P): `block.close {undoable_for_secs:30}`, then `client.undo_close`. Reopen the data stream after (D).
