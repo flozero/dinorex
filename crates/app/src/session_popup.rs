@@ -131,11 +131,11 @@ impl SessionPopup {
             }
             Row::New(None) => {
                 let keys = crate::actions::shortcut("session.new");
-                (Some(Icon::Plus), "New Session".into(), keys)
+                (Some(Icon::SessionPlus), "New Session".into(), keys)
             }
             Row::New(Some(name)) => {
                 let title = format!("Create “{name}”").into();
-                (Some(Icon::Plus), title, None)
+                (Some(Icon::SessionPlus), title, None)
             }
         };
         div()
@@ -247,13 +247,20 @@ impl Render for SessionPopup {
                     .flex()
                     .flex_none()
                     .items_center()
+                    .gap(px(10.5))
                     .h(px(26.))
-                    .px(px(9.))
+                    .pl(CHECK_X)
+                    .pr(px(9.))
                     .mb(px(4.))
                     .rounded(px(8.))
                     .bg(surfaces.popup_field)
                     .text_role(TextRole::Row)
-                    .child(field),
+                    .child(
+                        Icon::Search
+                            .view(px(13.))
+                            .text_color(surfaces.text_secondary),
+                    )
+                    .child(div().flex_1().min_w_0().child(field)),
             )
             .children((!sessions.is_empty()).then(|| {
                 div()

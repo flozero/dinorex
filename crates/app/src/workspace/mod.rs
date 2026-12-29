@@ -5,18 +5,20 @@
 
 mod arrange;
 mod filter;
+mod placement;
+mod popup;
 mod rename;
 mod selection;
 
 pub use filter::{Filter, matches};
+pub use placement::clamp_sidebar;
+pub use popup::{OpenPopup, Popup};
 pub use rename::Named;
 
 use crate::core::Core;
 use crate::memory::Memory;
-use crate::menu::Menu;
-use crate::session_popup::SessionPopup;
-use dinorex_ui::{Settings, ToolbarPlacement, update_settings};
-use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Point, Window, px};
+use dinorex_ui::{Settings, ToolbarPlacement};
+use gpui::{App, AppContext, Context, Entity, FocusHandle, Window};
 use rename::Rename;
 use rex_client::{BlockSpec, Session, SessionId, WindowId};
 use selection::Selection;
@@ -43,18 +45,6 @@ pub struct Workspace {
     bar: ToolbarPlacement,
     sidebar: ToolbarPlacement,
     remembered: Memory,
-}
-
-/// A popup stays a little after it is closed, to fade out.
-pub struct OpenPopup {
-    pub popup: Popup,
-    pub closing: bool,
-}
-
-#[derive(Clone)]
-pub enum Popup {
-    Sessions(Entity<SessionPopup>),
-    Menu(Entity<Menu>),
 }
 
 impl Workspace {
@@ -234,65 +224,6 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn is_collapsed(&self, session: &SessionId) -> bool {
-        self.collapsed.contains(session.as_str())
-    }
-
-    pub fn set_collapsed(&mut self, session: &SessionId, collapsed: bool, cx: &mut Context<Self>) {
-        match collapsed {
-            true => self.collapsed.insert(session.to_string()),
-            false => self.collapsed.remove(session.as_str()),
-        };
-        self.remember(cx);
-        cx.notify();
-    }
-
-    pub fn is_folded(&self) -> bool {
-        self.folded
-    }
-
-    /// In a sidebar, folds it or opens it. With a bar, moves the tabs to a sidebar.
-    pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
-        if Settings::get(cx).toolbar_placement.is_sidebar() {
-            self.folded = !self.folded;
-            self.remember(cx);
-            cx.notify();
-        } else {
-            self.toggle_placement(cx);
-        }
-    }
-
-    pub fn open_sidebar(&mut self, cx: &mut Context<Self>) {
-        self.folded = false;
-        if !Settings::get(cx).toolbar_placement.is_sidebar() {
-            self.toggle_placement(cx);
-        }
-        self.remember(cx);
-        cx.notify();
-    }
-
-    /// Moves the tabs between the bar and the sidebar.
-    pub fn toggle_placement(&mut self, cx: &mut Context<Self>) {
-        let now = Settings::get(cx).toolbar_placement;
-        let next = match now.is_sidebar() {
-            true => {
-                self.sidebar = now;
-                self.bar
-            }
-            false => {
-                self.bar = now;
-                self.folded = false;
-                self.sidebar
-            }
-        };
-        update_settings(cx, |settings| settings.toolbar_placement = next);
-        self.remember(cx);
-    }
-
-    pub fn set_sidebar_width(&mut self, width: Pixels, cx: &mut Context<Self>) {
-        update_settings(cx, |settings| settings.sidebar_width = width);
-    }
-
     /// Saves what the next run needs, when it has changed.
     pub fn remember(&mut self, cx: &mut Context<Self>) {
         let settings = Settings::get(cx);
@@ -314,81 +245,4 @@ impl Workspace {
         })
         .detach();
     }
-
-    pub fn popup(&self) -> Option<&OpenPopup> {
-        self.popup.as_ref()
-    }
-
-    fn open_popup(&mut self, popup: Popup, cx: &mut Context<Self>) {
-        self.popup = Some(OpenPopup {
-            popup,
-            closing: false,
-        });
-        cx.notify();
-    }
-
-    /// Opens the list of sessions under its button, or closes it.
-    pub fn toggle_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sessions_are_open() {
-            return self.close_popup(window, cx);
-        }
-        let workspace = cx.entity();
-        let popup = cx.new(|cx| SessionPopup::new(workspace, window, cx));
-        self.open_popup(Popup::Sessions(popup), cx);
-    }
-
-    pub fn sessions_are_open(&self) -> bool {
-        matches!(
-            &self.popup,
-            Some(OpenPopup {
-                popup: Popup::Sessions(_),
-                closing: false
-            })
-        )
-    }
-
-    /// Opens the menu of a tab or of a session.
-    pub fn open_menu(
-        &mut self,
-        about: Named,
-        position: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Named::Tab(_, tab) = &about
-            && !self.selection.contains(tab)
-        {
-            self.selection.clear();
-        }
-        self.target = Some(about.clone());
-        let workspace = cx.entity();
-        let items = crate::menu::items(&about, self, cx);
-        let menu = cx.new(|cx| Menu::new(workspace, items, position, window, cx));
-        self.open_popup(Popup::Menu(menu), cx);
-    }
-
-    pub fn close_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.target = None;
-        let Some(open) = &mut self.popup else { return };
-        if open.closing {
-            return;
-        }
-        open.closing = true;
-        if self.rename.is_none() {
-            self.take_focus(window, cx);
-        }
-        cx.notify();
-    }
-
-    /// The popup has faded out.
-    pub fn drop_popup(&mut self) {
-        self.popup.take_if(|open| open.closing);
-    }
-}
-
-/// The narrowest and widest sidebar. It never takes more than 60 % of the window.
-pub fn clamp_sidebar(width: Pixels, window: Pixels) -> Pixels {
-    const NARROWEST: Pixels = px(227.);
-    const WIDEST: Pixels = px(480.);
-    width.min(WIDEST).min(window * 0.6).max(NARROWEST)
 }

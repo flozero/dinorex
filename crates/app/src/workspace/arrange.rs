@@ -19,10 +19,8 @@ impl Workspace {
     }
 
     pub fn current_session(&self) -> Option<SessionId> {
-        match &self.target {
-            Some(Named::Tab(session, _) | Named::Session(session)) => Some(session.clone()),
-            None => self.session.clone(),
-        }
+        let target = self.target.as_ref().map(Named::session);
+        target.or(self.session.as_ref()).cloned()
     }
 
     /// The current tab with the ones picked with it.

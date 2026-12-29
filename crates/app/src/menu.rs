@@ -18,7 +18,7 @@ pub enum Item {
 /// The menu of this tab or session, without what makes no sense now.
 pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
     let state = workspace.core().read(cx).state().clone();
-    let (Named::Tab(session, _) | Named::Session(session)) = about;
+    let session = about.session();
     let tabs = state
         .session(session)
         .map_or(0, |session| session.windows.len());
@@ -39,7 +39,7 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
             item("tab.close", true),
             item("tab.close_others", tabs > 1),
         ],
-        Named::Session(session) => {
+        Named::Session(_) => {
             let mut items = vec![
                 item("tab.new", true),
                 item("session.new", true),

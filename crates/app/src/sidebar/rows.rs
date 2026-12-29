@@ -23,6 +23,38 @@ pub struct Placed {
     pub shown: bool,
     /// Heading and tabs together.
     pub height: Pixels,
+    pub held: Held,
+}
+
+/// What the mouse drags in a session.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Held {
+    #[default]
+    Nothing,
+    Tab(usize),
+    All,
+}
+
+impl Placed {
+    /// Moves the heading there, and the tabs with it.
+    pub fn move_to(&mut self, heading: Pixels) {
+        let shift = heading - self.heading;
+        self.heading = heading;
+        self.tabs.iter_mut().for_each(|tab| *tab += shift);
+    }
+
+    pub fn first_tab(&self, metrics: &Metrics) -> Pixels {
+        self.heading + metrics.sidebar_heading_height + metrics.sidebar_row_gap
+    }
+
+    /// Puts the tabs in this order, when all of them are visible.
+    pub fn reorder(&mut self, order: &[usize], metrics: &Metrics) {
+        let first = self.first_tab(metrics);
+        let step = metrics.sidebar_row_height + metrics.sidebar_row_gap;
+        for (place, &tab) in order.iter().enumerate() {
+            self.tabs[tab] = first + step * place as f32;
+        }
+    }
 }
 
 /// Places every session in this order, and gives the height of the whole list. A filter opens
@@ -63,6 +95,7 @@ pub fn place(
             visible,
             shown: group.shown,
             height,
+            held: Held::Nothing,
         });
     }
     let placed = placed.into_iter().flatten().collect();
@@ -126,5 +159,14 @@ mod tests {
         let (placed, _) = place(&[group(1), group(1)], &[1, 0], false, &metrics());
         assert_eq!(placed[1].heading, px(0.));
         assert_eq!(placed[0].heading, px(62.));
+    }
+
+    #[test]
+    fn a_session_moves_with_its_tabs() {
+        let (mut placed, _) = place(&[group(2)], &[0], false, &metrics());
+        placed[0].move_to(px(10.));
+        assert_eq!(placed[0].tabs, [px(37.), px(69.)]);
+        placed[0].reorder(&[1, 0], &metrics());
+        assert_eq!(placed[0].tabs, [px(69.), px(37.)]);
     }
 }

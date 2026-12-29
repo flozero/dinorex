@@ -1,6 +1,7 @@
 //! One tab of the sidebar, and the heading of a session.
 
-use super::{Dragged, Sidebar};
+use super::Sidebar;
+use super::mouse::Dragged;
 use crate::core::Tab;
 use crate::tab_parts::{Ink, activity, close_button, deck, deck_extra, part, title_or_message};
 use crate::workspace::Named;

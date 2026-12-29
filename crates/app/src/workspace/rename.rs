@@ -11,6 +11,13 @@ pub enum Named {
     Session(SessionId),
 }
 
+impl Named {
+    pub fn session(&self) -> &SessionId {
+        let (Self::Tab(session, _) | Self::Session(session)) = self;
+        session
+    }
+}
+
 pub struct Rename {
     pub what: Named,
     pub input: Entity<InputState>,
