@@ -71,9 +71,6 @@ pub const SECTIONS: &[Section] = &[
             .words("ansi")
             .feature("colors-bold-text-uses-bright-colors")
             .ready(field!(bold_bright)),
-            switch("terminal.colors.display_p3", "Wide colors")
-                .words("display p3 gamut")
-                .feature("colors-use-display-p3-color-space"),
         ],
         more: None,
     },

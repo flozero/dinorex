@@ -335,13 +335,6 @@ pub const SECTIONS: &[Section] = &[
             switch("developer.mode.enabled", "Developer mode")
                 .words("debug")
                 .feature("developer-developer-mode"),
-            choices(
-                "developer.experimental.terminal_anchor",
-                "Text starts at",
-                &[choice("top", "The top"), choice("bottom", "The bottom")],
-            )
-            .words("anchor pin")
-            .feature("experimental-features-terminal-anchoring"),
             switch(
                 "developer.experimental.new_quick_switcher",
                 "One list for everything",

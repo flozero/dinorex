@@ -528,7 +528,8 @@
  "action:action-client-setting-terminal-colors-display-p3": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the drawing on Linux has no wide colors: Vulkan and the compositor get sRGB"
  },
  "action:action-client-setting-terminal-colors-palette": {
   "lot": 4,
@@ -1944,7 +1945,8 @@
   "lot": 4,
   "same_as": "setting:setting-colors-use-display-p3-color-space",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the drawing on Linux has no wide colors: Vulkan and the compositor get sRGB"
  },
  "log:mac:25fb8fda02": {
   "lot": "skip",
@@ -3707,7 +3709,8 @@
   "lot": 4,
   "same_as": "setting:setting-colors-use-display-p3-color-space",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the drawing on Linux has no wide colors: Vulkan and the compositor get sRGB"
  },
  "log:mac:89312db8e2": {
   "lot": "server",
@@ -4479,7 +4482,8 @@
  "log:mac:b602bfce9a": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the 256 colors already go from the background to the text, in light themes too"
  },
  "log:mac:b62ea0856f": {
   "lot": "skip",
@@ -8948,7 +8952,7 @@
  "log:windows:b370f79400": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:b5615125d6": {
   "lot": 5,
@@ -9648,7 +9652,8 @@
  "setting:setting-colors-use-display-p3-color-space": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the drawing on Linux has no wide colors: Vulkan and the compositor get sRGB"
  },
  "setting:setting-cursor-adjust-thickness": {
   "lot": 4,

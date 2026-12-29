@@ -482,6 +482,11 @@ mod tests {
         ("app-version-", "the package manager updates the app"),
         ("keyboard-option-key", "a key of macOS"),
         ("cursor-cursor-shaders", "off is a choice of the trail"),
+        ("colors-use-display-p3", "the drawing is in sRGB"),
+        (
+            "experimental-features-terminal-anchoring",
+            "text starts at the top",
+        ),
         ("resizing-smooth", "the server answers within a frame"),
         (
             "advanced-font-settings-font-smoothing",
