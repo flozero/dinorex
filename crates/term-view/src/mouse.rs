@@ -43,7 +43,13 @@ pub fn listen(view: &Entity<TerminalView>, hitbox: Hitbox, window: &mut Window) 
         move |event: &MouseMoveEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble {
                 let inside = hitbox.is_hovered(window);
-                view.update(cx, |view, cx| view.mouse_move(event, inside, cx));
+                view.update(cx, |view, cx| {
+                    // Every pane of the tab comes back from another device, not only this one.
+                    if inside || window.is_window_active() {
+                        view.claim_if_lost(cx);
+                    }
+                    view.mouse_move(event, inside, cx);
+                });
             }
         }
     });
@@ -141,9 +147,6 @@ impl TerminalView {
         };
         let link_key = inside && event.pressed_button.is_none() && event.modifiers.control;
         self.point_at_link(link_key.then_some(at), cx);
-        if inside {
-            self.claim_if_lost(cx);
-        }
         // A drag that began somewhere else is not for this terminal.
         if self.terminal.holds_button() || inside && event.pressed_button.is_none() {
             self.terminal.mouse_move(at, mods(event.modifiers));

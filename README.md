@@ -25,7 +25,9 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Servers on other computers, several at once: over `ssh`, HTTPS or a socket. Their sessions are in the sidebar and in the list of sessions, and come back by themselves after a cut.
 - The questions of `ssh` (password, passphrase, key of the host) in the palette
 - The ports, the microphone and the speaker of another computer, and your ports for its server. The microphone opens only when you say yes.
-- Tailscale and the pairing of a phone, in the settings of the server. Not tried yet with a real account or phone.
+- Your sessions on a phone: `Pair Device with QR Code…` in the palette shows a code for the Rex app of the phone. No account is needed.
+- A terminal open on two devices has the size of the one in use. The panes of a tab fit this window again when you move the pointer over it or type.
+- Tailscale, in the settings of the server. Not tried yet with a real account.
 - Questions from your scripts, with `rex.ui.input` and `rex.ui.pick`
 - The keys that can come next, when a shortcut has several
 - Your windows come back at the next start, and the screen stays when the server restarts
@@ -44,6 +46,10 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 
 - Icons for the hosts
 - The list of hosts of the `rex` command: dinorex has its own
+- A choice of several hosts in the filter of the sidebar: it is one, or all
+- Notifications when Tailscale stops or needs you
+- The web addresses that may use the server: `rex` can set them
+- Touch screens
 
 ## Install
 
