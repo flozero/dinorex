@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dinorex_term::{Cursor, CursorShape, Frame};
-use dinorex_ui::{Settings, TerminalColors, Theme, Visibility};
+use dinorex_ui::{Settings, TerminalColors, Theme};
 use gpui::{
     App, Bounds, Context, CursorStyle, ElementInputHandler, Entity, Hitbox, HitboxBehavior, Hsla,
     Pixels, TextRun, UnderlineStyle, Window, fill, font, px, rgb,
@@ -283,16 +283,10 @@ fn dim(cx: &App) -> Dim {
 /// The header of a pane already leaves some space above the text.
 fn default_padding(cx: &App) -> Padding {
     let settings = Settings::get(cx);
-    let bottom = settings.terminal_padding_y;
-    let top = if settings.pane_header == Visibility::Always {
-        px(0.0)
-    } else {
-        bottom
-    };
     Padding {
         sides: settings.terminal_padding_x,
-        top,
-        bottom,
+        top: px(0.0),
+        bottom: settings.terminal_padding_y,
     }
 }
 

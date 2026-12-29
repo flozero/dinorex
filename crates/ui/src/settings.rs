@@ -37,15 +37,6 @@ pub enum ToolbarPlacement {
     Right,
 }
 
-/// When a bar that can hide is on screen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Visibility {
-    #[default]
-    Always,
-    OnHover,
-    Hidden,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HighlightAnimation {
     #[default]
@@ -85,7 +76,6 @@ pub struct Settings {
     pub animation: AnimationStyle,
 
     pub toolbar_placement: ToolbarPlacement,
-    pub toolbar_visibility: Visibility,
     /// Tabs share the whole bar instead of stopping at their largest width.
     pub tabs_fill_space: bool,
     /// Pane icons shown by one tab, 0 to 5.
@@ -94,7 +84,6 @@ pub struct Settings {
     pub sidebar_width: Pixels,
     pub sidebar_text_size: Pixels,
 
-    pub pane_header: Visibility,
     pub pane_highlight: bool,                         // guess
     pub pane_highlight_opacity: f32,                  // guess
     pub pane_highlight_animation: HighlightAnimation, // guess
@@ -136,14 +125,12 @@ impl Default for Settings {
             animation: AnimationStyle::default(),
 
             toolbar_placement: ToolbarPlacement::default(),
-            toolbar_visibility: Visibility::default(),
             tabs_fill_space: false,
             tab_icon_count: 5,
             scroll_blocked_message: true,
             sidebar_width: px(240.),
             sidebar_text_size: px(13.),
 
-            pane_header: Visibility::default(),
             pane_highlight: false,
             pane_highlight_opacity: 1.,
             pane_highlight_animation: HighlightAnimation::default(),

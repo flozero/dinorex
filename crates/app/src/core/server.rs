@@ -21,6 +21,8 @@ fn run(socket: &Path, command: &str) -> Result<(), String> {
     let output = Command::new("rex")
         .args(["--server", &address, "server", command])
         .stdin(Stdio::null())
+        // Programs in the terminals choose their driver themselves.
+        .env_remove(crate::gpu::SKIPPED)
         .output();
     let output = match output {
         Ok(output) => output,

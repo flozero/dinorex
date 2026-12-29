@@ -2,16 +2,13 @@
 
 use dinorex_ui::{ColorScheme, ToolbarPlacement};
 
-pub const USAGE: &str =
-    "usage: dinorex [--light | --dark] [--tabs above|below|left|right] [--demo]";
+pub const USAGE: &str = "usage: dinorex [--light | --dark] [--tabs above|below|left|right]";
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Options {
     pub color_scheme: ColorScheme,
     /// Where the tabs go. Without it, they stay where they were the last time.
     pub tabs: Option<ToolbarPlacement>,
-    /// Shows the terminal grid of the first demo instead of the app.
-    pub demo: bool,
 }
 
 impl Options {
@@ -27,7 +24,6 @@ impl Options {
                     let known = placement(&place);
                     options.tabs = Some(known.ok_or(format!("unknown place {place:?} for tabs"))?);
                 }
-                "--demo" => options.demo = true,
                 _ => return Err(format!("unknown option {arg}")),
             }
         }
@@ -67,9 +63,8 @@ mod tests {
 
     #[test]
     fn reads_every_option() {
-        let options = parse(&["--dark", "--demo"]).unwrap();
+        let options = parse(&["--dark"]).unwrap();
         assert_eq!(options.color_scheme, ColorScheme::Dark);
-        assert!(options.demo);
         assert!(parse(&["--drak"]).is_err());
         let options = parse(&["--tabs", "right"]).unwrap();
         assert_eq!(options.tabs, Some(ToolbarPlacement::Right));

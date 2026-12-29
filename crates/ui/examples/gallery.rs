@@ -25,7 +25,7 @@ fn row() -> Div {
 fn buttons() -> Div {
     let toolbar = row()
         .child(icon_button("rest", Icon::Command))
-        .child(icon_button("active", Icon::ActivityOpen).active(true))
+        .child(icon_button("active", Icon::Activity).active(true))
         .child(icon_button("disabled", Icon::Plus).disabled(true));
     let header = row()
         .child(icon_button("split", Icon::SplitRight).pane_header())

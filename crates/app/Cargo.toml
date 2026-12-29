@@ -6,7 +6,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-dinorex-term = { path = "../term" }
 dinorex-term-view = { path = "../term-view" }
 dinorex-ui.workspace = true
 rex-client = { path = "../rex-client" }

@@ -28,8 +28,6 @@ pub enum Motion {
     NoticeIn,
     NoticeReplace,
     NoticeOut,
-    /// A floating window that comes back from its capsule.
-    FloatRestore,
     SidebarFold,
     /// A chevron that turns.
     Chevron,
@@ -72,7 +70,6 @@ impl Motion {
             Self::NoticeIn => 300,
             Self::NoticeReplace => 380,
             Self::NoticeOut => 210,
-            Self::FloatRestore => 240,
             Self::SidebarFold | Self::Filter => 300,
             Self::Chevron => 180,
         })

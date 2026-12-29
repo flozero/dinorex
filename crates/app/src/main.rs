@@ -4,10 +4,9 @@ mod actions;
 mod bar;
 mod close_card;
 mod core;
-mod demo;
 mod drag;
 mod failure;
-mod grid;
+mod gpu;
 mod instance;
 #[cfg(test)]
 mod live;
@@ -41,21 +40,14 @@ fn main() {
             std::process::exit(2);
         }
     };
-    if options.demo {
-        start(options, |_, cx| demo::open(cx));
-        return;
-    }
+    gpu::skip_absent_drivers();
     match instance::claim() {
         Instance::AlreadyRunning => println!("dinorex is already running."),
-        Instance::First(launches) => start(options, move |memory, cx| {
-            open(memory, cx);
-            cx.spawn(async move |cx| follow_launches(launches, cx).await)
-                .detach();
-        }),
+        Instance::First(launches) => start(options, launches),
     }
 }
 
-fn start(options: Options, open: impl FnOnce(Memory, &mut App) + 'static) {
+fn start(options: Options, launches: Launches) {
     let app = gpui_platform::application().with_assets(Assets);
     app.run(move |cx| {
         let remembered = Memory::load();
@@ -72,6 +64,8 @@ fn start(options: Options, open: impl FnOnce(Memory, &mut App) + 'static) {
         dinorex_ui::init(settings, cx);
         dinorex_term_view::init(cx);
         open(remembered, cx);
+        cx.spawn(async move |cx| follow_launches(launches, cx).await)
+            .detach();
     });
 }
 
