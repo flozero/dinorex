@@ -208,7 +208,8 @@ mod tests {
         };
         let fonts = Fonts::new(&settings, cx.text_system());
         assert_eq!(fonts.of(false, false).weight, FontWeight(300.0));
-        assert_eq!(fonts.of(true, false).weight, FontWeight(700.0));
+        // The bold of a light font is not an extra heavy one.
+        assert_eq!(fonts.of(true, false).weight, FontWeight(600.0));
         assert_eq!(fonts.of(true, true).style, FontStyle::Normal);
         let fallbacks = fonts.of(false, false).fallbacks.as_ref().unwrap();
         assert_eq!(fallbacks.fallback_list()[..2], ["Mine", BUNDLED]);
