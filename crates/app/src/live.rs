@@ -14,16 +14,17 @@ use crate::workspace::{Closing, Workspace};
 use dinorex_ui::{AnimationStyle, ConfirmClose, Settings};
 use gpui::{AnyWindowHandle, Context, Entity, TestAppContext, Window};
 use rex_client::*;
-use server::{Proxy, Server};
+use server::Proxy;
+pub use server::Server;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// One of the windows, by the order they were opened in.
-type Place = usize;
+pub type Place = usize;
 
-struct TestApp<'a> {
+pub struct TestApp<'a> {
     cx: &'a mut TestAppContext,
     core: Entity<Core>,
     windows: Vec<AnyWindowHandle>,
@@ -31,7 +32,7 @@ struct TestApp<'a> {
 
 impl<'a> TestApp<'a> {
     /// Opens one window for each of these.
-    fn open(socket: &Path, windows: Vec<WindowMemory>, cx: &'a mut TestAppContext) -> Self {
+    pub fn open(socket: &Path, windows: Vec<WindowMemory>, cx: &'a mut TestAppContext) -> Self {
         // The client and the terminals have threads of their own.
         cx.executor().allow_parking();
         let options = Options {
@@ -67,7 +68,7 @@ impl<'a> TestApp<'a> {
     }
 
     /// Long enough for the server to have answered everything.
-    fn rest(&mut self) {
+    pub fn rest(&mut self) {
         for _ in 0..60 {
             self.settle();
         }
@@ -88,7 +89,7 @@ impl<'a> TestApp<'a> {
         }
     }
 
-    fn workspace<T>(
+    pub fn workspace<T>(
         &mut self,
         window: Place,
         run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> T,
@@ -146,6 +147,10 @@ impl<'a> TestApp<'a> {
         })
     }
 
+    pub fn window_count(&self) -> usize {
+        self.cx.windows().len()
+    }
+
     /// The question on screen.
     fn asked(&mut self, window: Place) -> Option<Closing> {
         self.workspace(window, |workspace, _, cx| {
@@ -158,7 +163,7 @@ impl<'a> TestApp<'a> {
     }
 
     /// Another client of the same server, which makes the sessions.
-    fn other(server: &Server) -> Rex {
+    pub fn other(server: &Server) -> Rex {
         let options = Options {
             socket: server.socket(),
             ..Options::default()
@@ -186,7 +191,7 @@ fn cat() -> BlockSpec {
 }
 
 /// A session with this many tabs. The first one is active.
-fn session(rex: &Rex, tabs: usize) -> (SessionId, Vec<WindowId>) {
+pub fn session(rex: &Rex, tabs: usize) -> (SessionId, Vec<WindowId>) {
     let session = rex.create_session(None, &cat()).wait().unwrap();
     let end = Instant::now() + PATIENCE;
     while rex.state().session(&session).is_none() {
@@ -206,7 +211,7 @@ fn session(rex: &Rex, tabs: usize) -> (SessionId, Vec<WindowId>) {
     }
 }
 
-fn showing(session: &SessionId) -> WindowMemory {
+pub fn showing(session: &SessionId) -> WindowMemory {
     WindowMemory {
         session: Some(session.to_string()),
         ..WindowMemory::default()
@@ -388,4 +393,33 @@ fn undo_does_not_go_past_a_refused_close(cx: &mut TestAppContext) {
     app.rest();
     let left = TestApp::server_tabs(&rex, &session).unwrap();
     assert_eq!(left, [&tabs[0], &tabs[2], &tabs[3]].map(Clone::clone));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn output_is_still_news_after_a_cut(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    let rex = TestApp::other(&server);
+    let (session, tabs) = session(&rex, 2);
+    let mut app = TestApp::open(&proxy.socket, vec![showing(&session)], cx);
+    app.rest();
+    let state = rex.state();
+    let hidden = state.session(&session).unwrap().window(&tabs[1]).unwrap();
+    let hidden = hidden.focused_block.clone().unwrap();
+    let text = Input::Text("news".into());
+    rex.input(&session, &hidden, &text).unwrap();
+    app.rest();
+
+    proxy.cut();
+    app.wait("the cut", |state| !state.is_connected());
+    app.wait("the connection", State::is_connected);
+    app.rest();
+    let closing = Closing::Tabs(session, vec![tabs[1].clone()]);
+    let ask = closing.clone();
+    app.workspace(0, |workspace, window, cx| {
+        workspace.ask_close(ask, window, cx)
+    });
+    app.rest();
+    assert_eq!(app.asked(0), Some(closing));
 }

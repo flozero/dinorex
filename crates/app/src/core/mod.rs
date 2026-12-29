@@ -265,7 +265,7 @@ impl Core {
         self.results.update(&self.state);
         self.screens.update(&self.state);
         self.follow_link(cx);
-        if self.state.is_connected() && !before.is_connected() {
+        if self.screens.starts_over(&self.state) {
             self.saw_everything(cx);
         }
         if Settings::get(cx).close_empty_sessions {
