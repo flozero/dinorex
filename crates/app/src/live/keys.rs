@@ -72,6 +72,12 @@ impl<'a> Keyboard<'a> {
         &self.server.folder
     }
 
+    /// The sessions come back, with new programs.
+    pub fn restart_server(&mut self) {
+        self.server.stop();
+        self.server.run();
+    }
+
     pub fn socket(&self) -> PathBuf {
         self.server.socket()
     }

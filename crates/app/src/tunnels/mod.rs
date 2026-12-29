@@ -1,5 +1,5 @@
-//! Ports of the server that programs of this computer reach, as `ssh -L` does. They close with
-//! the app.
+//! Ports of the server that programs of this computer reach, as `ssh -L` does, and the other way
+//! in `share`. They close with the app.
 
 mod address;
 mod hold;
@@ -7,8 +7,6 @@ mod page;
 mod share;
 
 pub use share::share;
-#[cfg(test)]
-pub use share::shared_ports;
 
 use crate::actions::Args;
 use crate::failure;
@@ -21,6 +19,7 @@ use gpui::{App, AppContext, ClipboardItem, Context, Entity, Global, Window};
 use hold::{Held, hold};
 use page::ForwardPage;
 use rex_client::{Error, Listen, Rex, Route, SessionId, Target, Tunnel, TunnelPhase};
+use share::SharedPort;
 
 /// A port of the server that is open here.
 pub struct Forward {
@@ -56,6 +55,7 @@ impl Forward {
 #[derive(Default)]
 pub struct Tunnels {
     open: Vec<Forward>,
+    shared: Vec<SharedPort>,
     count: usize,
 }
 
@@ -82,8 +82,14 @@ impl Tunnels {
         open.find(|forward| forward.host == address.host && forward.port == address.port)
     }
 
+    /// The ports of this computer that are open on the server.
+    pub fn shared(&self) -> &[SharedPort] {
+        &self.shared
+    }
+
     fn close(&mut self, id: usize, cx: &mut Context<Self>) {
         self.open.retain(|forward| forward.id != id);
+        self.shared.retain(|port| port.id != id);
         cx.notify();
     }
 
@@ -121,7 +127,8 @@ pub fn same_computer(_: &Args, w: &Workspace, cx: &App) -> Option<&'static str> 
 }
 
 pub fn none_open(_: &Args, _: &Workspace, cx: &App) -> Option<&'static str> {
-    let is_empty = shared(cx).read(cx).open.is_empty();
+    let tunnels = shared(cx).read(cx);
+    let is_empty = tunnels.open.is_empty() && tunnels.shared.is_empty();
     is_empty.then_some("No port is forwarded.")
 }
 
