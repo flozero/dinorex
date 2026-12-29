@@ -341,3 +341,51 @@ fn a_tab_chosen_during_a_cut_stays(cx: &mut TestAppContext) {
     app.rest();
     assert_eq!(app.tab(0).as_ref(), Some(&tabs[0]));
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn only_the_last_close_offers_to_undo(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (session, tabs) = session(&rex, 4);
+    let mut app = TestApp::open(&server.socket(), vec![showing(&session); 2], cx);
+    app.rest();
+    let close = |app: &mut TestApp, window, tab: &WindowId| {
+        let closing = Closing::Tabs(session.clone(), vec![tab.clone()]);
+        app.workspace(window, |workspace, _, cx| workspace.close(closing, cx));
+        app.rest();
+    };
+    close(&mut app, 0, &tabs[1]);
+    assert_eq!(app.notice(0).as_deref(), Some("Tab Closed"));
+    close(&mut app, 1, &tabs[2]);
+    assert_eq!(app.notice(0), None);
+    assert_eq!(app.notice(1).as_deref(), Some("Tab Closed"));
+
+    app.run(0, "session.undo_close");
+    app.rest();
+    assert_eq!(app.notice(1), None);
+    let left = TestApp::server_tabs(&rex, &session).unwrap();
+    assert_eq!(left, [&tabs[0], &tabs[2], &tabs[3]].map(Clone::clone));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn undo_does_not_go_past_a_refused_close(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (session, tabs) = session(&rex, 4);
+    let mut app = TestApp::open(&server.socket(), vec![showing(&session)], cx);
+    app.rest();
+    let close = |app: &mut TestApp, tabs: Vec<WindowId>| {
+        let closing = Closing::Tabs(session.clone(), tabs);
+        app.workspace(0, |workspace, _, cx| workspace.close(closing, cx));
+        app.rest();
+    };
+    let nowhere = WindowId::new("window:nowhere");
+    close(&mut app, vec![tabs[1].clone()]);
+    close(&mut app, vec![tabs[2].clone(), nowhere]);
+    app.run(0, "session.undo_close");
+    app.rest();
+    let left = TestApp::server_tabs(&rex, &session).unwrap();
+    assert_eq!(left, [&tabs[0], &tabs[2], &tabs[3]].map(Clone::clone));
+}

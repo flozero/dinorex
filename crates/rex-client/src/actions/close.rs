@@ -1,8 +1,9 @@
-//! Closing panes, windows and sessions.
+//! Closing panes, windows and sessions. Each function gives a number, that `Update::Failed` has
+//! if the server refuses: `undo_close` then has one thing less to bring back.
 
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::Result;
 use crate::change::Change;
@@ -12,12 +13,12 @@ use crate::rex::Rex;
 impl Rex {
     /// Closes a block and ends its program. For `undo`, `undo_close` can bring it back: the
     /// program goes on running until then. Zero closes for good.
-    pub fn close_block(&self, session: &SessionId, block: &BlockId, undo: Duration) -> Result<()> {
+    pub fn close_block(&self, session: &SessionId, block: &BlockId, undo: Duration) -> Result<u64> {
         let change = Change::CloseBlock(block.clone());
         let payload = json!({
             "session_id": session, "block_id": block, "undoable_for_secs": undo.as_secs(),
         });
-        self.act(session, Some(change), "block.close", payload)
+        self.close_one(session, change, "block.close", payload)
     }
 
     /// Closes a window. When it is the active one, the window used before it becomes active.
@@ -26,7 +27,7 @@ impl Rex {
         session: &SessionId,
         window: &WindowId,
         undo: Duration,
-    ) -> Result<()> {
+    ) -> Result<u64> {
         if let Some(previous) = self.window_before(session, window)? {
             self.focus_window(session, &previous)?;
         }
@@ -34,7 +35,20 @@ impl Rex {
         let payload = json!({
             "session_id": session, "window_id": window, "undoable_for_secs": undo.as_secs(),
         });
-        self.act(session, Some(change), "session.close_window", payload)
+        self.close_one(session, change, "session.close_window", payload)
+    }
+
+    fn close_one(
+        &self,
+        session: &SessionId,
+        change: Change,
+        method: &'static str,
+        payload: Value,
+    ) -> Result<u64> {
+        let op = self.op(method, payload);
+        let id = op.id;
+        self.act_op(session, Some(change), op)?;
+        Ok(id)
     }
 
     /// The window used before the active one, if `window` is active.
@@ -55,12 +69,14 @@ impl Rex {
     }
 
     /// Closes a session and everything in it.
-    pub fn close_session(&self, session: &SessionId, undo: Duration) -> Result<()> {
+    pub fn close_session(&self, session: &SessionId, undo: Duration) -> Result<u64> {
         let payload = json!({"session_id": session, "undoable_for_secs": undo.as_secs()});
         let mut op = self.op("session.destroy", payload);
         // The server hides it at once then. Without undo, it waits for the programs to end.
         op.hold = !undo.is_zero();
+        let id = op.id;
         self.shared
-            .act(session, op, |model, id| model.close_session(session, id))
+            .act(session, op, |model, id| model.close_session(session, id))?;
+        Ok(id)
     }
 }

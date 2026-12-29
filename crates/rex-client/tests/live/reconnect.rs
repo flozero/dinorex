@@ -116,7 +116,7 @@ fn keys_for_a_new_pane_are_not_kept_over_a_cut() {
     std::thread::sleep(Duration::from_millis(100));
     proxy.cut();
     let error = client.update("the lost key", |update| match update {
-        Update::Failed { action, error } => Some((action, error)),
+        Update::Failed { action, error, .. } => Some((action, error)),
         _ => None,
     });
     assert_eq!(error, ("block.event".into(), Error::NotConnected));

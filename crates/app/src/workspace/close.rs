@@ -198,10 +198,10 @@ impl Workspace {
             false => closing,
         };
         let core = self.core.clone();
-        let closed = core.update(cx, |core, cx| match &closing {
+        let closed: Vec<u64> = core.update(cx, |core, cx| match &closing {
             Closing::Panes(id, panes) => {
                 let close = |pane| core.act(cx, |rex| rex.close_block(id, pane, undo));
-                panes.iter().filter_map(close).count()
+                panes.iter().filter_map(close).collect()
             }
             Closing::Tabs(id, tabs) => {
                 let active = session.active_window.as_ref();
@@ -209,17 +209,18 @@ impl Workspace {
                 active_last(tabs, active)
                     .into_iter()
                     .filter_map(close)
-                    .count()
+                    .collect()
             }
             Closing::Session(id) => {
                 let close = core.act(cx, |rex| rex.close_session(id, undo));
-                close.iter().count()
+                close.into_iter().collect()
             }
         });
-        if closed == 0 || undo.is_zero() {
+        if closed.is_empty() || undo.is_zero() {
             return;
         }
         core.update(cx, |core, cx| core.note_closed(&session.id, closed, cx));
+        self.undoable = core.read(cx).last_close();
         let workspace = cx.weak_entity();
         let notice = Notice::new(NoticeKind::Info, format!("{name} Closed"))
             .about(CLOSED)
@@ -233,11 +234,18 @@ impl Workspace {
         self.notify(notice, cx);
     }
 
+    /// Undo brings back the last thing closed in any window. An older notice must not offer it.
+    pub(super) fn drop_old_undo(&mut self, cx: &mut Context<Self>) {
+        if self.undoable.is_some() && self.undoable != self.core.read(cx).last_close() {
+            self.undoable = None;
+            self.notices
+                .update(cx, |notices, cx| notices.dismiss_topic(CLOSED, cx));
+        }
+    }
+
     /// Brings back what was closed last, and shows it here. Its programs never stopped.
     pub fn undo_close(&mut self, cx: &mut Context<Self>) {
         let replies = self.core.update(cx, |core, cx| core.undo_close(cx));
-        self.notices
-            .update(cx, |notices, cx| notices.dismiss_topic(CLOSED, cx));
         cx.spawn(async move |this, cx| {
             let mut last = None;
             for reply in replies {

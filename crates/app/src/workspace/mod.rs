@@ -30,6 +30,7 @@ use rex_client::{BlockId, BlockSpec, Made, Server, Session, SessionId, Window as
 use selection::Selection;
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Instant;
 
 pub struct Workspace {
     core: Entity<Core>,
@@ -54,6 +55,8 @@ pub struct Workspace {
     /// What the question on screen is about, and where its button is.
     asked: Option<(Named, Target)>,
     notices: Entity<NoticeArea>,
+    /// What the notice with the Undo button is about. See `Core::last_close`.
+    undoable: Option<Instant>,
     filter: Filter,
     collapsed: BTreeSet<String>,
     folded: bool,
@@ -113,6 +116,7 @@ impl Workspace {
             popup: None,
             asked: None,
             notices: cx.new(|_| NoticeArea::new(shortcut)),
+            undoable: None,
             filter: Filter::new(window, cx),
             collapsed: remembered.collapsed_sessions.clone(),
             folded: remembered.sidebar_folded,
@@ -226,6 +230,7 @@ impl Workspace {
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.core.read(cx).state().clone();
         self.take_known_ids(cx);
+        self.drop_old_undo(cx);
         self.recent.retain(|id| state.session(id).is_some());
         self.selection.retain(|id| {
             state

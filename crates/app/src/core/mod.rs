@@ -44,13 +44,20 @@ pub struct Core {
     link: link::Link,
     emptied: emptied::Emptied,
     splits: balance::Splits,
-    /// When things were closed, and how many of them each time. For Undo Close.
-    closed: Vec<(Instant, usize)>,
+    /// The last ones at the end. For Undo Close.
+    closed: Vec<Closed>,
     /// The tabs created here that the server has not answered for.
     created: Vec<WindowId>,
     /// The first id of each tab created here, by the one of the server.
     first_ids: HashMap<WindowId, WindowId>,
     server_start: ServerStart,
+}
+
+/// Things that were closed together.
+struct Closed {
+    at: Instant,
+    /// The numbers of the requests that the server has not refused.
+    requests: Vec<u64>,
 }
 
 /// The server that the app starts itself, when the user asks for it.
@@ -141,8 +148,11 @@ impl Core {
     }
 
     /// Notes that these things of a session were closed together, to bring them back together.
-    pub fn note_closed(&mut self, session: &SessionId, count: usize, cx: &mut Context<Self>) {
-        self.closed.push((Instant::now(), count));
+    /// `requests` has the numbers that the client gave.
+    pub fn note_closed(&mut self, session: &SessionId, requests: Vec<u64>, cx: &mut Context<Self>) {
+        let at = Instant::now();
+        self.closed.push(Closed { at, requests });
+        cx.notify();
         let limit = Settings::get(cx).undo_close_limit + LATE_UNDO;
         let until = cx.background_executor().now() + limit;
         self.emptied.keep(session.clone(), until);
@@ -155,13 +165,28 @@ impl Core {
         .detach();
     }
 
+    /// When what `undo_close` brings back next was closed.
+    pub fn last_close(&self) -> Option<Instant> {
+        Some(self.closed.last()?.at)
+    }
+
     /// Brings back what was closed last. One answer for each thing.
-    pub fn undo_close(&mut self, cx: &App) -> Vec<Reply<Reopened>> {
+    pub fn undo_close(&mut self, cx: &mut Context<Self>) -> Vec<Reply<Reopened>> {
         let limit = Settings::get(cx).undo_close_limit;
-        self.closed.retain(|(at, _)| at.elapsed() < limit);
+        self.closed.retain(|closed| closed.at.elapsed() < limit);
         // The server may still have something that was closed without this app noting it.
-        let count = self.closed.pop().map_or(1, |(_, count)| count);
+        let last = self.closed.pop();
+        let count = last.map_or(1, |closed| closed.requests.len());
+        cx.notify();
         (0..count).map(|_| self.rex.undo_close()).collect()
+    }
+
+    /// The server did not close this: undoing would bring back something older instead.
+    fn forget_close(&mut self, request: u64) {
+        for closed in &mut self.closed {
+            closed.requests.retain(|other| *other != request);
+        }
+        self.closed.retain(|closed| !closed.requests.is_empty());
     }
 
     /// Opens a tab at the end of the session, in the folder of this pane.
@@ -217,11 +242,14 @@ impl Core {
     }
 
     fn receive(&mut self, update: Update, cx: &mut Context<Self>) {
+        if let Update::Failed { id, .. } = update {
+            self.forget_close(id);
+        }
         self.refresh(cx);
         match &update {
             Update::Changed => return,
             Update::Created { .. } => {}
-            Update::Failed { action, error } if failure::matters(action, error) => {
+            Update::Failed { action, error, .. } if failure::matters(action, error) => {
                 failure::tell(error, cx)
             }
             Update::Failed { .. } => {}

@@ -229,7 +229,7 @@ fn a_refused_action_is_undone_and_told() {
     let pending = client.rex.split(&session, &split).unwrap();
     client.rex.focus_block(&session, &pending).unwrap();
     let error = client.update("the refusal", |update| match update {
-        Update::Failed { action, error } => Some((action, error)),
+        Update::Failed { action, error, .. } => Some((action, error)),
         _ => None,
     });
     std::thread::sleep(Duration::from_millis(100));
