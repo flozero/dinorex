@@ -1,7 +1,5 @@
 //! Addresses that only the `rex` command knows.
 
-use std::os::unix::fs::PermissionsExt;
-
 use rex_client::*;
 
 use crate::client::*;
@@ -24,8 +22,7 @@ fn the_command_carries_the_address_of_a_plugin() {
         "#,
         folder = folder.display(),
     );
-    std::fs::write(&rex, script).unwrap();
-    std::fs::set_permissions(&rex, std::fs::Permissions::from_mode(0o700)).unwrap();
+    far.program("rex-with-plugin", &script);
     let connect = |address: &str| {
         Client::start(Options {
             address: Address::read(address).unwrap(),

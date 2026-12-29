@@ -55,6 +55,23 @@ impl Server {
         }
     }
 
+    /// Makes a script to run. The tests beside this one start programs all the time, and one could
+    /// keep a file of ours open for a moment: a file open for writing cannot run. So another
+    /// program writes it.
+    pub fn program(&self, name: &str, text: &str) {
+        let first = match text.starts_with("#!") {
+            true => "",
+            false => "#!/bin/sh\n",
+        };
+        let source = self.folder.join("program");
+        std::fs::write(&source, format!("{first}{text}\n")).unwrap();
+        let made = Command::new("install")
+            .args(["-m", "700"])
+            .args([&source, &self.folder.join(name)])
+            .status();
+        assert!(made.unwrap().success());
+    }
+
     pub fn socket(&self) -> PathBuf {
         self.folder.join("rex.sock")
     }
