@@ -11,9 +11,15 @@ use unicode_segmentation::UnicodeSegmentation;
 /// An item of a page: its section, and its place in that section.
 pub type Place = (usize, usize);
 
-/// The least is the best: the score, then how many words the title has. "New Tab" is a better
-/// answer to "new" than "Move to New Window".
-type Rank = (Reverse<u32>, usize);
+/// The least is the best. For "new", "New Tab" comes before "Move to New Window".
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Rank {
+    score: Reverse<u32>,
+    disabled: bool,
+    /// The title does not begin with a typed word.
+    is_inside: bool,
+    title_words: usize,
+}
 
 /// How much a match counts: the whole word in the title, only its letters in the title, or the
 /// whole word in the subtitle or the keywords.
@@ -40,6 +46,7 @@ struct Entry {
     title_words: usize,
     subtitle: Utf32String,
     keywords: Utf32String,
+    disabled: bool,
 }
 
 /// A typed word. Letters of a title may be skipped, but other texts need the whole word:
@@ -47,6 +54,7 @@ struct Entry {
 struct Word {
     whole: Atom,
     letters: Atom,
+    start: Atom,
 }
 
 /// Where a word is.
@@ -66,6 +74,7 @@ impl Entry {
             title_words: item.title.split_whitespace().count(),
             subtitle: item.subtitle.as_ref().map(text).unwrap_or_default(),
             keywords: text(&item.keywords),
+            disabled: item.disabled.is_some(),
         }
     }
 }
@@ -84,6 +93,7 @@ impl Word {
         Self {
             whole: atom(AtomKind::Substring),
             letters: atom(AtomKind::Fuzzy),
+            start: atom(AtomKind::Prefix),
         }
     }
 
@@ -182,7 +192,13 @@ fn rank(words: &[Word], entry: &Entry, matcher: &mut Matcher) -> Option<Rank> {
     let score = scores
         .map(|best| best.map(|(score, _)| score))
         .sum::<Option<u32>>()?;
-    Some((Reverse(score), entry.title_words))
+    let begins = |word: &Word| word.start.score(entry.title.slice(..), matcher).is_some();
+    Some(Rank {
+        score: Reverse(score),
+        disabled: entry.disabled,
+        is_inside: !words.iter().any(begins),
+        title_words: entry.title_words,
+    })
 }
 
 /// The first character of each letter, without its accent.

@@ -39,12 +39,21 @@ fn words_match_in_any_order() {
 }
 
 #[test]
+fn between_equals_the_one_that_can_run_is_first() {
+    let mut items = titles(&["Close Tab", "Close Other Panes"]);
+    items[0].disabled = Some("Nothing is open.".into());
+    assert_eq!(found(&items, "close")[0], "Close Other Panes");
+}
+
+#[test]
 fn the_best_match_is_first() {
     let items = titles(&["Unsplit Everything", "Show Plain Titles", "Split Right"]);
     let split = found(&items, "split");
     assert_eq!(split[..2], ["Split Right", "Unsplit Everything"]);
     let items = titles(&["Move Tab to New Window", "New Tab"]);
     assert_eq!(found(&items, "new tab")[0], "New Tab");
+    let items = titles(&["Balance Splits", "Split Pane Right"]);
+    assert_eq!(found(&items, "split")[0], "Split Pane Right");
     let items = titles(&["Choose Names", "Close Now", "Change Session"]);
     assert_eq!(found(&items, "cs")[0], "Change Session");
 }
