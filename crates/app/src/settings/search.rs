@@ -4,7 +4,7 @@ use super::page::{CHANGED, is_shown, place_title};
 use super::screen::Screen;
 use dinorex_ui::controls::{card, card_section, setting_row};
 use dinorex_ui::settings::list::{self, Page, Setting};
-use dinorex_ui::{Settings, TextRole, Theme, Typography};
+use dinorex_ui::{TextRole, Theme, Typography, can_reset};
 use gpui::{AnyElement, App, Context, IntoElement, Styled, Window, div, prelude::*, px};
 
 /// The pages that are more than their settings, and the words that find them.
@@ -29,7 +29,7 @@ const PAGES: [(Page, &str); 4] = [
 
 fn is_found(setting: &Setting, search: &str, cx: &App) -> bool {
     let is_found = match search == CHANGED {
-        true => setting.is_ready() && setting.is_changed(Settings::get(cx)),
+        true => setting.is_ready() && can_reset(setting, cx),
         false => setting.matches(search),
     };
     is_found && is_shown(setting, cx)
