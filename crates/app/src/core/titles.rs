@@ -69,12 +69,18 @@ pub fn title(block: &Block, status: &BlockStatus, shells: &ShellTitles, home: &s
     if let Some(name) = custom_name(block) {
         return Title::new(name.to_owned());
     }
+    let process = status.process.as_ref();
+    let user = process.and_then(|process| process.other_user());
+    let with_user = |name: String| match user {
+        Some(user) => format!("{name} ({user})"),
+        None => name,
+    };
     if shells.is_from_program(&block.id, status) {
-        return Title::new(status.title.trim().to_owned());
+        return Title::new(with_user(status.title.trim().to_owned()));
     }
     let name = program_name(status).unwrap_or_else(|| block.label.clone());
     Title {
-        text: name.into(),
+        text: with_user(name).into(),
         folder: folder(status).map(|path| short_path(&path, home).into()),
     }
 }
@@ -202,6 +208,8 @@ mod tests {
                 argv0: None,
                 script: None,
                 cwd: None,
+                user_id: None,
+                user: None,
             }),
             ..Default::default()
         }
@@ -243,6 +251,19 @@ mod tests {
         assert_eq!(
             plain(&label, &running("nvim", "main.rs"), &shells),
             "main.rs"
+        );
+    }
+
+    #[test]
+    fn another_user_shows_after_the_name() {
+        let mut status = running("nvim", "");
+        let process = status.process.as_mut().unwrap();
+        (process.user_id, process.user) = (Some(u32::MAX), Some("root".into()));
+        let shown = plain(&block("shell"), &status, &ShellTitles::default());
+        assert_eq!(shown, "Neovim (root) ~/my app");
+        assert_eq!(
+            plain(&block("notes"), &status, &ShellTitles::default()),
+            "notes"
         );
     }
 

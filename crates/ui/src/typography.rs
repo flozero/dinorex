@@ -1,8 +1,17 @@
 //! Text sizes and weights.
 
-use gpui::{FontWeight, Pixels, SharedString, Styled, Window, px};
+use gpui::{Font, FontFallbacks, FontWeight, Pixels, SharedString, Styled, Window, font, px};
 
 pub const UI_FONT: &str = "Inter";
+/// The icons of Nerd Fonts, for titles and prompts. `dinorex-term-view` loads it.
+pub const ICON_FONT: &str = "Symbols Nerd Font";
+
+/// Without a named font for the icons, the system takes any font that has something else there.
+fn ui_font() -> Font {
+    let mut font = font(UI_FONT);
+    font.fallbacks = Some(FontFallbacks::from_fonts(vec![ICON_FONT.into()]));
+    font
+}
 
 /// The size at which Inter looks like the Mac's font at `points`.
 ///
@@ -61,6 +70,7 @@ pub fn text_width(text: &SharedString, role: TextRole, window: &Window) -> Pixel
     let (size, _, weight) = role.shape();
     let mut style = window.text_style();
     style.font_family = UI_FONT.into();
+    style.font_fallbacks = ui_font().fallbacks;
     style.font_weight = weight;
     let runs = [style.to_run(text.len())];
     let system = window.text_system();
@@ -71,7 +81,7 @@ pub fn text_width(text: &SharedString, role: TextRole, window: &Window) -> Pixel
 pub trait Typography: Styled + Sized {
     fn text_role(self, role: TextRole) -> Self {
         let (size, line_height, weight) = role.shape();
-        self.font_family(UI_FONT)
+        self.font(ui_font())
             .text_size(ui_font_size(size))
             .line_height(px(line_height))
             .font_weight(weight)

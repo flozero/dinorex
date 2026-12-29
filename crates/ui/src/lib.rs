@@ -47,7 +47,7 @@ pub use terminal_colors::TerminalColors;
 pub use text_field::{text_field, text_field_colored};
 pub use theme::{Palette, Surfaces, Theme};
 pub use tooltip::Tooltip;
-pub use typography::{TextRole, Typography, UI_FONT, text_width, ui_font_size};
+pub use typography::{ICON_FONT, TextRole, Typography, UI_FONT, text_width, ui_font_size};
 pub use working::{Working, working};
 
 use gpui::{App, Window};

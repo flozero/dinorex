@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use dinorex_term::{Cell, Row, Style};
+use dinorex_ui::ICON_FONT;
 use gpui::{
     Font, FontFallbacks, FontId, GlyphId, Pixels, ShapedLine, SharedString, TextRun,
     WindowTextSystem, px,
@@ -12,8 +13,7 @@ use gpui::{
 use crate::cell::CellMetrics;
 use crate::sprite::Shape;
 
-/// The icons of Nerd Fonts, in the binary.
-const ICON_FONT: &str = "Symbols Nerd Font";
+/// The file of `ICON_FONT`.
 pub const ICONS: &[u8] = include_bytes!("../assets/symbols-nerd-font/SymbolsNerdFont-Regular.ttf");
 /// Where the characters come from that the font of the user does not have.
 const FALLBACKS: [&str; 3] = ["JetBrains Mono", ICON_FONT, "Noto Color Emoji"];

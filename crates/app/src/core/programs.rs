@@ -72,6 +72,8 @@ mod tests {
             argv0: Some(argv0.into()),
             script: script.map(Into::into),
             cwd: None,
+            user_id: None,
+            user: None,
         }
     }
 
