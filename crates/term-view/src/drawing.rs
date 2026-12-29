@@ -42,7 +42,9 @@ impl TerminalView {
         let now = Instant::now();
         let frame = self.terminal.frame();
         self.follow(&frame, cx);
-        self.links.frame_changed(&frame);
+        if let Some(at) = self.links.frame_changed(&frame) {
+            self.look_for_link(at, cx);
+        }
         self.update_shaper(window, cx);
         self.update_grid(bounds, window, cx);
         self.mouse.pane = bounds;

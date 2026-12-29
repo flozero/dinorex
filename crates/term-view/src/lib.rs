@@ -59,6 +59,8 @@ mod row;
 mod scroll;
 mod shape;
 mod sprite;
+#[cfg(test)]
+mod tests;
 mod view;
 
 pub use actions::*;

@@ -112,7 +112,7 @@ impl TerminalView {
         Ok(cx.new(|cx| Self::new(terminal, rex, session, block, window, cx)))
     }
 
-    fn new(
+    pub(crate) fn new(
         terminal: Terminal,
         rex: &Rex,
         session: &SessionId,
@@ -199,6 +199,7 @@ impl TerminalView {
         self.visible = visible;
         self.terminal.set_visible(visible);
         if !visible {
+            self.let_go();
             self.blink.set_needed(false, cx);
             self.glide.stop();
             self.images.clear(window);

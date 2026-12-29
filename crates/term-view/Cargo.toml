@@ -16,4 +16,6 @@ smallvec = "1"
 ttf-parser = "0.25"
 
 [dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
 gpui_platform.workspace = true
+tokio = { version = "1", features = ["sync"] }

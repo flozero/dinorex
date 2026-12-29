@@ -23,8 +23,10 @@ const ELSEWHERE: [&str; 7] = [
 
 #[derive(Default)]
 pub struct Links {
-    /// The cell under the pointer while the key of links is down.
-    cell: Option<(i64, i64)>,
+    /// The pointer, while the key of links is down.
+    at: Option<Position>,
+    /// What was on screen when we last looked for a link there.
+    seen: Arc<Frame>,
     shown: Option<Link>,
     pressed: Option<Link>,
     /// The one of the last menu.
@@ -44,32 +46,45 @@ fn cell(at: Position) -> (i64, i64) {
 }
 
 impl Links {
-    pub fn point(&mut self, at: Option<Position>) -> Pointed {
-        let before = std::mem::replace(&mut self.cell, at.map(cell));
+    pub fn point(&mut self, at: Option<Position>, frame: &Arc<Frame>) -> Pointed {
+        let before = std::mem::replace(&mut self.at, at);
         match at {
-            Some(_) if before == self.cell => Pointed::Same,
-            Some(at) => Pointed::Look(at),
+            Some(at) if before.map(cell) == Some(cell(at)) => Pointed::Same,
+            Some(at) => {
+                self.seen = frame.clone();
+                Pointed::Look(at)
+            }
             None if self.shown.take().is_some() => Pointed::Nothing,
             None => Pointed::Same,
         }
     }
 
-    /// The answer for a place. It counts only if the pointer is still there.
-    pub fn found(&mut self, at: Position, link: Option<Link>) {
-        if self.cell == Some(cell(at)) {
+    /// The answer for a place in a frame. It counts only if both are still the same.
+    pub fn found(&mut self, at: Position, seen: &Arc<Frame>, link: Option<Link>) {
+        if self.at.map(cell) == Some(cell(at)) && Arc::ptr_eq(seen, &self.seen) {
             self.shown = link;
         }
     }
 
-    /// The text moved or changed: the link may be somewhere else.
-    pub fn frame_changed(&mut self, frame: &Arc<Frame>) {
-        let Some(link) = &self.shown else {
-            return;
-        };
-        let on_screen = |row: i32| (0..frame.lines.len() as i32).contains(&row);
-        if !link.spans.iter().any(|span| on_screen(span.row)) {
-            self.shown = None;
+    /// Hides the link when the text under it moved or changed. Returns where to look again.
+    pub fn frame_changed(&mut self, frame: &Arc<Frame>) -> Option<Position> {
+        let at = self.at?;
+        let mut rows = vec![(at.y + f64::from(frame.scroll.shift())).floor() as i32];
+        for span in self.shown.iter().flat_map(|link| &link.spans) {
+            rows.push(span.row);
         }
+        let line = |frame: &Frame, row: i32| frame.lines.get(row as usize).cloned();
+        let same = |row: &i32| line(&self.seen, *row) == line(frame, *row);
+        if self.seen.scroll.top == frame.scroll.top && rows.iter().all(same) {
+            return None;
+        }
+        self.seen = frame.clone();
+        self.shown = None;
+        Some(at)
+    }
+
+    pub fn forget(&mut self) {
+        (self.at, self.shown, self.pressed) = (None, None, None);
     }
 
     pub fn is_shown(&self) -> bool {
@@ -89,12 +104,6 @@ impl Links {
 
     pub fn is_pressed(&self) -> bool {
         self.pressed.is_some()
-    }
-
-    /// The link to open: the pointer must still be on it.
-    fn release(&mut self) -> Option<Link> {
-        let pressed = self.pressed.take()?;
-        (self.shown.as_ref() == Some(&pressed)).then_some(pressed)
     }
 }
 
@@ -132,10 +141,28 @@ impl TerminalView {
             .or_else(|| of_process().map(|folder| Path::new(folder).into()))
     }
 
-    pub(crate) fn release_link(&mut self, cx: &mut Context<Self>) {
-        let Some(link) = self.links.release() else {
+    /// Shows the link here once it is found.
+    pub(crate) fn look_for_link(&self, at: Position, cx: &mut Context<Self>) {
+        let seen = self.links.seen.clone();
+        self.find_link(at, cx, move |view, link, cx| {
+            view.links.found(at, &seen, link);
+            cx.notify();
+        });
+    }
+
+    /// Opens the link that was pressed, if it is the one under the pointer now.
+    pub(crate) fn release_link(&mut self, at: Position, cx: &mut Context<Self>) {
+        let Some(pressed) = self.links.pressed.take() else {
             return;
         };
+        self.find_link(at, cx, move |view, link, cx| {
+            if let Some(link) = link.filter(|link| link.target == pressed.target) {
+                view.follow_link(link, cx);
+            }
+        });
+    }
+
+    fn follow_link(&mut self, link: Link, cx: &mut Context<Self>) {
         if link.is_misleading() {
             self.prompt = Some(Prompt::Link(link.target));
             cx.notify();
@@ -153,10 +180,9 @@ impl TerminalView {
 
     /// Opens it, and asks first if it is not the one that the text shows.
     pub fn open_link(&mut self, cx: &mut Context<Self>) {
-        self.links.shown = self.links.menu.clone();
-        self.links.press();
-        self.release_link(cx);
-        self.links.shown = None;
+        if let Some(link) = self.links.menu.clone() {
+            self.follow_link(link, cx);
+        }
     }
 }
 
@@ -183,34 +209,30 @@ mod tests {
 
     #[test]
     fn a_cell_is_looked_at_once() {
+        let frame = Arc::default();
         let mut links = Links::default();
-        assert!(matches!(links.point(Some(HERE)), Pointed::Look(_)));
+        let looked = links.point(Some(HERE), &frame);
+        assert!(matches!(looked, Pointed::Look(_)));
         let same = Position { x: 1.9, y: 3.0 };
-        assert!(matches!(links.point(Some(same)), Pointed::Same));
-        links.found(same, Some(link("a")));
+        assert!(matches!(links.point(Some(same), &frame), Pointed::Same));
+        links.found(same, &frame, Some(link("a")));
         assert!(links.is_shown());
-        assert!(matches!(links.point(None), Pointed::Nothing));
+        assert!(matches!(links.point(None, &frame), Pointed::Nothing));
         assert!(!links.is_shown());
     }
 
     #[test]
     fn a_late_answer_is_dropped() {
+        let frame = Arc::default();
         let mut links = Links::default();
-        links.point(Some(HERE));
-        links.point(Some(Position { x: 9.0, y: 9.0 }));
-        links.found(HERE, Some(link("a")));
+        links.point(Some(HERE), &frame);
+        links.point(Some(Position { x: 9.0, y: 9.0 }), &frame);
+        links.found(HERE, &frame, Some(link("a")));
         assert!(!links.is_shown());
-    }
-
-    #[test]
-    fn a_link_opens_when_it_is_released_on_itself() {
-        let mut links = Links::default();
-        assert!(!links.press());
-        links.shown = Some(link("a"));
-        assert!(links.press());
-        assert_eq!(links.release(), Some(link("a")));
-        links.press();
-        links.shown = Some(link("b"));
-        assert_eq!(links.release(), None);
+        // The same place, but the text there is another one now.
+        links.point(Some(HERE), &frame);
+        let before = Arc::new(Frame::default());
+        links.found(HERE, &before, Some(link("a")));
+        assert!(!links.is_shown());
     }
 }

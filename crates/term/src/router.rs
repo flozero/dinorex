@@ -37,6 +37,8 @@ pub(crate) struct Situation {
 pub(crate) struct Router {
     /// The buttons that are down, and whether the program got the press.
     held: Vec<(MouseButton, bool)>,
+    /// Where the pointer was last.
+    at: Position,
     /// What the program was last told.
     last: Option<(Cell, Option<Pixel>)>,
     /// Parts of a row or a column that the wheel turned, not used yet.
@@ -54,6 +56,7 @@ impl Router {
         at: Position,
         mods: Mods,
     ) -> Vec<Action> {
+        self.at = at;
         self.held.retain(|(held, _)| *held != button);
         let for_program = now.modes.mouse != MouseReports::None && !mods.shift;
         if for_program {
@@ -73,6 +76,7 @@ impl Router {
     }
 
     pub fn motion(&mut self, now: &Situation, at: Position, mods: Mods) -> Vec<Action> {
+        self.at = at;
         let held = self.held.last().copied();
         if let Some((_, false)) = held {
             let block = mods.alt;
@@ -109,6 +113,19 @@ impl Router {
             return Vec::new();
         }
         vec![self.report(now, MouseAction::Release, Some(button), at, mods)]
+    }
+
+    pub fn holds_button(&self) -> bool {
+        !self.held.is_empty()
+    }
+
+    /// Ends what the buttons began, where the pointer was last: their release will not come.
+    pub fn let_go(&mut self, now: &Situation) -> Vec<Action> {
+        let mut actions = Vec::new();
+        for (button, _) in self.held.clone() {
+            actions.extend(self.release(now, button, self.at, Mods::default()));
+        }
+        actions
     }
 
     /// `columns` and `rows` say how far the wheel turned, up and left if negative.
@@ -321,6 +338,22 @@ mod tests {
         let shell = situation(MouseReports::None);
         assert_eq!(router.motion(&shell, AT, Mods::default()), []);
         assert_eq!(router.release(&shell, LEFT, AT, Mods::default()), []);
+    }
+
+    #[test]
+    fn buttons_let_go_end_where_the_pointer_was() {
+        let now = situation(MouseReports::Clicks);
+        let mut router = Router::default();
+        let none = Mods::default();
+        router.press(&now, LEFT, Position::default(), none);
+        router.motion(&now, AT, none);
+        let release = mouse(MouseAction::Release, Some(LEFT), 3, 2);
+        assert_eq!(router.let_go(&now), [release]);
+        assert!(!router.holds_button());
+        assert_eq!(router.let_go(&now), []);
+        let shell = situation(MouseReports::None);
+        router.press(&shell, LEFT, AT, none);
+        assert_eq!(router.let_go(&shell), [Action::Release(AT)]);
     }
 
     #[test]
