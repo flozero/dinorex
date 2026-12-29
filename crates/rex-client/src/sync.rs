@@ -5,7 +5,6 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::Result;
 use crate::calls::parse;
 use crate::control::Control;
 use crate::events::SessionInfo;
@@ -17,6 +16,7 @@ use crate::state::Server;
 use crate::status::Part;
 use crate::terminal::ticket;
 use crate::view::{Session, or_default};
+use crate::{Error, Result};
 
 #[derive(Deserialize)]
 struct Bootstrap {
@@ -65,11 +65,21 @@ pub(crate) async fn start(
     let answer = control.call("session.bootstrap", &arguments).await?;
     let bootstrap = parse::<Bootstrap>("session.bootstrap", answer.payload)?;
 
+    let host_id = bootstrap.server_status.host_id;
+    let claimed = host_id.as_deref().unwrap_or_default();
+    if lock(&shared.expects)
+        .as_ref()
+        .is_some_and(|id| id != claimed)
+    {
+        return Err(Error::OtherServer {
+            host_id: claimed.to_owned(),
+        });
+    }
     lock(&shared.tickets).replace(bootstrap.data_tickets);
     let instance_id = bootstrap.server_status.instance_id;
     let server = Server {
         client_id: bootstrap.client_id,
-        host_id: bootstrap.server_status.host_id,
+        host_id,
         instance_id: instance_id.clone(),
         api_revision: welcome.api_revision,
     };

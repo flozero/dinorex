@@ -208,7 +208,7 @@ impl Stream {
                 self.avoids_peer = true;
                 socket::open(&way, "/api/data", TERMINAL_PROTOCOL, limits).await
             }
-            _ => shared.dialer.open_data(TERMINAL_PROTOCOL, limits).await,
+            _ => shared.open_data(TERMINAL_PROTOCOL, limits).await,
         }
     }
 

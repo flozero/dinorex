@@ -8,6 +8,7 @@ mod client;
 mod files;
 mod floating;
 mod folder;
+mod identity;
 mod input;
 mod panes;
 mod peers;

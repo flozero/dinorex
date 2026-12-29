@@ -29,7 +29,7 @@ pub(crate) async fn run(shared: Arc<Shared>, options: Options, mut closing: watc
         backoff: Backoff::default(),
         owned: Vec::new(),
     };
-    loop {
+    while !*closing.borrow_and_update() {
         let error = session.serve(&mut closing).await;
         shared.link.send_replace(None);
         session.owned = owned_blocks(&shared);
@@ -123,7 +123,12 @@ impl Serving {
             self.token = Some(client.reconnect_token.clone());
             resumed = client.resumed;
         }
-        let instance_id = start(shared, &control, &welcome).await?;
+        let instance_id = start(shared, &control, &welcome).await;
+        if let Err(Error::OtherServer { .. }) = instance_id {
+            // It is no good for the server that the app expects.
+            self.token = None;
+        }
+        let instance_id = instance_id?;
         let link = Link {
             control: control.clone(),
             instance_id,

@@ -110,7 +110,7 @@ impl Data {
         let limits = WebSocketConfig::default()
             .max_message_size(Some(LARGEST))
             .max_frame_size(Some(LARGEST));
-        let mut socket = shared.dialer.open_data(protocol, limits).await?;
+        let mut socket = shared.open_data(protocol, limits).await?;
         let sent = socket.send(Message::binary(hello)).await;
         sent.map_err(|_| Error::ConnectionLost)?;
         let reply = timeout(OPEN_TIMEOUT, socket.next()).await;

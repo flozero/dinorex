@@ -20,6 +20,10 @@ pub enum Error {
     /// the user.
     #[error("ssh did not let you in")]
     Denied { said: String },
+    /// Not the server that the app expects. Nothing was sent to it, and nothing is before
+    /// [`crate::Rex::expect`] says that it is the right one.
+    #[error("another server answers at this address")]
+    OtherServer { host_id: String },
     #[error("Rex is not installed on the other computer")]
     NoRex,
     #[error("Rex is not running on the other computer, and must not be started")]
@@ -107,6 +111,7 @@ impl Error {
                 | Error::Certificate(_)
                 | Error::HttpStatus(401 | 403)
                 | Error::Denied { .. }
+                | Error::OtherServer { .. }
                 | Error::NoRex
                 | Error::NoAutostart
         )

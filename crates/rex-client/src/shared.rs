@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc, watch};
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::chain;
 use crate::control::{Answer, Control};
@@ -19,6 +20,7 @@ use crate::model::{Model, OpId};
 use crate::outbox::{Latest, Op, Task};
 use crate::peers::Peers;
 use crate::requests::{Perform, Prompt};
+use crate::socket::Socket;
 use crate::sound::Sounds;
 use crate::spec::{TermSize, Theme};
 use crate::transfer::Copies;
@@ -70,6 +72,8 @@ pub(crate) struct Shared {
     /// The server and this client see the same files.
     pub same_computer: bool,
     pub peers: Peers,
+    /// See [`crate::Options::expects`].
+    pub expects: Mutex<Option<String>>,
     model: Mutex<Model>,
     updates: mpsc::UnboundedSender<Update>,
     /// True while an unread `Update::Changed` is in the queue.
@@ -113,6 +117,7 @@ impl Shared {
         dialer: Dialer,
         same_computer: bool,
         peers: Peers,
+        expects: Option<String>,
         updates: mpsc::UnboundedSender<Update>,
         outbox: mpsc::UnboundedSender<Task>,
     ) -> Self {
@@ -121,6 +126,7 @@ impl Shared {
             dialer,
             same_computer,
             peers,
+            expects: expects.into(),
             model: Mutex::default(),
             updates,
             change_queued: Arc::default(),
@@ -303,6 +309,20 @@ impl Shared {
         let link = links.wait_for(open).await;
         let link = link.map_err(|_| Error::Closed)?.clone();
         link.ok_or(Error::NotConnected)
+    }
+
+    /// Opens a data connection. When the server must be a known one, the control connection says
+    /// first that it still is.
+    pub async fn open_data(
+        &self,
+        subprotocol: &'static str,
+        limits: WebSocketConfig,
+    ) -> Result<Socket> {
+        let is_checked = lock(&self.expects).is_some();
+        if is_checked {
+            self.wait_link().await?;
+        }
+        self.dialer.open_data(subprotocol, limits).await
     }
 
     pub async fn call(&self, method: &str, payload: &Value) -> Result<Answer> {

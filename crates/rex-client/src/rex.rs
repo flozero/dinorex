@@ -13,7 +13,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::address::Address;
 use crate::chain::Step;
-use crate::dial::{Dialer, Programs};
+use crate::dial::{Dialer, Programs, Way};
 use crate::outbox::Task;
 use crate::peers::Peers;
 use crate::shared::{Shared, Update};
@@ -40,6 +40,11 @@ pub struct Options {
     /// The server runs on this computer. Then a dropped file is a path: nothing is copied.
     pub same_computer: bool,
     pub peers: Peers,
+    /// The `host_id` that the server must have. With another one, the connection ends in
+    /// [`Error::OtherServer`]. Empty: not known yet, or a server without id. `None`: any will do.
+    pub expects: Option<String>,
+    /// False for a client that never connects: it only stands for a server that is not connected.
+    pub connects: bool,
     /// The newest revision to use. Lower it only to test what an older server gives.
     pub api_revision: u32,
 }
@@ -53,6 +58,8 @@ impl Default for Options {
             version: env!("CARGO_PKG_VERSION").into(),
             same_computer: true,
             peers: Peers::default(),
+            expects: None,
+            connects: true,
             api_revision: API_REVISION,
         }
     }
@@ -89,6 +96,7 @@ impl Rex {
             Dialer::new(options.address.clone(), options.programs.clone()),
             options.same_computer,
             options.peers.clone(),
+            options.expects.clone(),
             update_sender,
             outbox,
         ));
@@ -97,6 +105,9 @@ impl Rex {
         runtime.spawn(outbox::run(shared.clone(), ops));
         // Listens from now on, so a client closed right after its start is closed too.
         let closing = shared.closing.subscribe();
+        if !options.connects {
+            shared.closing.send_replace(true);
+        }
         let connection = connection::run(shared.clone(), options, closing);
         runtime.spawn(async move {
             connection.await;
@@ -123,6 +134,17 @@ impl Rex {
     /// What the server has, with our changes already in it. Takes no time: call it at each draw.
     pub fn state(&self) -> Arc<State> {
         self.shared.model().state()
+    }
+
+    /// This is the server that the user wants at this address: see [`Error::OtherServer`].
+    pub fn expect(&self, host_id: String) {
+        *crate::shared::lock(&self.shared.expects) = Some(host_id);
+        self.shared.retry.notify_one();
+    }
+
+    /// Whether the server answered with HTTPS.
+    pub fn has_https(&self) -> bool {
+        matches!(self.shared.dialer.way(), Some(Way::Web(site)) if site.secure)
     }
 
     /// Tries to connect now instead of at the next attempt.
