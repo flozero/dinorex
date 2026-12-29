@@ -70,7 +70,7 @@ impl Keyboard<'_> {
         self.press("enter");
     }
 
-    fn click(&mut self, at: Point<gpui::Pixels>) {
+    pub fn click(&mut self, at: Point<gpui::Pixels>) {
         let window = self.app.windows[0];
         let mut cx = gpui::VisualTestContext::from_window(window, self.app.cx);
         cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());

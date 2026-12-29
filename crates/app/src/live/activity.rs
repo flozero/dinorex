@@ -8,7 +8,7 @@ use crate::notify::{self, Click, Order, Outputs, Topic};
 use base64::prelude::*;
 use dinorex_ui::{ActivityGrouping, Sound, ToolbarPlacement};
 use futures::channel::mpsc::UnboundedSender;
-use gpui::VisualTestContext;
+use gpui::{VisualTestContext, px};
 use serde_json::json;
 use std::sync::mpsc::Receiver;
 
@@ -148,6 +148,37 @@ fn the_popup_goes_to_the_pane(cx: &mut TestAppContext) {
     test.press("ctrl-. escape");
     assert!(!is_open(&mut test));
     test.types_in_the_terminal("back");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_click_opens_its_row_even_when_another_one_is_selected(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 4, cx);
+    test.comes_to_the_front();
+    for tab in 1..4 {
+        test.program_writes(tab, &status("done", "All good"));
+    }
+    test.press("ctrl-.");
+    test.app.animate(0);
+    let button = test.app.workspace(0, |workspace, _, _| {
+        workspace.openers.activity.bounds().unwrap()
+    });
+    // On the first row, under its heading.
+    let at = gpui::point(button.right() - px(150.), button.bottom() + px(60.));
+    let window = test.app.windows[0];
+    VisualTestContext::from_window(window, test.app.cx).simulate_mouse_move(
+        at,
+        None,
+        gpui::Modifiers::default(),
+    );
+    let rows: Vec<_> = test.app.core.read_with(test.app.cx, |core, _| {
+        let groups = core.activity(ActivityGrouping::Priority, false, "");
+        let entries = groups.into_iter().flat_map(|group| group.entries);
+        entries.map(|entry| entry.tab).collect()
+    });
+    test.press("down");
+    test.click(at);
+    assert_eq!(test.app.tab(0).as_ref(), Some(&rows[0]));
 }
 
 #[gpui::test]
