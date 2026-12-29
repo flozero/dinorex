@@ -309,7 +309,12 @@ impl PaneArea {
         let block = block.clone();
         let this = cx.entity();
         move |_: &MouseDownEvent, window: &mut Window, cx: &mut App| {
-            this.update(cx, |this, cx| this.focus(&block, window, cx));
+            this.update(cx, |this, cx| {
+                // The palette does not hear of a click that stops here.
+                this.workspace
+                    .update(cx, |workspace, cx| workspace.close_palette(window, cx));
+                this.focus(&block, window, cx);
+            });
             if only {
                 cx.stop_propagation();
             }

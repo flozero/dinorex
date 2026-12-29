@@ -55,6 +55,9 @@ pub trait Situation {
     /// Whether the terminal is in copy mode. Its keys are in the mode `copy`, under the modes of
     /// the window.
     fn is_copying(&self) -> bool;
+    /// The mode of the keys of the list that is open, such as `palette`. They come before what the
+    /// user types in its field.
+    fn list_mode(&self) -> Option<&str>;
 }
 
 /// What the shortcuts of one place, a mode or outside of them, say about a key.
@@ -73,9 +76,10 @@ impl Keys {
             return self.hold(now);
         }
         let is_typing = now.is_in_field() && !press.can_leave_a_field();
-        let step = match is_typing && self.pending.is_empty() {
-            true => Step::Pass,
-            false => self.decide(press, keymap, now),
+        let step = match self.in_list(press, keymap, now) {
+            Some(step) => step,
+            None if is_typing && self.pending.is_empty() => Step::Pass,
+            None => self.decide(press, keymap, now),
         };
         self.down = match &step {
             Step::Pass => None,
@@ -86,7 +90,6 @@ impl Keys {
     }
 
     /// The keys pressed in a sequence that is not finished.
-    #[allow(dead_code, reason = "the palette and the hints come later")]
     pub fn pending(&self) -> &[Key] {
         &self.pending
     }
@@ -190,6 +193,15 @@ impl Keys {
             true => Step::GiveBack,
             false => Step::Ignore,
         }
+    }
+
+    /// The keys of the list that is open. `None` when it does not have this one.
+    fn in_list(&mut self, press: &Press, keymap: &Keymap, now: &impl Situation) -> Option<Step> {
+        let found = self.find(press, Some(now.list_mode()?), keymap, now);
+        let step = self.take(found, press);
+        // Its field does not write the keys of a sequence.
+        self.is_text &= step.is_none();
+        step
     }
 
     /// The keys of copy mode. `None` when it does not have this one.
@@ -314,6 +326,7 @@ mod tests {
     struct Now {
         in_field: bool,
         copying: bool,
+        list: Option<&'static str>,
     }
 
     impl Situation for Now {
@@ -332,11 +345,16 @@ mod tests {
         fn is_copying(&self) -> bool {
             self.copying
         }
+
+        fn list_mode(&self) -> Option<&str> {
+            self.list
+        }
     }
 
     struct Test {
         in_field: bool,
         copying: bool,
+        list: Option<&'static str>,
         keys: Keys,
         keymap: Keymap,
     }
@@ -361,6 +379,7 @@ mod tests {
         Test {
             in_field: false,
             copying: false,
+            list: None,
             keys: Keys::default(),
             keymap,
         }
@@ -385,6 +404,7 @@ mod tests {
             let now = Now {
                 in_field: self.in_field,
                 copying: self.copying,
+                list: self.list,
             };
             match self.keys.press(press, &self.keymap, &now) {
                 Step::Run(binding) => binding.action,
@@ -395,6 +415,25 @@ mod tests {
         fn all(&mut self, keys: &str) -> Vec<String> {
             keys.split(' ').map(|key| self.press(key)).collect()
         }
+    }
+
+    #[test]
+    fn a_list_has_shortcuts_of_its_own() {
+        let mut test = with(&[
+            ("switcher/j", "next"),
+            ("switcher/g>g", "top"),
+            ("alt+t", "tab"),
+        ]);
+        test.in_field = true;
+        assert_eq!(test.press("j"), "pass");
+        test.list = Some("switcher");
+        assert_eq!(
+            test.all("j x g g alt+t"),
+            ["next", "pass", "wait", "top", "tab"]
+        );
+        assert!(!test.keys.is_text());
+        test.list = Some("palette");
+        assert_eq!(test.press("j"), "pass");
     }
 
     #[test]

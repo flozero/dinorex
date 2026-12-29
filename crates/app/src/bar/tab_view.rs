@@ -5,9 +5,7 @@ use super::layout::{shows_dots, shows_icon};
 use crate::core::Tab;
 use crate::tab_parts::{Ink, activity, close_button, deck, deck_extra, part, title_or_message};
 use crate::workspace::{Named, Workspace};
-use dinorex_ui::{
-    AnimationStyle, Metrics, Motion, TextRole, Theme, Typography, scaled, text_field,
-};
+use dinorex_ui::{AnimationStyle, Metrics, Motion, TextRole, Theme, Typography, scaled};
 use gpui::{
     AnyElement, App, Entity, MouseButton, MouseDownEvent, Pixels, SharedString, Window, black, div,
     prelude::*, px,
@@ -52,7 +50,6 @@ impl TabView<'_> {
         let hover = fade(self.hovered && !self.selected, "hover", window, cx);
         let divider = fade(self.divider, "divider", window, cx);
         let named = Named::Tab(self.session.clone(), self.tab.id.clone());
-        let field = workspace.read(cx).rename_field(&named).cloned();
 
         let surfaces = &Theme::get(cx).surfaces;
         let ink = Ink::of_tab(self.selected || self.picked, cx);
@@ -85,11 +82,10 @@ impl TabView<'_> {
             }
             false => TEXT_END,
         };
-        let renaming = field.is_some();
         // The cross and the dots take the same place.
         let asked = workspace.read(cx).asked_about(&named);
-        let show_close = (self.hovered || asked.is_some()) && !renaming && !self.dragged;
-        let dots = match shows_dots(self.width) && !show_close && !renaming {
+        let show_close = (self.hovered || asked.is_some()) && !self.dragged;
+        let dots = match shows_dots(self.width) && !show_close {
             true => activity(self.tab, ink.text),
             false => None,
         };
@@ -97,13 +93,8 @@ impl TabView<'_> {
             true => CLOSE + px(8.),
             false => TEXT_END,
         };
-        let text = match field {
-            Some(input) => crate::rename_field::rename_field(workspace, text_field(&input, cx)),
-            None => {
-                let room = (self.width - text_x - text_end).max(px(0.));
-                title_or_message(self.tab, ink, room, cx)
-            }
-        };
+        let room = (self.width - text_x - text_end).max(px(0.));
+        let text = title_or_message(self.tab, ink, room, cx);
         let end = div()
             .absolute()
             .right(px(4.))
@@ -146,7 +137,7 @@ impl TabView<'_> {
                     .child(text),
             )
             .child(end);
-        self.listen(tab, bar, renaming)
+        self.listen(tab, bar)
             .when(self.dragged, |tab| {
                 tab.rounded(rounded).shadow(vec![
                     gpui::BoxShadow::new(px(0.), px(2.), black().opacity(0.25)).blur_radius(px(5.)),
@@ -164,21 +155,13 @@ impl TabView<'_> {
             })
     }
 
-    fn listen<E: StatefulInteractiveElement>(
-        &self,
-        tab: E,
-        bar: &Entity<TabBar>,
-        renaming: bool,
-    ) -> E {
+    fn listen<E: StatefulInteractiveElement>(&self, tab: E, bar: &Entity<TabBar>) -> E {
         let (index, key) = (self.index, self.tab.key.clone());
         let named = Named::Tab(self.session.clone(), self.tab.id.clone());
         let hover = bar.clone();
         let tab = tab.on_hover(move |hovered, _, cx| {
             hover.update(cx, |bar, cx| bar.hover(&key, *hovered, cx));
         });
-        if renaming {
-            return tab.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        }
         let (press, middle, menu) = (bar.clone(), bar.clone(), bar.clone());
         tab.on_mouse_down(MouseButton::Left, move |event, window, cx| {
             cx.stop_propagation();

@@ -79,6 +79,17 @@ impl Kind {
     }
 }
 
+/// `word_forward` is `Word Forward` for people.
+pub fn readable(name: &str) -> String {
+    let words = name.split(['_', ' ']).filter(|word| !word.is_empty());
+    let capital = |word: &str| {
+        let mut letters = word.chars();
+        let first = letters.next().map(|first| first.to_uppercase().to_string());
+        first.unwrap_or_default() + letters.as_str()
+    };
+    words.map(capital).collect::<Vec<_>>().join(" ")
+}
+
 /// Lua and the command line can write 2 as 2.0.
 fn whole(value: &Value) -> Option<i64> {
     let number = value.as_f64().filter(|number| number.fract() == 0.)?;

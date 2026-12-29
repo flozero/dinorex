@@ -8,6 +8,7 @@ mod row_view;
 mod rows;
 
 use crate::actions::{dispatch, shortcut};
+use crate::bar::palette_button;
 use crate::drag::{drag, zone};
 use crate::reorder::Reorder;
 use crate::window_mover::moves_window;
@@ -77,10 +78,10 @@ impl Sidebar {
                             .tooltip(Tooltip::new("Activity")),
                     )
                     .child(
-                        icon_button("palette", Icon::Command)
-                            .sidebar()
-                            .disabled(true)
-                            .tooltip(Tooltip::new("Command Palette")),
+                        div()
+                            .relative()
+                            .child(palette_button(cx).sidebar())
+                            .child(self.workspace.read(cx).openers.commands.mark()),
                     )
                     .child(
                         icon_button("new-tab", Icon::Plus)

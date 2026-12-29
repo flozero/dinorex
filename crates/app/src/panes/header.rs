@@ -3,11 +3,10 @@
 use crate::actions::shortcut;
 use crate::core::Title;
 use crate::drag::{Carried, drag};
-use crate::rename_field::rename_field;
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::{
     Icon, IconButton, Metrics, Motion, Settings, TextRole, Theme, Tile, Tooltip, Typography,
-    fading_text, icon_button, text_field_colored,
+    fading_text, icon_button,
 };
 use gpui::{
     AnyElement, App, Context, Entity, MouseButton, MouseDownEvent, Pixels, SharedString, Window,
@@ -30,7 +29,6 @@ pub struct Look {
     pub zoomed: bool,
     /// The only pane of its tab.
     pub alone: bool,
-    pub renamed: bool,
     /// A card asks whether to close the pane.
     pub asked: bool,
 }
@@ -149,17 +147,6 @@ impl PaneHeader {
     /// The icon and the title, on a pill while the pointer is over them.
     fn title(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let palette = Theme::get(cx).palette.clone();
-        let field = self.workspace.read(cx).rename_field(&self.named()).cloned();
-        if let Some(field) = field {
-            let field = text_field_colored(&field, palette.content, cx);
-            return div()
-                .flex_1()
-                .min_w_0()
-                .px(px(6.))
-                .child(rename_field(&self.workspace, field))
-                .into_any_element();
-        }
-
         let shown = transition(
             "title-pill",
             if self.title_hovered { 1. } else { 0. },
@@ -253,8 +240,7 @@ impl Render for PaneHeader {
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
                     let carried = Carried::Pane(this.look.session.clone(), this.look.block.clone());
-                    // A name that is being changed takes the mouse.
-                    if event.click_count == 1 && !this.look.renamed {
+                    if event.click_count == 1 {
                         this.workspace.update(cx, |workspace, cx| {
                             let load = workspace.load(carried, event.position, cx);
                             drag(cx).update(cx, |drag, cx| drag.press(load, window, cx));

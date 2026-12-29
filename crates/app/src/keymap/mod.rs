@@ -24,8 +24,8 @@ mod press;
 mod server_key;
 
 pub use engine::{Keys, Situation, Step};
-pub use key::{Key, Name};
-pub use merged::{Binding, Keymap};
+pub use key::{Key, readable as readable_keys};
+pub use merged::{Binding, DEFAULT, Keymap, Mode, SETTINGS};
 pub use own_file::path as own_path;
 pub use press::Press;
 
@@ -34,7 +34,7 @@ use crate::core::Core;
 use dinorex_ui::{Notice, NoticeKind};
 use futures::StreamExt;
 use gpui::{App, AppContext, Context, Entity, Global, Task};
-use merged::{DEFAULT, MAC, Merged, or_default};
+use merged::{MAC, Merged, or_default};
 use own_file::Own;
 use rex_client::{Server, Update};
 use serde::Deserialize;
@@ -180,7 +180,6 @@ impl Shortcuts {
     }
 
     /// What `init.lua` and the blocks add to our actions. Those without title are for scripts.
-    #[allow(dead_code, reason = "the palette and the hints come later")]
     pub fn server_actions(&self) -> &[ServerAction] {
         &self.server_actions
     }
@@ -348,7 +347,6 @@ impl Shortcuts {
 }
 
 /// For the recorder of shortcuts. The error is a sentence for the user.
-#[allow(dead_code, reason = "the recorder comes later")]
 impl Shortcuts {
     /// These keys run this from now on. The other shortcuts of the action stay.
     pub fn set(
@@ -369,6 +367,11 @@ impl Shortcuts {
     /// Forgets what the user has changed for this action.
     pub fn reset(&mut self, action: &str, cx: &mut Context<Self>) -> Result<(), String> {
         self.change_own(|own| own.reset(action), cx)
+    }
+
+    /// Whether there is something to reset.
+    pub fn is_changed(&self, action: &str) -> bool {
+        self.own.changes(action)
     }
 
     fn change_own(

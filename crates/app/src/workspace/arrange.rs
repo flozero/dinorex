@@ -24,7 +24,7 @@ impl Workspace {
     }
 
     /// The current tab with the ones picked with it.
-    pub(super) fn current_tabs(&self, cx: &App) -> Option<(SessionId, Vec<WindowId>)> {
+    pub fn current_tabs(&self, cx: &App) -> Option<(SessionId, Vec<WindowId>)> {
         let (session, tab) = self.current_tab(cx)?;
         let tabs = self.tabs_of(&session, cx);
         let around = self.selection.around(&tab, &tabs);
@@ -147,7 +147,7 @@ impl Workspace {
 
     /// Sends the current tabs to the next session, or to the one before, and follows them.
     pub fn send_tabs(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some((from, _)) = self.current_tabs(cx) else {
+        let Some((from, tabs)) = self.current_tabs(cx) else {
             return;
         };
         let sessions = self.core.read(cx).state().sessions.clone();
@@ -155,7 +155,7 @@ impl Workspace {
             return;
         };
         let to = sessions[step(place, sessions.len(), forward)].id.clone();
-        self.send_tabs_to(&to, cx);
+        self.send_tabs_to(from, tabs, &to, cx);
     }
 
     /// Collapses every session but this one in the sidebar, or opens them all.

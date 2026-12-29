@@ -357,6 +357,10 @@ impl Workspace {
         }
     }
 
+    pub fn tab_to_new_window(&mut self, session: SessionId, tab: WindowId, cx: &mut Context<Self>) {
+        self.tear_off(Carried::Tabs(session, vec![tab]), cx);
+    }
+
     /// Gives a pane a tab of its own, after its tab.
     pub fn pane_to_new_tab(&mut self, session: &SessionId, pane: &BlockId, cx: &mut Context<Self>) {
         let Some(found) = self.find(session, cx) else {
@@ -388,12 +392,33 @@ impl Workspace {
         }
     }
 
-    /// Sends the current tabs to the end of another session, and follows them.
-    pub fn send_tabs_to(&mut self, to: &SessionId, cx: &mut Context<Self>) {
-        if let Some((from, tabs)) = self.current_tabs(cx)
-            && from != *to
-        {
+    /// Sends tabs to the end of another session, and follows them.
+    pub fn send_tabs_to(
+        &mut self,
+        from: SessionId,
+        tabs: Vec<WindowId>,
+        to: &SessionId,
+        cx: &mut Context<Self>,
+    ) {
+        if from != *to {
             self.put_in_row(Carried::Tabs(from, tabs), to, None, cx);
+        }
+    }
+
+    /// Puts a pane beside the ones of another tab, and follows it.
+    pub fn pane_into_tab(
+        &mut self,
+        from: SessionId,
+        pane: BlockId,
+        to: &SessionId,
+        tab: &WindowId,
+        cx: &mut Context<Self>,
+    ) {
+        let carried = self.whole(Carried::Pane(from, pane), cx);
+        let found = self.find(to, cx);
+        let place = found.and_then(|found| beside_focus(found.window(tab)?));
+        if let Some(place) = place {
+            self.put_in_panes(carried, to, &place, cx);
         }
     }
 }

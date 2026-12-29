@@ -5,9 +5,8 @@
 
 use super::{Named, Popup, Workspace};
 use crate::actions::{self, Call, NotDone};
-use crate::keymap::{self, Binding, Keymap, Keys, Name, Press, Situation, Step};
+use crate::keymap::{self, Binding, Keymap, Keys, Press, Situation, Step};
 use crate::remote;
-use crate::session_popup;
 use dinorex_term_view::TerminalView;
 use gpui::{App, Context, Entity, KeyDownEvent, Window};
 use gpui_base::input;
@@ -40,6 +39,10 @@ impl Situation for Now<'_> {
     fn is_copying(&self) -> bool {
         self.workspace.is_copying(self.cx)
     }
+
+    fn list_mode(&self) -> Option<&str> {
+        self.workspace.list_mode()
+    }
 }
 
 impl Workspace {
@@ -69,6 +72,12 @@ impl Workspace {
     pub fn is_copying(&self, cx: &App) -> bool {
         let terminal = self.terminal(cx);
         terminal.is_some_and(|terminal| terminal.read(cx).is_copying())
+    }
+
+    /// Whether the find bar of the current pane is open.
+    pub fn is_finding(&self, cx: &App) -> bool {
+        let terminal = self.terminal(cx);
+        terminal.is_some_and(|terminal| terminal.read(cx).is_finding())
     }
 
     pub(super) fn terminals(&self) -> Vec<Entity<TerminalView>> {
@@ -156,10 +165,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.sessions_are_open()
-            && let Some(place) = digit_with_control(press)
-        {
-            session_popup::choose(self, place, window, cx);
+        if self.record(press, window, cx) {
             return true;
         }
         let keymap = keymap::get(cx).keymap().clone();
@@ -231,7 +237,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.popup_lets(&binding.action) {
+        if self.new_typed_session(&binding.action, window, cx) || !self.popup_lets(&binding.action)
+        {
             return;
         }
         if self.is_in_field(window, cx)
@@ -268,31 +275,18 @@ impl Workspace {
         }
     }
 
-    /// A menu and the list of sessions wait for a choice. Only the shortcut that opens the list
-    /// works there: it closes it.
+    /// A menu waits for a choice. In the palette, only the shortcuts of lists, of text and of
+    /// other pages work.
     fn popup_lets(&self, action: &str) -> bool {
-        match self.popup().filter(|open| !open.closing) {
-            Some(open) => match open.popup {
-                Popup::Menu(_) => false,
-                Popup::Sessions(_) => action == "session.switch",
-                Popup::Close(_) => true,
-            },
-            None => true,
+        if self.picker().is_some() {
+            return action == "client.palette.toggle"
+                || action.starts_with("client.list.")
+                || actions::opens_page(action)
+                || edit_in_field(action).is_some();
         }
+        let popup = self.popup().filter(|open| !open.closing);
+        !popup.is_some_and(|open| matches!(open.popup, Popup::Menu(_)))
     }
-}
-
-/// Ctrl+1 to 9 choose in the list of sessions while it is open.
-fn digit_with_control(press: &Press) -> Option<usize> {
-    let mods = press.names[0].mods;
-    if !mods.ctrl || mods.alt || mods.cmd {
-        return None;
-    }
-    let digit = press.names.iter().find_map(|key| match &key.name {
-        Name::Place(place) => place.strip_prefix("digit_")?.parse().ok(),
-        _ => None,
-    });
-    digit.filter(|digit| *digit > 0)
 }
 
 /// The shortcuts that edit text do it in the field that has the focus.

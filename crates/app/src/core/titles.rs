@@ -166,7 +166,7 @@ fn hex(digit: u8) -> Option<u8> {
     char::from(digit).to_digit(16).map(|value| value as u8)
 }
 
-fn short_path(path: &str, home: &str) -> String {
+pub fn short_path(path: &str, home: &str) -> String {
     match path.strip_prefix(home) {
         Some("") if !home.is_empty() => "~".to_owned(),
         Some(rest) if !home.is_empty() && rest.starts_with('/') => format!("~{rest}"),

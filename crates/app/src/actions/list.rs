@@ -5,6 +5,7 @@ use super::copy_mode::names as motions;
 use super::do_it::*;
 use super::needs::Need::{self, *};
 use super::{Action, Category, Refuse, Run};
+use crate::palette::{ActionList, GoTo, InsertPath};
 use crate::workspace::Workspace;
 use dinorex_term_view::{self as term, TerminalView};
 use rex_client::Toward::{Down, Left, Right, Up};
@@ -25,6 +26,8 @@ const fn action(
         repeats: false,
         asks: false,
         menu_only: false,
+        keys_only: false,
+        opens_page: false,
         needs: &[],
         refuse: None,
         run,
@@ -63,6 +66,16 @@ impl Action {
         self.menu_only = true;
         self
     }
+
+    const fn keys_only(mut self) -> Self {
+        self.keys_only = true;
+        self
+    }
+
+    const fn opens_page(mut self) -> Self {
+        self.opens_page = true;
+        self
+    }
 }
 
 const SIDE: Param = needs("direction", Kind::OneOf(&["left", "right", "up", "down"]));
@@ -84,6 +97,7 @@ pub const ACTIONS: &[Action] = &[
     action("client.close", "Close", Category::Window, "quit pane tab window", |w, _, window, cx| w.close_current_pane(window, cx)).asks(),
 
     // App
+    action("client.palette.toggle", "Command Palette", Category::App, "commands actions", toggle_palette).keys_only(),
     action("client.notice.dismiss", "Dismiss Notice", Category::App, "hide close message alert", |w, _, _, cx| w.notices().update(cx, |notices, cx| notices.dismiss(cx))).needs(&[Notice]),
     action("client.server.restart", "Restart Server…", Category::App, "stop start daemon reboot", restart_server),
     action("client.url.open", "Open URL", Category::App, "link web browser address", open_url).takes(&[needs("url", Kind::Text)]).only_if(no_address),
@@ -91,13 +105,13 @@ pub const ACTIONS: &[Action] = &[
 
     // Session
     action("session.new", "New Session", Category::Session, "create add", |w, _, _, cx| w.new_session(None, cx)).needs(&[Server, AllTabs]),
-    action("session.switch", "Change Session…", Category::Session, "go jump list choose", |w, _, window, cx| w.toggle_sessions(window, cx)).needs(&[AllTabs]),
+    action("session.switch", "Change Session…", Category::Session, "go switch jump list choose", |w, _, window, cx| w.toggle_sessions(window, cx)).needs(&[AllTabs]).opens_page(),
     action("session.select", "Go to Session", Category::Session, "show jump id", select_session).takes(&[needs("session_id", Kind::Text), may_have("window_id", Kind::Text)]).needs(&[AllTabs]).only_if(no_such_session),
     action("session.next", "Next Session", Category::Session, "cycle forward down", |w, _, _, cx| w.step_session(true, cx)).needs(&[AllTabs, Sessions]).repeats(),
     action("session.previous", "Previous Session", Category::Session, "cycle back up", |w, _, _, cx| w.step_session(false, cx)).needs(&[AllTabs, Sessions]).repeats(),
-    action("session.rename", "Rename Session", Category::Session, "name title label", rename_session).needs(&[Server, AllTabs, Session]),
+    action("session.rename", "Rename Session", Category::Session, "name title label", rename_session).needs(&[Server, AllTabs, Session]).opens_page(),
     action("session.close", "Close Session", Category::Session, "delete remove end kill", |w, _, window, cx| w.close_current_session(window, cx)).needs(&[Server, AllTabs, Session]).asks(),
-    action("session.undo_close", "Undo Close", Category::Session, "reopen restore back last", |w, _, _, cx| w.undo_close(cx)).needs(&[Server]),
+    action("session.undo_close", "Undo Close", Category::Session, "reopen restore back last tab pane session", |w, _, _, cx| w.undo_close(cx)).needs(&[Server]),
     action("session.refresh", "Refresh Sessions", Category::Session, "reload read again sync", |w, _, _, cx| w.core().read(cx).rex().refresh()),
     action("session.collapse", "Collapse Session", Category::Session, "fold hide sidebar", |w, args, _, cx| collapse(w, args, true, cx)).takes(&[SESSION]).needs(&[AllTabs, Session, Sidebar]).only_if(no_such_session),
     action("session.expand", "Expand Session", Category::Session, "unfold open sidebar", |w, args, _, cx| collapse(w, args, false, cx)).takes(&[SESSION]).needs(&[AllTabs, Session, Sidebar]).only_if(no_such_session),
@@ -110,7 +124,7 @@ pub const ACTIONS: &[Action] = &[
     action("client.tab.new", "New Tab", Category::Tab, "create add open", new_tab).needs(&[Server, AllTabs]),
     action("client.tab.close", "Close Tab", Category::Tab, "remove end", |w, _, window, cx| w.close_current_tabs(window, cx)).needs(&[Server, Tab]).asks(),
     action("client.tab.close_others", "Close Other Tabs", Category::Tab, "keep only this", |w, _, window, cx| w.close_other_tabs(window, cx)).needs(&[Server, AllTabs, Tab, Tabs]).asks(),
-    action("client.tab.rename", "Rename Tab", Category::Tab, "name title label", rename_tab).needs(&[Server, AllTabs, Tab]),
+    action("client.tab.rename", "Rename Tab", Category::Tab, "name title label", rename_tab).needs(&[Server, AllTabs, Tab]).opens_page(),
     action("client.tab.next", "Show Next Tab", Category::Tab, "cycle forward right", |w, _, _, cx| w.step_tab(true, cx)).needs(&[AllTabs, Tab]).repeats(),
     action("client.tab.previous", "Show Previous Tab", Category::Tab, "cycle back left", |w, _, _, cx| w.step_tab(false, cx)).needs(&[AllTabs, Tab]).repeats(),
     action("client.tab.goto", "Go to Tab", Category::Tab, "select number jump", go_to_tab).takes(&[needs("index", Kind::Whole)]).needs(&[AllTabs]).only_if(no_such_tab),
@@ -120,6 +134,7 @@ pub const ACTIONS: &[Action] = &[
     action("client.tab.move_to_new_window", "Move Tab to New Window", Category::Tab, "detach tear off separate", |w, _, _, cx| w.tabs_to_new_window(cx)).needs(&[AllTabs, Tab]),
     action("client.tab.move_to_previous_session", "Move Tab to Previous Session", Category::Tab, "send above", |w, _, _, cx| w.send_tabs(false, cx)).needs(&[Server, AllTabs, Tab, Sessions]),
     action("client.tab.move_to_next_session", "Move Tab to Next Session", Category::Tab, "send below", |w, _, _, cx| w.send_tabs(true, cx)).needs(&[Server, AllTabs, Tab, Sessions]),
+    action("dinorex.tab.move_to_session", "Move Tab to Session…", Category::Tab, "send other", move_tab_to_session).needs(&[Server, AllTabs, Tab, Sessions]).opens_page(),
     action("dinorex.tab.merge", "Move into Current Tab", Category::Tab, "join panes", |w, _, _, cx| w.merge_tabs(cx)).needs(&[Server, AllTabs]).only_if(nothing_to_merge),
     action("dinorex.tab.go_to_window", "Go to Window", Category::Tab, "show find", |w, _, _, cx| w.go_to_window(cx)).needs(&[AllTabs, Tab]).only_if(not_elsewhere),
     action("dinorex.tab.restore", "Restore Tab", Category::Tab, "back this window", |w, _, _, cx| w.restore_tab(cx)).needs(&[AllTabs, Tab]).only_if(not_elsewhere),
@@ -147,10 +162,15 @@ pub const ACTIONS: &[Action] = &[
     action("pane.move.down", "Move Pane Down", Category::Pane, "place swap order below", |w, _, _, cx| move_pane(w, Some(Down), cx)).needs(&[Server, Panes]).repeats(),
     action("dinorex.pane.swap", "Swap Pane", Category::Pane, "exchange neighbour", swap_pane).takes(&[SIDE]).needs(&[Server, Panes]).only_if(no_neighbour),
     action("pane.move_to_new_tab", "Move Pane to New Tab", Category::Pane, "detach separate", |w, _, _, cx| w.with_pane(cx, Workspace::pane_to_new_tab)).needs(&[Server, AllTabs, Panes]),
+    action("pane.move_to_tab", "Move Pane to Tab…", Category::Pane, "send join other", move_pane_to_tab).needs(&[Server, AllTabs, Pane]).opens_page(),
+    action("pane.go_to", "Go to Anything…", Category::Pane, "switch jump session tab pane agent", |w, _, window, cx| w.toggle_page(GoTo, None, window, cx)).needs(&[AllTabs]).opens_page(),
+    action("pane.go_to_directory", "Go to Directory…", Category::Pane, "cd folder new tab open path", go_to_directory).needs(&[Server, Pane]).opens_page(),
+    action("pane.insert_path", "Insert Path…", Category::Pane, "file folder name write", InsertPath::open).needs(&[Server, Terminal]).opens_page(),
+    action("pane.insert_file", "Insert File…", Category::Pane, "path choose attach upload", insert_file).needs(&[Terminal]),
     action("pane.resize", "Resize Pane", Category::Pane, "divider larger smaller wider taller", resize).takes(&[SIDE, may_have("amount", Kind::Size)]).needs(&[Server, Panes, NoZoom]).only_if(no_divider).repeats(),
     action("pane.balance", "Balance Splits", Category::Pane, "even equal size", |w, _, _, cx| w.balance(cx)).needs(&[Server, Panes, NoZoom]),
     action("pane.zoom", "Zoom Pane", Category::Pane, "maximize fill restore", |w, _, _, cx| w.with_pane(cx, Workspace::toggle_zoom)).needs(&[Server, Panes]),
-    action("pane.rename", "Rename Pane", Category::Pane, "name title label", rename_pane).needs(&[Server, Pane]),
+    action("pane.rename", "Rename Pane", Category::Pane, "name title label", rename_pane).needs(&[Server, Pane]).opens_page(),
     action("pane.copy_id", "Copy Block ID", Category::Pane, "identifier clipboard", |w, _, _, cx| w.with_pane(cx, |w, _, block, cx| w.copy_pane_id(block, cx))).needs(&[Pane]),
     action("pane.close", "Close Pane", Category::Pane, "remove end", |w, _, window, cx| w.close_current_pane(window, cx)).needs(&[Server, Pane]).asks(),
     action("pane.close_others", "Close Other Panes", Category::Pane, "keep only this", |w, _, window, cx| w.close_other_panes(window, cx)).needs(&[Server, Panes]).asks(),
@@ -174,7 +194,7 @@ pub const ACTIONS: &[Action] = &[
     // Find and copy mode
     action("client.find.open", "Find…", Category::Pane, "search text scrollback look for", |w, _, window, cx| in_terminal(w, cx, |terminal, cx| terminal.find(window, cx))).needs(&[Terminal]),
     action("client.find.next", "Find Next", Category::Pane, "search match again up", |w, _, window, cx| in_terminal(w, cx, |terminal, cx| terminal.find_next(window, cx))).needs(&[Terminal]).repeats(),
-    action("client.find.previous", "Find Previous", Category::Pane, "search match back down", |w, _, window, cx| in_terminal(w, cx, |terminal, cx| terminal.find_previous(window, cx))).needs(&[Terminal]).repeats(),
+    action("client.find.previous", "Find Previous", Category::Pane, "search match back down", |w, _, window, cx| in_terminal(w, cx, |terminal, cx| terminal.find_previous(window, cx))).needs(&[Terminal, Finding]).repeats(),
     action("client.prompt.previous", "Jump to Previous Prompt", Category::Pane, "scroll command shell up", |w, _, _, cx| in_terminal(w, cx, TerminalView::previous_prompt)).needs(&[Terminal]).repeats(),
     action("client.prompt.next", "Jump to Next Prompt", Category::Pane, "scroll command shell down", |w, _, _, cx| in_terminal(w, cx, TerminalView::next_prompt)).needs(&[Terminal]).repeats(),
     action("pane.copy_mode.enter", "Enter Copy Mode", Category::Pane, "keyboard select text vim cursor", |w, _, _, cx| in_terminal(w, cx, TerminalView::enter_copy_mode)).needs(&[Terminal]),
@@ -191,6 +211,9 @@ pub const ACTIONS: &[Action] = &[
     action("pane.copy_mode.count", "Type Copy Mode Count", Category::Pane, "number repeat digit", |w, args, window, cx| copy_mode("pane.copy_mode.count", w, args, window, cx)).takes(&[needs("digit", Kind::Whole)]).needs(&[CopyMode]).only_if(not_a_digit),
 
     // Keys
+    action("client.shortcuts.edit", "Change Shortcut…", Category::Keys, "keyboard bind keys key customize record", |w, _, window, cx| w.toggle_page(ActionList, None, window, cx)).opens_page(),
+    action("client.list.next", "Select Next Item", Category::Keys, "list down", |w, _, _, cx| w.step_list(true, cx)).needs(&[List]).repeats().keys_only(),
+    action("client.list.previous", "Select Previous Item", Category::Keys, "list up", |w, _, _, cx| w.step_list(false, cx)).needs(&[List]).repeats().keys_only(),
     action("client.mode.enter", "Enter Mode", Category::Keys, "shortcuts table modal", enter_mode).takes(&[needs("name", Kind::Text), may_have("once", Kind::Yes)]).only_if(no_such_mode),
     action("client.mode.exit", "Exit Mode", Category::Keys, "shortcuts leave", |w, _, _, cx| w.change_keys(cx, |keys| keys.exit())).needs(&[Mode]),
     action("client.mode.exit_all", "Exit All Modes", Category::Keys, "shortcuts leave", |w, _, _, cx| w.change_keys(cx, |keys| keys.exit_all())).needs(&[Mode]),
@@ -198,10 +221,10 @@ pub const ACTIONS: &[Action] = &[
     // View
     action("client.font.increase", "Increase Font Size", Category::View, "text larger bigger zoom", |w, _, window, cx| to_terminal(w, &term::IncreaseFontSize, window, cx)).needs(&[Terminal]).repeats(),
     action("client.font.decrease", "Decrease Font Size", Category::View, "text smaller zoom", |w, _, window, cx| to_terminal(w, &term::DecreaseFontSize, window, cx)).needs(&[Terminal]).repeats(),
-    action("client.font.reset", "Reset Font Size", Category::View, "text normal default", |w, _, window, cx| to_terminal(w, &term::ResetFontSize, window, cx)).needs(&[Terminal]),
+    action("client.font.reset", "Reset Font Size", Category::View, "text normal default zoom", |w, _, window, cx| to_terminal(w, &term::ResetFontSize, window, cx)).needs(&[Terminal]),
     action("dinorex.font.increase_all", "Increase Font Size in All Panes", Category::View, "text larger bigger zoom", |w, _, window, cx| to_terminal(w, &term::IncreaseAllFontSizes, window, cx)).needs(&[Terminal]).repeats(),
     action("dinorex.font.decrease_all", "Decrease Font Size in All Panes", Category::View, "text smaller zoom", |w, _, window, cx| to_terminal(w, &term::DecreaseAllFontSizes, window, cx)).needs(&[Terminal]).repeats(),
-    action("dinorex.font.reset_all", "Reset Font Size in All Panes", Category::View, "text normal default", |w, _, window, cx| to_terminal(w, &term::ResetAllFontSizes, window, cx)).needs(&[Terminal]),
+    action("dinorex.font.reset_all", "Reset Font Size in All Panes", Category::View, "text normal default zoom", |w, _, window, cx| to_terminal(w, &term::ResetAllFontSizes, window, cx)).needs(&[Terminal]),
     action("client.sidebar.toggle", "Toggle Sidebar", Category::View, "fold open hide show", |w, _, _, cx| w.toggle_sidebar(cx)).needs(&[AllTabs]),
     action("client.sidebar.filter.focus", "Focus Tab Filter", Category::View, "search find sidebar", |w, _, window, cx| w.focus_filter(window, cx)).needs(&[AllTabs]),
     action("client.tab_style.toggle", "Toggle Toolbar Layout", Category::View, "tabs bar sidebar above left", |w, _, _, cx| w.toggle_placement(cx)).needs(&[AllTabs]),

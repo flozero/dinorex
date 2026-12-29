@@ -19,9 +19,12 @@ pub enum Need {
     NoZoom,
     Terminal,
     CopyMode,
+    Finding,
     Sidebar,
     Notice,
     Mode,
+    /// The palette, or another list with a field.
+    List,
 }
 
 impl Need {
@@ -61,6 +64,7 @@ impl Need {
                 workspace.is_copying(cx),
                 "The terminal is not in copy mode.",
             ),
+            Self::Finding => (workspace.is_finding(cx), "The find bar is not open."),
             Self::Sidebar => (
                 Settings::get(cx).toolbar_placement.is_sidebar(),
                 "The tabs are not in a sidebar.",
@@ -69,6 +73,7 @@ impl Need {
                 workspace.notices().read(cx).front().is_some(),
                 "There is no notice.",
             ),
+            Self::List => (workspace.picker().is_some(), "No list is open."),
             Self::Mode => (workspace.keys().mode().is_some(), "No mode is on."),
         };
         (!is_there).then_some(why_not)

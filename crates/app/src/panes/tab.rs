@@ -79,7 +79,6 @@ impl TabPanes {
                 focused,
                 zoomed: self.zoomed.as_ref() == Some(block),
                 alone,
-                renamed: workspace.read(cx).rename_field(&named).is_some(),
                 asked: workspace.read(cx).asked_about(&named).is_some(),
             };
             let state = PaneState {

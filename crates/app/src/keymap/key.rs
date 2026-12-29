@@ -175,6 +175,14 @@ impl Key {
         mods.collect::<String>() + &name
     }
 
+    /// The name of a key without character, when no modifier is held with it.
+    pub fn plain_name(&self) -> Option<&'static str> {
+        match self.name {
+            Name::Named(name) if self.mods == Mods::default() => Some(name),
+            _ => None,
+        }
+    }
+
     pub fn is_plain_escape(&self) -> bool {
         self.mods == Mods::default() && self.name == Name::Named("esc")
     }

@@ -16,6 +16,8 @@ pub struct Memory {
     /// `above`, `below`, `left` or `right`.
     pub tabs: Option<String>,
     pub sidebar_width: Option<f32>,
+    /// The last ones of Insert Path. The newest is the first.
+    pub recent_paths: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

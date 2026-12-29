@@ -8,6 +8,7 @@ pub use memory::{Memory, WindowMemory};
 use crate::core::Core;
 use crate::drag::drag;
 use crate::options::placement_name;
+use crate::palette::recent_paths;
 use dinorex_ui::Settings;
 use gpui::{AnyWindowHandle, App, BorrowAppContext, Entity, Global, Window, WindowId};
 use list::WindowList;
@@ -68,6 +69,15 @@ pub fn open_beside(id: WindowId, cx: &mut App) {
         },
         cx,
     );
+}
+
+/// Opens a window that shows this session.
+pub fn open_session(session: &rex_client::SessionId, cx: &mut App) {
+    let memory = WindowMemory {
+        session: Some(session.to_string()),
+        ..WindowMemory::default()
+    };
+    open(memory, cx);
 }
 
 /// Opens a window for this tab only.
@@ -160,6 +170,7 @@ pub fn save(cx: &mut App) {
     let settings = Settings::get(cx);
     let tabs = placement_name(settings.toolbar_placement).to_owned();
     let sidebar_width = settings.sidebar_width.into();
+    let recent_paths = recent_paths::get(cx).to_vec();
     cx.update_global(|windows: &mut Windows, _| {
         let mut restored = windows.list.to_restore();
         for window in &mut restored {
@@ -172,6 +183,7 @@ pub fn save(cx: &mut App) {
             windows: restored,
             tabs: Some(tabs),
             sidebar_width: Some(sidebar_width),
+            recent_paths,
         };
         if memory != windows.saved {
             windows.saved = memory.clone();

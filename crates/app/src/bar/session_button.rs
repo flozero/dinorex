@@ -3,7 +3,7 @@
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::{
     AnimationStyle, Icon, Metrics, Motion, TextRole, Theme, Tooltip, Typography, fading_text,
-    text_field, text_width,
+    text_width,
 };
 use gpui::{
     AnyElement, App, Entity, IntoElement, MouseButton, MouseDownEvent, Pixels, SharedString,
@@ -35,13 +35,9 @@ pub fn session_button(
 ) -> AnyElement {
     let metrics = Metrics::get(cx);
     let state = workspace.read(cx);
-    let open = state.sessions_are_open();
+    let open = state.is_picking("sessions");
     let named = state.session_id().cloned().map(Named::Session);
-    let field = named
-        .as_ref()
-        .and_then(|named| state.rename_field(named))
-        .cloned();
-
+    let opener = state.openers.sessions.clone();
     let asked = named.as_ref().and_then(|named| state.asked_about(named));
 
     let hovered = window.use_keyed_state("session-button-hover", cx, |_, _| false);
@@ -55,13 +51,6 @@ pub fn session_button(
         false => theme.surfaces.button_hover.opacity(hover),
     };
 
-    let name = match &field {
-        Some(input) => Some(crate::rename_field::rename_field(
-            workspace,
-            text_field(input, cx),
-        )),
-        None => name.map(|name| fading_text(name).into_any_element()),
-    };
     let button = div()
         .id("session-button")
         .relative()
@@ -86,7 +75,8 @@ pub fn session_button(
                 .w(ICON)
                 .child(Icon::Session.view(px(15.)).text_color(icon)),
         )
-        .children(name.map(|name| div().flex_1().min_w_0().child(name)))
+        .children(name.map(|name| div().flex_1().min_w_0().child(fading_text(name))))
+        .child(opener.mark())
         .children(asked.map(|target| target.mark()))
         .on_hover(move |is_hovered, _, cx| {
             hovered.update(cx, |hovered, cx| {
@@ -94,9 +84,6 @@ pub fn session_button(
                 cx.notify();
             })
         });
-    if field.is_some() {
-        return button.into_any_element();
-    }
     let (click, menu) = (workspace.clone(), workspace.clone());
     let tooltip =
         Tooltip::new("Change Session").shortcut(crate::actions::shortcut("session.switch", cx));

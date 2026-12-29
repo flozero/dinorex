@@ -4,11 +4,15 @@ use super::{Args, copy_mode};
 use crate::core::Core;
 use crate::failure;
 use crate::keymap::{self, Key};
+use crate::palette::{Commands, GoToFolder, PaneToTab, TabToSession};
 use crate::panes::split_around;
 use crate::workspace::{Named, Workspace, side};
 use dinorex_term_view::TerminalView;
-use dinorex_ui::{Notice, NoticeKind, Settings};
-use gpui::{App, ClipboardItem, Context, Focusable, Window};
+use dinorex_ui::{Notice, NoticeKind};
+use gpui::{
+    App, ClipboardEntry, ClipboardItem, Context, ExternalPaths, Focusable, PathPromptOptions,
+    Window,
+};
 use rex_client::{BlockId, Input, KeyAction, SessionId, Toward};
 use serde_json::json;
 
@@ -16,6 +20,11 @@ type Cx<'a, 'b> = &'a mut Context<'b, Workspace>;
 type WhyNot = Option<&'static str>;
 
 // App
+
+pub fn toggle_palette(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    let button = w.openers.commands.clone();
+    w.toggle_page(Commands, Some(button), window, cx);
+}
 
 pub fn restart_server(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
     let core = w.core().clone();
@@ -112,15 +121,10 @@ pub fn select_session(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
     }
 }
 
-/// With a bar, only the session button shows the name, and only for the session on screen.
 pub fn rename_session(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
-    let Some(session) = w.current_session() else {
-        return;
-    };
-    if !Settings::get(cx).toolbar_placement.is_sidebar() {
-        w.show_session(&session, cx);
+    if let Some(session) = w.current_session() {
+        w.start_rename(Named::Session(session), window, cx);
     }
-    w.start_rename(Named::Session(session), window, cx);
 }
 
 pub fn collapse(w: &mut Workspace, args: &Args, collapsed: bool, cx: Cx) {
@@ -145,6 +149,12 @@ pub fn no_room_for_session(w: &Workspace, forward: bool, cx: &App) -> WhyNot {
 }
 
 // Tabs
+
+pub fn move_tab_to_session(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    if let Some(page) = TabToSession::new(w, cx) {
+        w.open_page(page, window, cx);
+    }
+}
 
 pub fn new_tab(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
     match w.current_session() {
@@ -266,6 +276,46 @@ pub fn rename_pane(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
         let pane = Named::Pane(session.clone(), block.clone());
         w.start_rename(pane, window, cx);
     });
+}
+
+pub fn move_pane_to_tab(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    if let Some(page) = PaneToTab::new(w, cx) {
+        w.open_page(page, window, cx);
+    }
+}
+
+pub fn go_to_directory(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    if let Some(page) = GoToFolder::new(w, window, cx) {
+        w.toggle_page(page, None, window, cx);
+    }
+}
+
+/// The dialog of the desktop. Its files go to the terminal as if they were dropped there.
+pub fn insert_file(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    let Some(terminal) = w.terminal(cx) else {
+        return;
+    };
+    let paths = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: Some("Insert".into()),
+    });
+    cx.spawn(async move |_, cx| {
+        let paths = match paths.await {
+            Ok(Ok(Some(paths))) => paths,
+            Ok(Err(error)) => {
+                eprintln!("dinorex: the file dialog does not open: {error}");
+                return cx.update(|cx| failure::say("The file dialog does not open.", cx));
+            }
+            _ => return,
+        };
+        let files = ClipboardItem {
+            entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths(paths.into()))],
+        };
+        terminal.update(cx, |terminal, cx| terminal.drop_item(files, cx));
+    })
+    .detach();
 }
 
 pub fn unknown_key(args: &Args, _: &Workspace, _: &App) -> WhyNot {

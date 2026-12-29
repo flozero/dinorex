@@ -13,13 +13,12 @@ mod keymap;
 mod live;
 mod menu;
 mod options;
+mod palette;
 mod panes;
 mod prompts;
 mod remote;
-mod rename_field;
 mod reorder;
 mod server_view;
-mod session_popup;
 mod shell;
 mod sidebar;
 mod tab_parts;
@@ -82,6 +81,7 @@ fn open(memory: Memory, folder: Option<PathBuf>, cx: &mut App) {
             keymap::start(&core, keymap::own_path(), cx);
             remote::start(&core, cx);
             prompts::start(&core, cx);
+            palette::recent_paths::init(memory.recent_paths.clone(), cx);
             windows::restore(core, memory, cx)
         }
         Err(error) => {

@@ -1,7 +1,7 @@
 //! What the user hears when the server refuses something.
 
 use dinorex_ui::{Notice, NoticeKind};
-use gpui::App;
+use gpui::{App, SharedString};
 use rex_client::Error;
 
 /// Shows the error in the window used last.
@@ -10,6 +10,12 @@ pub fn tell(error: &Error, cx: &mut App) {
         return;
     }
     crate::shell::notify(notice(error), cx);
+}
+
+/// Shows why an action did nothing.
+pub fn say(why: impl Into<SharedString>, cx: &mut App) {
+    let notice = Notice::new(NoticeKind::Error, "Action Failed");
+    crate::shell::notify(notice.detail(why), cx);
 }
 
 pub fn notice(error: &Error) -> Notice {

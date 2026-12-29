@@ -35,6 +35,14 @@ impl<'a> Keyboard<'a> {
         }
     }
 
+    pub fn folder(&self) -> &Path {
+        &self.server.folder
+    }
+
+    pub fn socket(&self) -> PathBuf {
+        self.server.socket()
+    }
+
     fn file(&self) -> PathBuf {
         self.server.folder.join("config/shortcuts.json")
     }
@@ -74,10 +82,11 @@ impl<'a> Keyboard<'a> {
 
     /// What was typed on the last line of the focused pane, that runs `cat` or a shell.
     pub fn text(&mut self) -> String {
-        let (_, pane) = self.panes();
-        let screen = self
-            .rex
-            .call_block(&self.session, &pane, "format", json!({}));
+        let pane = |workspace: &mut Workspace, _: &mut _, cx: &mut Context<Workspace>| {
+            workspace.current_pane(cx).unwrap()
+        };
+        let (session, pane) = self.app.workspace(0, pane);
+        let screen = self.rex.call_block(&session, &pane, "format", json!({}));
         let screen = screen.wait().unwrap();
         let line = screen["content"].as_str().unwrap().trim_end();
         let line = line.lines().next_back().unwrap_or_default();
@@ -160,7 +169,7 @@ fn the_default_shortcuts_of_tabs_and_sessions(cx: &mut TestAppContext) {
     assert_ne!(new.as_ref(), Some(&test.session));
     test.press("alt-k");
     let is_open = |test: &mut Keyboard| {
-        let open = |workspace: &mut Workspace| workspace.sessions_are_open();
+        let open = |workspace: &mut Workspace| workspace.is_picking("sessions");
         test.app.workspace(0, |workspace, _, _| open(workspace))
     };
     assert!(is_open(&mut test));
