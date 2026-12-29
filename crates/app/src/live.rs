@@ -18,6 +18,7 @@ mod floating;
 mod held_keys;
 mod hints;
 mod keys;
+mod links;
 mod palette;
 mod quick_terminal;
 mod remote;

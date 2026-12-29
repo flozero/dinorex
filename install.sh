@@ -15,10 +15,12 @@ cat > "$HOME/.local/share/applications/dinorex.desktop" <<EOF
 Type=Application
 Name=dinorex
 Comment=Terminals and sessions of the Rex server
-Exec=$HOME/.local/bin/dinorex
+Exec=$HOME/.local/bin/dinorex %u
 Icon=utilities-terminal
 Terminal=false
 Categories=Development;
+MimeType=x-scheme-handler/rex;
 StartupWMClass=dinorex
 EOF
+update-desktop-database -q "$HOME/.local/share/applications" || true
 echo "dinorex is in the launcher."

@@ -142,6 +142,7 @@ pub const ACTIONS: &[Action] = &[
     action("session.next", "Next Session", Category::Session, "cycle forward down", |w, _, _, cx| w.step_session(true, cx)).needs(&[AllTabs, Sessions]).repeats(),
     action("session.previous", "Previous Session", Category::Session, "cycle back up", |w, _, _, cx| w.step_session(false, cx)).needs(&[AllTabs, Sessions]).repeats(),
     action("session.rename", "Rename Session", Category::Session, "name title label", rename_session).needs(&[Server, AllTabs, Session]).opens_page(),
+    action("dinorex.session.copy_link", "Copy Session Link", Category::Session, "rex url address clipboard share", copy_session_link).needs(&[Session]),
     action("session.close", "Close Session", Category::Session, "delete remove end kill", |w, _, window, cx| w.close_current_session(window, cx)).needs(&[Server, AllTabs, Session]).asks(),
     action("session.undo_close", "Undo Close", Category::Session, "reopen restore back last tab pane session", |w, _, _, cx| w.undo_close(cx)).needs(&[Server]),
     action("session.refresh", "Refresh Sessions", Category::Session, "reload read again sync", |w, _, _, cx| w.core().read(cx).rex().refresh()),
@@ -154,6 +155,7 @@ pub const ACTIONS: &[Action] = &[
 
     // Tab
     action("client.tab.new", "New Tab", Category::Tab, "create add open", new_tab).needs(&[Server, AllTabs]),
+    action("dinorex.tab.copy_link", "Copy Tab Link", Category::Tab, "rex url address clipboard share", copy_tab_link).needs(&[Tab]),
     action("client.tab.close", "Close Tab", Category::Tab, "remove end", |w, _, window, cx| w.close_current_tabs(window, cx)).needs(&[Server, Tab]).asks(),
     action("client.tab.close_others", "Close Other Tabs", Category::Tab, "keep only this", |w, _, window, cx| w.close_other_tabs(window, cx)).needs(&[Server, AllTabs, Tab, Tabs]).asks(),
     action("client.tab.rename", "Rename Tab", Category::Tab, "name title label", rename_tab).needs(&[Server, AllTabs, Tab]).opens_page(),

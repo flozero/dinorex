@@ -117,7 +117,7 @@ fn a_file_address_of_this_machine_is_a_file() {
 
 #[test]
 fn only_addresses_that_are_safe_to_open_are_links() {
-    for address in ["https://a.b", "HTTP://a.b", "mailto:me@a.b"] {
+    for address in ["https://a.b", "HTTP://a.b", "mailto:me@a.b", "rex://tab/1"] {
         for text in [address.to_owned(), marked(address)] {
             let target = first_link(&text).unwrap().target;
             assert_eq!(target, Target::Address(address.into()), "{text:?}");

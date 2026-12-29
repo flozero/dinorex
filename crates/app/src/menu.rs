@@ -217,6 +217,8 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
             item("dinorex.tab.merge", "Move into Current Tab"),
             item("client.tab.move_to_new_window", "Move Tab to New Window"),
             Item::Line,
+            item("dinorex.tab.copy_link", "Copy Tab Link"),
+            Item::Line,
             item("client.tab.close", "Close Tab"),
             item("client.tab.close_others", "Close Other Tabs"),
         ],
@@ -242,6 +244,8 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
                 ]);
             }
             items.extend([
+                item("dinorex.session.copy_link", "Copy Session Link"),
+                Item::Line,
                 item("session.close", "Close Session"),
                 Item::Line,
                 item("client.settings", "Settings…"),

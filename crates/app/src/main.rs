@@ -32,6 +32,7 @@ mod remote;
 mod reorder;
 mod request;
 mod reveal;
+mod rex_link;
 mod server_view;
 mod settings;
 mod shell;
