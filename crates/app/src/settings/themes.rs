@@ -1,11 +1,12 @@
 //! The themes on their page: a sample of each one, and what can be done with their files.
 
-use super::controls::change;
+use super::controls::{change, theme_setting};
 use super::files::{open_file, short};
 use super::screen::{Question, Screen};
 use super::theme_editor::ThemeEditor;
 use dinorex_ui::controls::{button, card, card_section, setting_row};
 use dinorex_ui::settings::list::{Page, Setting};
+use dinorex_ui::settings::reset_setting;
 use dinorex_ui::themes::{ThemeFile, free_name, remove_theme, themes_folder};
 use dinorex_ui::{PillKind, Settings, TerminalColors, TextRole, Theme, Themes, Typography};
 use gpui::{
@@ -92,6 +93,19 @@ pub fn preview(colors: &TerminalColors) -> gpui::Div {
         .child(line([(ansi[5], 16.), (ansi[6], 22.), (colors.cursor, 5.)]))
 }
 
+/// Goes back to the default theme where this one was chosen.
+fn leave(theme: &str, cx: &mut App) -> Result<(), String> {
+    let settings = Settings::get(cx);
+    let (light, dark) = (settings.light_theme == theme, settings.dark_theme == theme);
+    if light {
+        reset_setting(theme_setting(false), cx)?;
+    }
+    if dark {
+        reset_setting(theme_setting(true), cx)?;
+    }
+    Ok(())
+}
+
 impl Screen {
     /// What can be done with the theme on screen, and with the folder of the user.
     pub(super) fn theme_files(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -162,7 +176,7 @@ impl Screen {
             text: "Its file is deleted.".into(),
             button: "Remove".into(),
             act: Rc::new(move |_, cx| {
-                if let Err(problem) = remove_theme(&theme) {
+                if let Err(problem) = remove_theme(&theme).and_then(|()| leave(&theme.name, cx)) {
                     // It fails when the window has closed.
                     let _ = screen.update(cx, |screen, cx| {
                         screen.problem = Some(problem.into());
