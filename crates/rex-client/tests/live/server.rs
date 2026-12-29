@@ -178,6 +178,25 @@ impl Proxy {
         *self.fate.lock().unwrap() = Fate::CutAfter(messages, lost);
     }
 
+    /// Whether the message of `cut_after` came.
+    pub fn was_cut(&self) -> bool {
+        !matches!(*self.fate.lock().unwrap(), Fate::CutAfter(..))
+    }
+
+    /// Cuts nothing any more. Returns `was_cut`.
+    pub fn cut_no_more(&self) -> bool {
+        let mut fate = self.fate.lock().unwrap();
+        !matches!(
+            std::mem::replace(&mut *fate, Fate::Arrives),
+            Fate::CutAfter(..)
+        )
+    }
+
+    /// How many connections came since the last `cut`.
+    pub fn connections(&self) -> usize {
+        self.streams.lock().unwrap().len() / 2
+    }
+
     /// Cuts every connection without a word, as a network does.
     pub fn cut(&self) {
         for stream in self.streams.lock().unwrap().drain(..) {

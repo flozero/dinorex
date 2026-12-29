@@ -26,16 +26,19 @@ impl Rex {
         before: Option<&WindowId>,
         focus: bool,
     ) -> Result<()> {
-        let view = self.session(from)?;
+        let mut windows = windows.to_vec();
+        let mut ids: Vec<_> = windows.iter_mut().map(|window| &mut window.0).collect();
+        let view = self.session_with(from, &mut ids)?;
         self.chained([from, to], |chain| {
             chain.repair().focus_again([from, to])?;
-            for window in windows {
+            for window in &windows {
                 let next = next_window(&view, window);
                 if from == to {
                     chain.move_window(from, window, before)?;
                     chain.repair().move_window(from, window, next.as_ref())?;
                 } else {
-                    chain.transfer_window(from, window, to, before, focus)?;
+                    let moved = view.window(window).ok_or(Error::Unknown("window"))?;
+                    chain.move_to_session(from, moved.clone(), to, before, focus)?;
                     chain
                         .repair()
                         .transfer_back(to, window, from, next.as_ref())?;
@@ -58,18 +61,19 @@ impl Rex {
         before: Option<&WindowId>,
         focus: bool,
     ) -> Result<WindowId> {
-        let block = &self.known(block);
-        let view = self.session(from)?;
+        let block = &mut block.clone();
+        let view = self.session_with(from, &mut [&mut block.0])?;
         let origin = Origin::of(&view, block)?;
         self.chained([from, to], |chain| {
             chain.repair().focus_again([from, to])?;
-            let window = chain.take_out(from, block, &origin, focus)?;
+            let moved = chain.take_out(from, &origin, focus)?;
+            let window = moved.id.clone();
             match from == to {
                 true if before.is_some() || origin.is_alone() => {
                     chain.move_window(from, &window, before)?;
                 }
                 true => {}
-                false => chain.transfer_window(from, &window, to, before, focus)?,
+                false => chain.move_to_session(from, moved, to, before, focus)?,
             }
             Ok(window)
         })
@@ -83,14 +87,15 @@ impl Rex {
         to: &SessionId,
         place: &Place,
     ) -> Result<()> {
-        let block = &self.known(block);
-        let view = self.session(from)?;
+        let block = &mut block.clone();
+        let view = self.session_with(from, &mut [&mut block.0])?;
         let origin = Origin::of(&view, block)?;
         self.chained([from, to], |chain| {
             if from != to {
                 chain.repair().focus_again([from, to])?;
-                let window = chain.take_out(from, block, &origin, false)?;
-                chain.transfer_window(from, &window, to, None, false)?;
+                let moved = chain.take_out(from, &origin, false)?;
+                let window = moved.id.clone();
+                chain.move_to_session(from, moved, to, None, false)?;
                 chain
                     .repair()
                     .transfer_back(to, &window, from, origin.next.as_ref())?;
@@ -109,10 +114,12 @@ impl Rex {
         to: &SessionId,
         place: &Place,
     ) -> Result<()> {
-        let view = self.session(from)?;
+        let mut windows = windows.to_vec();
+        let mut ids: Vec<_> = windows.iter_mut().map(|window| &mut window.0).collect();
+        let view = self.session_with(from, &mut ids)?;
         self.session(to)?;
         let mut moved = Vec::new();
-        for id in windows {
+        for id in &windows {
             let window = view.window(id).ok_or(Error::Unknown("window"))?;
             main_layout(window)?;
             moved.push(window);
@@ -121,7 +128,7 @@ impl Rex {
             chain.repair().focus_again([from, to])?;
             if from != to {
                 for window in &moved {
-                    chain.transfer_window(from, &window.id, to, None, false)?;
+                    chain.move_to_session(from, Window::clone(window), to, None, false)?;
                     let next = next_window(&view, &window.id);
                     chain
                         .repair()
@@ -222,22 +229,18 @@ impl Rex {
 
     /// Gives a block a window of its own at the end of its session, if it shares one.
     ///
-    /// The server only makes windows around new blocks: a stand-in opens the window.
-    fn take_out(
-        &self,
-        session: &SessionId,
-        block: &BlockId,
-        origin: &Origin,
-        focus: bool,
-    ) -> Result<WindowId> {
+    /// The server only makes windows around new blocks: a stand-in opens the window. Returns the
+    /// window as it is then: the state can show it later, or already with another id.
+    fn take_out(&self, session: &SessionId, origin: &Origin, focus: bool) -> Result<Window> {
         if origin.is_alone() {
             return Ok(origin.window.clone());
         }
+        let block = &origin.pane.id;
         let (window, beside) = self.new_window(session, &stand_in(), focus)?;
         self.put_beside(session, block, &beside)?;
         self.repair().put_back(session, block, &origin.home)?;
         self.drop_stand_in(session, &beside)?;
-        Ok(window)
+        Ok(self.window_of_one(window, origin.pane.clone()))
     }
 
     fn put_back(&self, session: &SessionId, block: &BlockId, home: &Home) -> Result<()> {

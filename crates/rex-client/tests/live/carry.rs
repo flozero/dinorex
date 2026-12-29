@@ -58,12 +58,10 @@ impl Scene {
         scene
     }
 
-    /// Waits until the server has answered everything.
+    /// Waits until the server has answered everything, on a connection that works.
     fn settle(&self) {
-        std::thread::sleep(Duration::from_millis(300));
-        self.client.wait("the real ids", |state| {
-            let mut blocks = state.sessions.iter().flat_map(|session| session.blocks());
-            !blocks.any(|block| block.id.is_pending())
+        self.client.wait("the end", |state| {
+            state.is_connected() && state.sessions.iter().all(|session| session.settled)
         });
     }
 
@@ -139,7 +137,9 @@ fn a_pane_goes_to_a_new_window_with_its_program() {
 
     let window = rex.carry_block_out(a, &moved, a, None, true).unwrap();
     let shown = scene.client.view(a);
-    assert_eq!(shown.active().unwrap().id, window);
+    // The answer can be there already.
+    let active = shown.active().unwrap().id.clone();
+    assert!(active == window || rex.made_window(&window) == Made::As(active));
     assert_eq!(shown.blocks().count(), 4, "the stand-in does not show");
     scene.check(scene.shown());
 
@@ -345,6 +345,9 @@ fn a_floating_pane_is_not_its_whole_window() {
         "layout": {"block": {"flavor": SHELL_FLAVOR, "options": {"command": ["cat"]}}},
     });
     rex.call("session.new_layer", layer).wait().unwrap();
+    scene.client.wait("the floating pane", |state| {
+        state.session(a).unwrap().windows[1].layers.len() == 2
+    });
     scene.settle();
     let view = scene.client.view(a);
     let floating = view.windows[1].layers[1].blocks[0].id.clone();
@@ -372,6 +375,30 @@ fn a_floating_pane_is_not_its_whole_window() {
     assert!(scene.failures().is_empty());
 }
 
+#[test]
+#[ignore = "needs the rex command"]
+fn the_first_ids_still_work_after_the_answer() {
+    let scene = Scene::new();
+    let (rex, a, b) = (scene.rex(), &scene.a, &scene.b);
+    let cat = BlockSpec::command(&["cat"]);
+    let (window, near) = rex.new_window(a, &cat, false).unwrap();
+    let far = rex.split(a, &beside(&near)).unwrap();
+    scene.settle();
+    rex.transfer_window(a, &window, b, None, true).unwrap();
+    scene.check(scene.shown());
+    assert_eq!(scene.blocks(b).len(), 2);
+    assert!(rex.focus_toward(b, &far, Toward::Left, false).unwrap());
+    rex.swap_blocks(b, &near, &far).unwrap();
+    rex.carry_windows(b, std::slice::from_ref(&window), a, None, true)
+        .unwrap();
+    scene.check(scene.shown());
+    let into = place(Anchor::Block(scene.first_ids[b][0].clone()), Side::After);
+    rex.carry_windows_into(a, &[window], b, &into).unwrap();
+    scene.check(scene.shown());
+    assert_eq!(scene.blocks(b)[0].len(), 4);
+    assert!(scene.failures().is_empty());
+}
+
 /// Cuts the connection at each request of a carry, before the server gets it or before its
 /// answer. Everything must then be as before, or at its new place.
 #[track_caller]
@@ -391,15 +418,21 @@ fn check_cuts(carry: impl Fn(&Scene)) {
         let mut cuts = 0;
         for message in 0.. {
             let before = panes(&scene);
+            let connections = scene.proxy.connections();
             scene.proxy.cut_after(message, lost);
             carry(&scene);
-            std::thread::sleep(Duration::from_millis(100));
-            // Not for what follows, if it was a longer way than that.
-            scene.proxy.cut_after(usize::MAX, lost);
-            let is_cut = !scene.client.rex.state().is_connected() || !scene.failures().is_empty();
-            scene.client.wait("the end", |state| {
-                state.is_connected() && state.sessions.iter().all(|session| session.settled)
+            scene.client.wait("the end or the cut", |state| {
+                scene.proxy.was_cut() || state.sessions.iter().all(|session| session.settled)
             });
+            // Not for what follows, if the carry has fewer messages than that.
+            let is_cut = scene.proxy.cut_no_more();
+            if is_cut {
+                // The client only knows it a moment later.
+                scene.client.wait("the next connection", |_| {
+                    scene.proxy.connections() > connections
+                });
+            }
+            scene.settle();
             scene.check(scene.shown());
             let now = panes(&scene);
             let count = now.concat().matches("block:").count();
