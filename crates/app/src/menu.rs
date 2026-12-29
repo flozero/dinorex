@@ -52,6 +52,7 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
             let zoom = if zoomed { "pane.restore" } else { "pane.zoom" };
             vec![
                 item("pane.rename", true),
+                item("pane.clear", true),
                 item("pane.reset", true),
                 Item::Line,
                 item("pane.split.right", true),

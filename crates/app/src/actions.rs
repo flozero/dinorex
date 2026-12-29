@@ -4,7 +4,9 @@
 
 use crate::session_popup;
 use crate::workspace::{Named, Workspace};
-use dinorex_term_view::{Copy, CopyLink, OpenLink, Paste};
+use dinorex_term_view::{
+    Copy, CopyLink, DecreaseAllFontSizes, IncreaseAllFontSizes, OpenLink, Paste, ResetAllFontSizes,
+};
 use dinorex_ui::Settings;
 use gpui::{App, Context, InteractiveElement, KeyBinding, KeyDownEvent, SharedString, Window};
 use rex_client::Toward::{self, Down, Left, Right, Up};
@@ -107,6 +109,7 @@ pub const ACTIONS: &[Action] = &[
     // Floating windows come later: menus show it disabled.
     action("pane.float", "Float Pane", &[], |_, _, _| {}),
     action("pane.rename", "Rename Pane", &[], rename_pane),
+    action("pane.clear", "Clear Terminal", &[], |w, _, cx| w.with_pane(cx, Workspace::clear_pane)),
     action("pane.reset", "Reset Terminal", &[], |w, _, cx| w.with_pane(cx, Workspace::reset_pane)),
     action("pane.copy_id", "Copy Block ID", &[], |w, _, cx| w.with_pane(cx, |w, _, block, cx| w.copy_pane_id(block, cx))),
     action("pane.close", "Close Pane", &["alt-w"], |w, window, cx| w.close_current_pane(window, cx)).once(),
@@ -115,6 +118,9 @@ pub const ACTIONS: &[Action] = &[
     // Their shortcuts are in the terminal view, which gets the key first.
     action("terminal.copy", "Copy", &[], |w, window, cx| to_terminal(w, &Copy, window, cx)),
     action("terminal.paste", "Paste", &[], |w, window, cx| to_terminal(w, &Paste, window, cx)),
+    action("terminal.increase_all_font_sizes", "Increase Font Size in All Panes", &[], |w, window, cx| to_terminal(w, &IncreaseAllFontSizes, window, cx)),
+    action("terminal.decrease_all_font_sizes", "Decrease Font Size in All Panes", &[], |w, window, cx| to_terminal(w, &DecreaseAllFontSizes, window, cx)),
+    action("terminal.reset_all_font_sizes", "Reset Font Size in All Panes", &[], |w, window, cx| to_terminal(w, &ResetAllFontSizes, window, cx)),
     // About the link of the menu over the text.
     action("terminal.open_link", "Open Link", &[], |w, window, cx| to_terminal(w, &OpenLink, window, cx)),
     action("terminal.copy_link", "Copy Link", &[], |w, window, cx| to_terminal(w, &CopyLink, window, cx)),

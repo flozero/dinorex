@@ -3,17 +3,18 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dinorex_term::{CursorDefaults, Frame, Status, Terminal};
-use dinorex_ui::{Settings, TerminalColors, Theme};
+use dinorex_term::{CursorDefaults, Frame, ScrollTo, Status, Terminal};
+use dinorex_ui::{TerminalColors, Theme};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, ParentElement, Pixels,
-    Point, Render, Styled, Subscription, Task, Window, canvas, div, prelude::*, px,
+    Point, Render, Styled, Subscription, Task, Window, canvas, div, prelude::*,
 };
 use rex_client::{BlockEvent, BlockId, Input, Rex, SessionId};
 
 use crate::actions::*;
 use crate::blink::Blink;
 use crate::clipboard::Steps;
+use crate::font_size;
 use crate::grid::{Grid, Padding};
 use crate::images::ImageCache;
 use crate::leader::{leader, set_leader};
@@ -69,8 +70,8 @@ pub struct TerminalView {
     pub(crate) inactive: bool,
     pub(crate) moving: bool,
     pub(crate) padding: Option<Padding>,
-    /// Points added to the size of the settings.
-    font_change: f32,
+    /// Points added to the size of the text, in this pane only.
+    pub(crate) font_change: f32,
     /// The program was told that it has the focus.
     told_focus: bool,
     /// When we last asked for the block.
@@ -150,6 +151,7 @@ impl TerminalView {
                 view.rows.clear();
                 cx.notify();
             }),
+            Self::follow_font_size(cx),
         ];
         let mut view = TerminalView {
             rex: rex.clone(),
@@ -276,6 +278,16 @@ impl TerminalView {
         &self.frame.title
     }
 
+    /// Moves the view through the scrollback, up if negative.
+    pub fn scroll_lines(&mut self, lines: f64, cx: &mut Context<Self>) {
+        self.scroll_to(ScrollTo::Lines(lines), cx);
+    }
+
+    /// The same by pages: 0.5 is half a page.
+    pub fn scroll_pages(&mut self, pages: f64, cx: &mut Context<Self>) {
+        self.scroll_to(ScrollTo::Pages(pages), cx);
+    }
+
     pub fn has_selection(&self) -> bool {
         self.frame.has_selection
     }
@@ -334,21 +346,6 @@ impl TerminalView {
         }
     }
 
-    pub(crate) fn font_size(&self, cx: &App) -> Pixels {
-        let size = Settings::get(cx).terminal_font_size + px(self.font_change);
-        size.clamp(px(1.0), px(255.0))
-    }
-
-    /// Changes the size of the text of this pane, in points.
-    pub(crate) fn change_font_size(&mut self, points: f32, cx: &mut Context<Self>) {
-        let before = self.font_size(cx);
-        self.font_change += points;
-        if self.font_size(cx) == before {
-            self.font_change -= points;
-        }
-        cx.notify();
-    }
-
     fn frame_arrived(&mut self, cx: &mut Context<Self>) {
         self.watch_status(cx);
         cx.notify();
@@ -403,10 +400,10 @@ impl Render for TerminalView {
             .on_action(cx.listener(|view, _: &DecreaseFontSize, _, cx| {
                 view.change_font_size(-1.0, cx);
             }))
-            .on_action(cx.listener(|view, _: &ResetFontSize, _, cx| {
-                view.font_change = 0.0;
-                cx.notify();
-            }))
+            .on_action(cx.listener(|view, _: &ResetFontSize, _, cx| view.reset_font_size(cx)))
+            .on_action(|_: &IncreaseAllFontSizes, _, cx| font_size::change_all(1.0, cx))
+            .on_action(|_: &DecreaseAllFontSizes, _, cx| font_size::change_all(-1.0, cx))
+            .on_action(|_: &ResetAllFontSizes, _, cx| font_size::reset_all(cx))
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
             .on_modifiers_changed(cx.listener(Self::modifiers_changed))

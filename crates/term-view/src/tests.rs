@@ -384,3 +384,19 @@ fn a_terminal_that_failed_can_be_opened_again(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     side.wait(cx, |view| !view.has_failed());
 }
+
+#[gpui::test]
+fn the_size_of_all_panes_adds_to_the_one_of_a_pane(cx: &mut TestAppContext) {
+    let ([one, two], cx) = open(["", ""], cx);
+    let size = |side: &Side, cx: &mut VisualTestContext| {
+        side.view
+            .read_with(cx, |view, cx| view.font_size(cx).as_f32())
+    };
+    let start = size(&one, cx);
+    cx.simulate_keystrokes("ctrl-= ctrl-alt-= ctrl-alt-=");
+    assert_eq!((size(&one, cx), size(&two, cx)), (start + 3., start + 2.));
+    cx.simulate_keystrokes("ctrl-alt-0");
+    assert_eq!((size(&one, cx), size(&two, cx)), (start + 1., start));
+    cx.simulate_keystrokes("ctrl-0");
+    assert_eq!(size(&one, cx), start);
+}

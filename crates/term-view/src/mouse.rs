@@ -291,7 +291,7 @@ impl TerminalView {
         self.scroll_to(ScrollTo::Bottom, cx);
     }
 
-    fn scroll_to(&mut self, to: ScrollTo, cx: &mut Context<Self>) {
+    pub(crate) fn scroll_to(&mut self, to: ScrollTo, cx: &mut Context<Self>) {
         self.glide.stop();
         self.terminal.scroll(to);
         self.show_scrollbar(cx);

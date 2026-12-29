@@ -25,6 +25,9 @@ actions!(
         IncreaseFontSize,
         DecreaseFontSize,
         ResetFontSize,
+        IncreaseAllFontSizes,
+        DecreaseAllFontSizes,
+        ResetAllFontSizes,
     ]
 );
 
@@ -46,5 +49,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-+", IncreaseFontSize, context),
         KeyBinding::new("ctrl--", DecreaseFontSize, context),
         KeyBinding::new("ctrl-0", ResetFontSize, context),
+        KeyBinding::new("ctrl-alt-=", IncreaseAllFontSizes, context),
+        KeyBinding::new("ctrl-alt-+", IncreaseAllFontSizes, context),
+        KeyBinding::new("ctrl-alt--", DecreaseAllFontSizes, context),
+        KeyBinding::new("ctrl-alt-0", ResetAllFontSizes, context),
     ]);
 }
