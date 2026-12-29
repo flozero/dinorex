@@ -166,6 +166,16 @@ fn actions_show_what_the_server_does() {
         rex.move_block(&id, &moved, &anchor, Direction::Vertical, Side::Before)
             .unwrap();
     });
+    check(&client, &id, "pane to a new window", |rex, view| {
+        let (moved, first) = (block_at(view, 0, 0), &view.windows[0].id);
+        rex.move_block_to_new_window(&id, &moved, Some(first), true)
+            .unwrap();
+    });
+    check(&client, &id, "back to its window", |rex, view| {
+        let (moved, anchor) = (block_at(view, 0, 0), block_at(view, 1, 0));
+        rex.move_block(&id, &moved, &anchor, Direction::Vertical, Side::Before)
+            .unwrap();
+    });
     check(&client, &id, "close pane", |rex, view| {
         let focused = view.active().unwrap().focused_block.clone().unwrap();
         rex.close_block(&id, &focused, undo).unwrap();
@@ -279,4 +289,50 @@ fn a_closed_pane_comes_back_with_its_program() {
     let details = rex.describe_block(&session, &first).wait().unwrap();
     assert!(details.block.is_terminal());
     assert!(details.api["methods"]["resize"].is_object());
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_pane_goes_to_a_new_window_with_its_program() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    let rex = &client.rex;
+    let (session, first) = client.session("a", &BlockSpec::command(&["cat"]));
+    let moved = rex.split(&session, &beside(&first)).unwrap();
+    client.wait("the pane", |state| {
+        let view = state.session(&session).unwrap();
+        !view.blocks().any(|block| block.id.is_pending())
+    });
+    let Made::As(moved) = rex.made_block(&moved) else {
+        panic!("not made");
+    };
+    let programs = rex.processes(&session, &moved).wait().unwrap();
+    let mut terminal = rex.open_terminal(&session, &moved).unwrap();
+    assert!(matches!(next(&mut terminal), TerminalOutput::Snapshot(_)));
+
+    let window = rex
+        .move_block_to_new_window(&session, &moved, None, true)
+        .unwrap();
+    let shown = client.view(&session);
+    assert_eq!(shown.windows.len(), 2);
+    assert_eq!(shown.active().unwrap().id, window);
+    assert_eq!(shown.blocks().count(), 2, "the stand-in does not show");
+    client.wait("the window", |_| {
+        matches!(rex.made_window(&window), Made::As(_))
+    });
+    std::thread::sleep(Duration::from_millis(200));
+
+    let view = client.server_view(&session);
+    let blocks: Vec<_> = view.blocks().map(|block| block.id.clone()).collect();
+    assert_eq!(blocks, [first, moved.clone()]);
+    let after = rex.processes(&session, &moved).wait().unwrap();
+    assert_eq!(after.child.unwrap().pid, programs.child.unwrap().pid);
+    // The same stream still shows what is typed.
+    rex.input(&session, &moved, &Input::Text("alive".into()))
+        .unwrap();
+    assert!(!matches!(next(&mut terminal), TerminalOutput::Ended(_)));
+    assert!(
+        rex.undo_close().wait().is_err(),
+        "the stand-in cannot return"
+    );
 }

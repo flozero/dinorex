@@ -1,11 +1,14 @@
 //! Moving and resizing panes, windows and sessions.
 
+use std::time::Duration;
+
 use serde_json::json;
 
 use crate::change::Change;
 use crate::ids::*;
 use crate::layout::{Anchor, Place};
 use crate::rex::Rex;
+use crate::spec::BlockSpec;
 use crate::view::{Content, Direction, Node, Side};
 use crate::{Error, Result};
 
@@ -57,7 +60,9 @@ impl Rex {
             "side": side,
             "ratio": RATIO,
         });
-        let op = self.op("session.move_block", payload);
+        let mut op = self.op("session.move_block", payload);
+        // The server closes and moves whole windows out of this order.
+        op.hold = true;
         let change = Change::MoveBlock {
             block: block.clone(),
             place: Place {
@@ -69,6 +74,37 @@ impl Rex {
             split: SplitId(pending("split", op.id)),
         };
         self.act_op(session, Some(change), op)
+    }
+
+    /// Moves a block to a new window of its session, just before another window or to the end.
+    /// Its program goes on running. Returns the pending id of the window.
+    ///
+    /// The server only makes windows around new blocks: a stand-in opens the window, and closes
+    /// for good once the block is there.
+    pub fn move_block_to_new_window(
+        &self,
+        session: &SessionId,
+        block: &BlockId,
+        before: Option<&WindowId>,
+        focus: bool,
+    ) -> Result<WindowId> {
+        let view = self.session(session)?;
+        view.block(&self.known(block))
+            .ok_or(Error::Unknown("block"))?;
+        let nothing = BlockSpec::command(&["true"]);
+        let (window, stand_in) = self.new_window(session, &nothing, focus)?;
+        self.move_block(
+            session,
+            block,
+            &stand_in,
+            Direction::Horizontal,
+            Side::After,
+        )?;
+        self.close_block(session, &stand_in, Duration::ZERO)?;
+        if before.is_some() {
+            self.move_window(session, &window, before)?;
+        }
+        Ok(window)
     }
 
     pub fn swap_blocks(&self, session: &SessionId, one: &BlockId, two: &BlockId) -> Result<()> {
