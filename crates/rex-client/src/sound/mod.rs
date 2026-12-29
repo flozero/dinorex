@@ -17,6 +17,7 @@ use crate::view::or_default;
 use crate::{Error, Result};
 pub use device::Device;
 use line::Line;
+pub(crate) use line::Sounds;
 
 /// The user was asked, and wants this computer to be heard on the server. Make one only then:
 /// nothing else opens a microphone.
@@ -101,10 +102,12 @@ impl Kind {
     }
 }
 
-/// The microphone of a server's session. Dropping it gives it back, and closes ours.
+/// The microphone of a server's session. Dropping it closes ours, and the last one gives it back.
+/// Asking again for the same session gives the same microphone: each one can close it.
 pub struct Microphone(Line);
 
-/// The speaker of a server's session. Dropping it gives it back, and stops the sound here.
+/// The speaker of a server's session, shared like a [`Microphone`]. Dropping it stops the sound
+/// that it opened.
 pub struct Speaker(Line);
 
 impl Rex {
@@ -125,7 +128,8 @@ impl Rex {
 }
 
 impl Microphone {
-    /// Opens the microphone of this computer. The answer comes when it records.
+    /// Opens the microphone of this computer. The answer comes when it records, or
+    /// [`Error::Cancelled`] when it was closed before: then it never opens.
     pub fn open(&self, _: UserAgreed, device: Device) -> Reply<()> {
         self.0.open(device)
     }
