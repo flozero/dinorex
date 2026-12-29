@@ -1,7 +1,7 @@
 //! The panes of the tab on screen.
 //!
 //! [`PaneArea`] follows the layout of the server and draws a frame for each pane. In a frame, the
-//! header and the [`content`] are views of their own: each draws again only when it changes.
+//! header and the content are views of their own: each draws again only when it changes.
 
 mod content;
 mod divider;
@@ -51,9 +51,11 @@ pub struct PaneArea {
 }
 
 impl PaneArea {
-    pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&workspace, |this, _, cx| this.follow(cx))
-            .detach();
+    pub fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.observe_in(&workspace, window, |this, _, window, cx| {
+            this.follow(window, cx)
+        })
+        .detach();
         let mut this = Self {
             workspace,
             room: Room::default(),
@@ -62,7 +64,7 @@ impl PaneArea {
             drawn: None,
             drag: None,
         };
-        this.follow(cx);
+        this.follow(window, cx);
         this
     }
 
@@ -89,7 +91,7 @@ impl PaneArea {
             .update(cx, |workspace, _| workspace.pane_area = area);
     }
 
-    fn follow(&mut self, cx: &mut Context<Self>) {
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         let workspace = self.workspace.clone();
         let state = workspace.read(cx).core().read(cx).state().clone();
@@ -104,6 +106,7 @@ impl PaneArea {
             .and_then(|session| Some((session, session.active()?)))
             .and_then(|(session, tab)| Some((session, tab, tab.tiled()?.layout.as_ref()?)));
         self.shown = found.map(|(_, tab, _)| tab.id.clone());
+        let mut keyboard = None;
         if let Some((session, tab, layout)) = found {
             if self.tab(&tab.id).is_none() {
                 // A tab made here, which now has the id of the server.
@@ -119,9 +122,16 @@ impl PaneArea {
                 }
             }
             if let Some(panes) = self.tab(&tab.id) {
-                panes.follow(&workspace, &session.id, tab, layout, cx);
+                panes.follow(&workspace, &session.id, tab, layout, window, cx);
+                keyboard = panes.keyboard(tab, cx);
             }
         }
+        for tab in &mut self.tabs {
+            tab.set_visible(Some(&tab.id) == self.shown.as_ref(), window, cx);
+        }
+        workspace.update(cx, |workspace, cx| {
+            workspace.set_keyboard(keyboard, window, cx)
+        });
         self.tabs.retain(|tab| exists(&tab.id));
     }
 
@@ -137,11 +147,12 @@ impl PaneArea {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let pane = tab.pane(&frame.block)?;
-        let state = pane.state.read(cx).clone();
+        let state = pane.content.read(cx).state().clone();
         let metrics = Metrics::get(cx);
         let settings = Settings::get(cx);
         let surfaces = &Theme::get(cx).surfaces;
-        let (fill, border, content_opacity) = match state.focused {
+        // The terminal fades its colors itself.
+        let (fill, border, header_opacity) = match state.focused {
             true => (surfaces.pane, surfaces.pane_border, 1.),
             false => (
                 surfaces
@@ -161,6 +172,7 @@ impl PaneArea {
             .left(left)
             .w(frame.header_width - left - right)
             .h(header)
+            .opacity(header_opacity)
             .child(pane.header.clone().cached(full.clone()));
         let content = div()
             .absolute()
@@ -197,7 +209,7 @@ impl PaneArea {
                 div()
                     .absolute()
                     .size_full()
-                    .opacity(frame.content_opacity * content_opacity)
+                    .opacity(frame.content_opacity)
                     .child(content)
                     .child(header_view),
             )
@@ -306,7 +318,7 @@ impl PaneArea {
         }
         let focused = |frame: &&PaneFrame| {
             let pane = tab.pane(&frame.block);
-            pane.is_some_and(|pane| pane.state.read(cx).focused)
+            pane.is_some_and(|pane| pane.content.read(cx).state().focused)
         };
         let bounds = frames.iter().find(focused)?.bounds;
         let policy = Motion::PaneSplit.transition(settings.animation);
@@ -371,10 +383,10 @@ impl Render for PaneArea {
             let id = tab.id.clone();
             let this = cx.entity();
             // The panes cannot be told in the middle of a drawing.
-            cx.defer(move |cx| {
+            window.defer(cx, move |window, cx| {
                 this.update(cx, |this, cx| {
                     if let Some(tab) = this.tab(&id) {
-                        tab.set_moving(moving, cx);
+                        tab.set_moving(moving, window, cx);
                     }
                 })
             });

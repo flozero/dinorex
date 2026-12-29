@@ -1190,6 +1190,7 @@ name = "dinorex"
 version = "0.0.0"
 dependencies = [
  "dinorex-term",
+ "dinorex-term-view",
  "dinorex-ui",
  "futures",
  "gpui-base",

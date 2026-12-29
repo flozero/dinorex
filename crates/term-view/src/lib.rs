@@ -62,6 +62,7 @@ mod sprite;
 mod view;
 
 pub use actions::*;
+pub use dinorex_term::Target;
 pub use grid::Padding;
 pub use view::{TerminalEvent, TerminalView};
 

@@ -1,7 +1,7 @@
 //! The popup of the window: the list of sessions, or a menu.
 
 use super::{Named, Workspace};
-use crate::menu::Menu;
+use crate::menu::{Item, Menu};
 use crate::session_popup::SessionPopup;
 use gpui::{AppContext, Context, Entity, Pixels, Point, Window};
 
@@ -64,8 +64,32 @@ impl Workspace {
             self.selection.clear();
         }
         self.target = Some(about.clone());
-        let workspace = cx.entity();
         let items = crate::menu::items(&about, self, cx);
+        self.open_items(items, position, window, cx);
+    }
+
+    /// The menu of a pane, opened over its text.
+    pub fn open_terminal_menu(
+        &mut self,
+        pane: Named,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut items = crate::menu::EDIT.to_vec();
+        items.extend(crate::menu::items(&pane, self, cx));
+        self.target = Some(pane);
+        self.open_items(items, position, window, cx);
+    }
+
+    fn open_items(
+        &mut self,
+        items: Vec<Item>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let workspace = cx.entity();
         let menu = cx.new(|cx| Menu::new(workspace, items, position, window, cx));
         self.open_popup(Popup::Menu(menu), cx);
     }
