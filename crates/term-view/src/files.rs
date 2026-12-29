@@ -1,12 +1,15 @@
 //! Whose files a terminal shows: the ones of this computer, or of the machine of its server.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use dinorex_term::Files;
-use rex_client::{BlockId, FolderStatus, Rex, SessionId};
+use futures::FutureExt;
+use futures::future::{BoxFuture, Shared};
+use rex_client::FolderStatus;
 
 use crate::view::TerminalView;
 
@@ -31,29 +34,59 @@ pub(crate) struct Source {
 }
 
 impl Source {
-    /// It can wait for the server: do not call it on the thread that draws.
-    pub fn look<T>(&self, look: impl FnOnce(&Files) -> T) -> T {
+    /// Looks with what is known. As long as a folder is missing, it asks the server for it and
+    /// looks again: no thread waits.
+    pub async fn look<T>(&self, look: impl Fn(&Files) -> T) -> T {
         let Some(server) = &self.server else {
             return look(&Files::here(&self.folder));
         };
-        look(&Files {
-            folder: &self.folder,
-            home: server.home(),
-            host: server.host.clone(),
-            exists: &|path| server.has(path),
-        })
+        let home = server.folder("~/").await.map(|home| home.path.clone());
+        loop {
+            match self.look_at_known(server, home.clone(), &look) {
+                Ok(found) => return found,
+                Err(missing) => missing.await,
+            };
+        }
     }
+
+    /// The error is a folder to wait for.
+    fn look_at_known<T>(
+        &self,
+        server: &ServerFiles,
+        home: Option<PathBuf>,
+        look: impl Fn(&Files) -> T,
+    ) -> Result<T, Listing> {
+        let missing = Cell::new(None);
+        let exists = |path: &Path| {
+            server.has(path).unwrap_or_else(|unknown| {
+                missing.set(Some(unknown));
+                false
+            })
+        };
+        let found = look(&Files {
+            folder: &self.folder,
+            home,
+            host: server.host.clone(),
+            exists: &exists,
+        });
+        missing.take().map_or(Ok(found), Err)
+    }
+}
+
+/// A folder of the server. `None` when it is not there, or when the server does not say.
+type Listing = Shared<BoxFuture<'static, Option<Arc<Folder>>>>;
+
+struct Folder {
+    path: PathBuf,
+    names: HashSet<String>,
 }
 
 /// The folders of another machine, as its server lists them.
 pub(crate) struct ServerFiles {
-    rex: Rex,
-    session: SessionId,
-    block: BlockId,
     host: String,
     asked: Instant,
-    home: Mutex<Option<PathBuf>>,
-    folders: Mutex<HashMap<PathBuf, HashSet<String>>>,
+    list: Box<dyn Fn(&str) -> Listing + Send + Sync>,
+    folders: Mutex<HashMap<String, Listing>>,
 }
 
 /// The machine of an address such as `file://name/path`.
@@ -62,47 +95,28 @@ fn host_of(address: &str) -> Option<&str> {
     Some(host)
 }
 
-fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 impl ServerFiles {
-    fn home(&self) -> Option<PathBuf> {
-        let mut home = lock(&self.home);
-        if home.is_none() {
-            let folder = self.rex.list_folder(&self.session, &self.block, "~/", "");
-            *home = folder.wait().ok().map(|folder| folder.path.into());
-        }
-        home.clone()
+    /// Each folder is asked for once.
+    fn folder(&self, path: &str) -> Listing {
+        let mut folders = self.folders.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = folders.entry(path.to_owned());
+        known.or_insert_with(|| (self.list)(path)).clone()
     }
 
-    fn has(&self, path: &Path) -> bool {
-        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+    /// Whether it is there. When that is not known yet, the folder to wait for.
+    fn has(&self, path: &Path) -> Result<bool, Listing> {
+        let (parent, name) = match (path.parent(), path.file_name()) {
+            (Some(parent), Some(name)) => (parent, Some(name.to_string_lossy())),
             // `..` and `/` are folders themselves.
-            return self.lists(path, |_| true);
+            _ => (path, None),
         };
-        let name = name.to_string_lossy();
-        self.lists(folder, |names| names.contains(&*name))
-    }
-
-    fn lists(&self, folder: &Path, check: impl FnOnce(&HashSet<String>) -> bool) -> bool {
-        let mut folders = lock(&self.folders);
-        let names = folders.entry(folder.to_owned()).or_insert_with(|| {
-            let path = folder.to_string_lossy();
-            let answer = self
-                .rex
-                .list_folder(&self.session, &self.block, &path, "")
-                .wait();
-            match answer {
-                Ok(folder) if folder.status == FolderStatus::Ok => {
-                    let names = folder.entries.into_iter().map(|entry| entry.name);
-                    // So that an empty folder is not a missing one.
-                    names.chain([".".to_owned()]).collect()
-                }
-                _ => HashSet::new(),
-            }
-        });
-        !names.is_empty() && check(names)
+        let listing = self.folder(&parent.to_string_lossy());
+        let Some(folder) = listing.peek() else {
+            return Err(listing);
+        };
+        Ok(folder
+            .as_ref()
+            .is_some_and(|folder| name.is_none_or(|name| folder.names.contains(&*name))))
     }
 }
 
@@ -136,16 +150,78 @@ impl TerminalView {
         let files = known.filter(|files| files.asked.elapsed() < FRESH);
         let files = files.unwrap_or_else(|| {
             Arc::new(ServerFiles {
-                rex: self.rex.clone(),
-                session: self.session.clone(),
-                block: self.block.clone(),
                 host,
                 asked: Instant::now(),
-                home: Mutex::default(),
+                list: self.list_folders(),
                 folders: Mutex::default(),
             })
         });
         self.server_files = Some(files.clone());
         files
+    }
+
+    fn list_folders(&self) -> Box<dyn Fn(&str) -> Listing + Send + Sync> {
+        let (rex, session, block) = (self.rex.clone(), self.session.clone(), self.block.clone());
+        Box::new(move |path| {
+            let answer = rex.list_folder(&session, &block, path, "");
+            let listing = async move {
+                let folder = answer.await.ok()?;
+                let is_there = folder.status == FolderStatus::Ok;
+                let names = folder.entries.into_iter().map(|entry| entry.name);
+                is_there.then(|| {
+                    Arc::new(Folder {
+                        path: folder.path.into(),
+                        names: names.collect(),
+                    })
+                })
+            };
+            listing.boxed().shared()
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::channel::oneshot;
+
+    fn folder(path: &str, names: &[&str]) -> Option<Arc<Folder>> {
+        Some(Arc::new(Folder {
+            path: path.into(),
+            names: names.iter().map(|name| name.to_string()).collect(),
+        }))
+    }
+
+    #[test]
+    fn a_search_holds_no_thread_while_the_server_is_silent() {
+        let (answer, waiting) = oneshot::channel();
+        let waiting = Mutex::new(Some(waiting));
+        let list = move |path: &str| match path {
+            "~/" => async { folder("/home/ada", &[]) }.boxed().shared(),
+            // It panics when it is asked for twice.
+            "/srv" => {
+                let waiting = waiting.lock().unwrap().take().unwrap();
+                waiting.map(|names| names.unwrap()).boxed().shared()
+            }
+            _ => async { None }.boxed().shared(),
+        };
+        let source = Source {
+            folder: Path::new("/srv").into(),
+            server: Some(Arc::new(ServerFiles {
+                host: String::new(),
+                asked: Instant::now(),
+                list: Box::new(list),
+                folders: Mutex::default(),
+            })),
+        };
+        let look = |path: &'static str| source.look(move |files| (files.exists)(Path::new(path)));
+        assert_eq!(look("/srv/a.txt").now_or_never(), None);
+        assert_eq!(look("/srv/a.txt").now_or_never(), None);
+        assert!(answer.send(folder("/srv", &["a.txt"])).is_ok());
+        assert_eq!(look("/srv/a.txt").now_or_never(), Some(true));
+        assert_eq!(look("/srv/b.txt").now_or_never(), Some(false));
+        assert_eq!(look("/gone/a.txt").now_or_never(), Some(false));
+        let home = source.look(|files| files.home.clone());
+        assert_eq!(home.now_or_never(), Some(Some("/home/ada".into())));
     }
 }

@@ -11,7 +11,9 @@ use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
 use crate::linux::platform::{PIPE_READ_TIMEOUT, read_fd_with_timeout};
-use gpui::{ClipboardEntry, ClipboardItem, Image, ImageFormat, hash};
+use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths, Image, ImageFormat, hash};
+use gpui_util::ResultExt as _;
+use http_client::Url;
 
 /// Text mime types that we'll offer to other programs.
 pub(crate) const TEXT_MIME_TYPES: [&str; 3] =
@@ -20,6 +22,16 @@ pub(crate) const FILE_LIST_MIME_TYPE: &str = "text/uri-list";
 
 /// Text mime types that we'll accept from other programs.
 pub(crate) const ALLOWED_TEXT_MIME_TYPES: [&str; 2] = ["text/plain;charset=utf-8", "UTF8_STRING"];
+
+/// HERDR (dinorex): what browsers add to the data of a page. A page can name files of this
+/// computer in a list, but it does not have them.
+const WEB_MIME_TYPES: [&str; 5] = [
+    "text/html",
+    "text/x-moz-url",
+    "chromium/x-renderer-taint",
+    "chromium/x-web-custom-data",
+    "application/x-moz-custom-clipdata",
+];
 
 /// HERDR (dinorex): the wait for another program. It can run on any thread.
 pub(crate) type Reading = Box<dyn FnOnce() -> Option<ClipboardItem> + Send>;
@@ -117,8 +129,29 @@ impl<T: ReceiveData> DataOffer<T> {
         })
     }
 
-    /// HERDR (dinorex): asks for the text, or else for an image, without waiting for it.
+    /// HERDR (dinorex): whether these are files, as a file manager gives them.
+    pub fn gives_files(&self) -> bool {
+        let is_web = WEB_MIME_TYPES.iter().any(|web| self.has_mime_type(web));
+        self.has_mime_type(FILE_LIST_MIME_TYPE) && !is_web
+    }
+
+    /// HERDR (dinorex): asks for the files, or else for the text, or else for an image, without
+    /// waiting for them. Files come with their text, for what only takes text.
     pub fn start_reading(&self, connection: &Connection) -> Reading {
+        if self.gives_files() {
+            let list = self.request(connection, FILE_LIST_MIME_TYPE);
+            let text = self.text_mime_type();
+            let text = text.map(|mime_type| self.request(connection, mime_type));
+            return Box::new(move || {
+                let list = read_pipe(list).and_then(|list| String::from_utf8(list).ok());
+                let files = list.and_then(|list| listed_files(&list));
+                let text = text.and_then(read_pipe).and_then(text_item);
+                let files = files.map(ClipboardEntry::ExternalPaths);
+                let text = text.into_iter().flat_map(ClipboardItem::into_entries);
+                let entries: Vec<_> = files.into_iter().chain(text).collect();
+                (!entries.is_empty()).then_some(ClipboardItem { entries })
+            });
+        }
         if let Some(mime_type) = self.text_mime_type() {
             let fd = self.request(connection, mime_type);
             return Box::new(move || text_item(read_pipe(fd)?));
@@ -149,6 +182,14 @@ impl<T: ReceiveData> DataOffer<T> {
         }
         None
     }
+}
+
+/// HERDR (dinorex): the files of a `text/uri-list`. `None` when it only has other addresses.
+pub(crate) fn listed_files(list: &str) -> Option<ExternalPaths> {
+    let lines = list.lines().filter(|line| !line.starts_with('#'));
+    let urls = lines.filter_map(|line| Url::parse(line).log_err());
+    let paths: Vec<_> = urls.filter_map(|url| url.to_file_path().ok()).collect();
+    (!paths.is_empty()).then(|| ExternalPaths(paths.into()))
 }
 
 fn read_pipe(fd: FileDescriptor) -> Option<Vec<u8>> {
@@ -284,7 +325,8 @@ impl Clipboard {
             let own = self.contents.clone();
             return Box::new(move || own);
         }
-        match self.cached_read.clone() {
+        // The blocking read keeps only the text.
+        match self.cached_read.clone().filter(|_| !offer.gives_files()) {
             Some(cached) => Box::new(move || Some(cached)),
             None => offer.start_reading(&self.connection),
         }
@@ -299,7 +341,8 @@ impl Clipboard {
             let own = self.primary_contents.clone();
             return Box::new(move || own);
         }
-        match self.cached_primary_read.clone() {
+        let cached = self.cached_primary_read.clone();
+        match cached.filter(|_| !offer.gives_files()) {
             Some(cached) => Box::new(move || Some(cached)),
             None => offer.start_reading(&self.connection),
         }
@@ -332,5 +375,46 @@ impl Clipboard {
                 },
             )
             .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Nothing;
+
+    impl ReceiveData for Nothing {
+        fn receive_data(&self, _: String, _: BorrowedFd<'_>) {}
+    }
+
+    fn gives_files(mime_types: &[&str]) -> bool {
+        let mut offer = DataOffer::new(Nothing);
+        for mime_type in mime_types {
+            offer.add_mime_type(mime_type.to_string());
+        }
+        offer.gives_files()
+    }
+
+    #[test]
+    fn only_a_file_manager_gives_files() {
+        let copied = ["x-special/gnome-copied-files", "text/uri-list", "UTF8_STRING"];
+        assert!(gives_files(&copied));
+        assert!(gives_files(&["text/uri-list"]));
+        // A program that writes the clipboard through its terminal has only text.
+        assert!(!gives_files(&["text/plain;charset=utf-8", "UTF8_STRING"]));
+        for web in WEB_MIME_TYPES {
+            assert!(!gives_files(&["text/uri-list", web]), "{web}");
+        }
+    }
+
+    #[test]
+    fn a_list_of_files_is_read() {
+        let list = "# a comment\r\nfile:///tmp/a.txt\r\nfile:///tmp/l%27%C3%A9t%C3%A9%202\r\n";
+        let files = listed_files(list).unwrap();
+        let paths: Vec<_> = files.paths().iter().map(|path| path.to_str()).collect();
+        assert_eq!(paths, [Some("/tmp/a.txt"), Some("/tmp/l'été 2")]);
+        assert_eq!(listed_files("https://example.com/\r\n"), None);
+        assert_eq!(listed_files("file://elsewhere/etc/hosts"), None);
     }
 }

@@ -3,6 +3,7 @@
 mod actions;
 mod bar;
 mod blocks;
+mod calm;
 mod close_card;
 mod core;
 mod drag;

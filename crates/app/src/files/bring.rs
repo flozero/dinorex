@@ -107,31 +107,26 @@ impl Workspace {
         .detach();
     }
 
-    /// Copies a file to open it here. The copy of the last time makes room for the new one, but
-    /// not when the user has changed it.
+    /// The same as `bring`, for a file that is opened here. The copy of the last time makes room
+    /// for the new one, but not when the user has changed it.
     pub(super) fn bring_to_open(
-        &mut self,
+        &self,
         place: &Place,
         path: &Path,
-        open: impl FnOnce(PathBuf, &mut App) + 'static,
-        cx: &mut Context<Self>,
-    ) {
+        cx: &mut App,
+    ) -> impl AsyncFnOnce(&mut gpui::AsyncApp) -> Option<PathBuf> + use<> {
         let folder = self.folder_for(place, cx);
         let key = (folder.clone(), path.to_owned());
         let old = cx.default_global::<Opened>().0.get(&key).cloned();
         let bring = self.bring(place, &path.to_string_lossy(), folder, cx);
-        cx.spawn(async move |_, cx| {
-            let Some(new) = bring(cx).await else {
-                return;
-            };
+        async move |cx| {
+            let new = bring(cx).await?;
             let replaced = cx.background_spawn(async move { Copy::new(replace(old, new)) });
             let copy = replaced.await;
-            cx.update(|cx| {
-                cx.default_global::<Opened>().0.insert(key, copy.clone());
-                open(copy.path, cx);
-            });
-        })
-        .detach();
+            let path = copy.path.clone();
+            cx.update(|cx| cx.default_global::<Opened>().0.insert(key, copy));
+            Some(path)
+        }
     }
 }
 

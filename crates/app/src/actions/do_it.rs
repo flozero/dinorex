@@ -399,6 +399,12 @@ pub fn to_terminal(w: &Workspace, action: &dyn gpui::Action, window: &mut Window
     }
 }
 
+pub fn paste_for_script(w: &Workspace, window: &mut Window, cx: Cx) {
+    if let Some(terminal) = w.terminal(cx) {
+        terminal.update(cx, |terminal, cx| terminal.paste_for_script(window, cx));
+    }
+}
+
 /// Calls the terminal view of the current pane.
 pub fn in_terminal(
     w: &Workspace,

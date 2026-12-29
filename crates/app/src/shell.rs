@@ -334,6 +334,7 @@ impl Shell {
         let view = match popup {
             Popup::Menu(menu) => div().opacity(shown).child(menu).into_any_element(),
             Popup::Look(look) => {
+                look.update(cx, |look, _| look.visible = shown);
                 let place = div().size_full().opacity(shown);
                 place.child(look).into_any_element()
             }
