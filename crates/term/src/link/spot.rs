@@ -8,8 +8,8 @@ use ghostty_vt::terminal::{Point, PointCoordinate, PointSpace};
 use ghostty_vt::{Error, Terminal};
 
 use super::{Link, Span, Target, file, web};
+use crate::Result;
 use crate::selection::{Position, cell_at};
-use crate::{Result, folder};
 
 /// How many wrapped rows are read above and below. A longer line is not a link.
 const MAX_ROWS: u32 = 64;
@@ -48,38 +48,36 @@ impl Spot {
     /// addresses are links.
     pub fn link(&self, folder: Option<&Path>) -> Option<Link> {
         if let Some(marked) = &self.marked {
-            let is_file = marked.address.starts_with("file:");
-            let target = match folder {
-                _ if !is_file => Target::Address(marked.address.clone()),
-                None => return None,
-                Some(_) => Target::File {
-                    path: folder::on_this_machine(&marked.address)?,
-                    line: None,
-                    column: None,
-                },
-            };
             return Some(Link {
-                target,
+                target: Target::of_address(&marked.address, folder)?,
                 text: marked.text.clone(),
                 spans: marked.spans.clone(),
             });
         }
-        if let Some(link) = self.web_address() {
-            return Some(link);
+        if let Some(range) = web::find(&self.text, self.at) {
+            let address: String = self.text[range.clone()].iter().collect();
+            return Some(self.build(range, Target::of_address(&address, folder)?));
         }
         let found = file::find(&self.text, self.at, folder?)?;
         Some(self.build(found.range, found.target))
     }
 
-    pub(crate) fn web_address(&self) -> Option<Link> {
-        let range = web::find(&self.text, self.at)?;
-        let address = self.text[range.clone()].iter().collect();
-        Some(self.build(range, Target::Address(address)))
+    /// The cells of the address here, of any kind.
+    pub(crate) fn address_spans(&self) -> Option<Vec<Span>> {
+        Some(self.spans(web::find(&self.text, self.at)?))
     }
 
     fn build(&self, range: Range<usize>, target: Target) -> Link {
+        Link {
+            target,
+            spans: self.spans(range.clone()),
+            text: self.text[range].iter().collect(),
+        }
+    }
+
+    fn spans(&self, range: Range<usize>) -> Vec<Span> {
         let mut spans: Vec<Span> = Vec::new();
-        for cell in &self.cells[range.clone()] {
+        for cell in &self.cells[range] {
             let end = cell.column + cell.width;
             match spans.last_mut() {
                 Some(span) if span.row == cell.row => span.columns.end = end,
@@ -89,11 +87,7 @@ impl Spot {
                 }),
             }
         }
-        Link {
-            target,
-            text: self.text[range].iter().collect(),
-            spans,
-        }
+        spans
     }
 
     pub(crate) fn read(terminal: &Terminal, at: Position, shift: f64) -> Result<Option<Self>> {

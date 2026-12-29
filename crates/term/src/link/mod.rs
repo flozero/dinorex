@@ -5,9 +5,14 @@ mod spot;
 mod web;
 
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub use spot::Spot;
+
+use crate::folder;
+
+/// What the system may open. Any program can write a link, and other kinds start other programs.
+const SAFE_SCHEMES: [&str; 3] = ["https", "http", "mailto"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
@@ -20,6 +25,7 @@ pub struct Link {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
+    /// Its scheme is one of a few that are safe to open.
     Address(String),
     /// A file or a folder of this machine.
     File {
@@ -27,6 +33,25 @@ pub enum Target {
         line: Option<u32>,
         column: Option<u32>,
     },
+}
+
+impl Target {
+    /// Where an address goes, if it may be opened. `folder` is `None` when files are not the ones
+    /// of this machine.
+    fn of_address(address: &str, folder: Option<&Path>) -> Option<Self> {
+        let (scheme, _) = address.split_once(':')?;
+        if scheme.eq_ignore_ascii_case("file") {
+            folder?;
+            return Some(Target::File {
+                path: folder::on_this_machine(address)?,
+                line: None,
+                column: None,
+            });
+        }
+        let mut safe = SAFE_SCHEMES.iter();
+        safe.any(|safe| scheme.eq_ignore_ascii_case(safe))
+            .then(|| Target::Address(address.to_owned()))
+    }
 }
 
 /// Neighbor cells of one row.
@@ -42,7 +67,10 @@ impl Link {
     pub fn is_misleading(&self) -> bool {
         match &self.target {
             Target::Address(address) => web::shows_another(&self.text, address),
-            Target::File { .. } => web::shows_another(&self.text, "file://"),
+            Target::File { path, .. } => {
+                let shown = folder::on_this_machine(&self.text);
+                shown.as_ref() != Some(path) && web::shows_another(&self.text, "file://")
+            }
         }
     }
 }

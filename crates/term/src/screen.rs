@@ -277,10 +277,10 @@ impl Screen {
 
     /// Two presses on a web address select all of it, not a word of it.
     fn select_address(&mut self, at: Position) -> Result<()> {
-        let Some(link) = self.spot(at)?.and_then(|spot| spot.web_address()) else {
+        let Some(spans) = self.spot(at)?.and_then(|spot| spot.address_spans()) else {
             return Ok(());
         };
-        let (Some(first), Some(last)) = (link.spans.first(), link.spans.last()) else {
+        let (Some(first), Some(last)) = (spans.first(), spans.last()) else {
             return Ok(());
         };
         let top = self.terminal.scrollbar()?.offset as i64;
