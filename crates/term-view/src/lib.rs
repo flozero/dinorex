@@ -91,6 +91,7 @@ mod shape;
 mod sprite;
 #[cfg(test)]
 mod tests;
+mod typed_path;
 mod view;
 
 pub use actions::*;
@@ -99,6 +100,7 @@ pub use dinorex_term::{Motion, Selecting, Target, Toward};
 pub use grid::Padding;
 pub use input::server_key;
 pub use keys::place_name;
+pub use typed_path::shell_word;
 pub use view::{TerminalEvent, TerminalView};
 
 use std::borrow::Cow;
