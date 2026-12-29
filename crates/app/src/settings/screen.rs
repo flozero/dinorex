@@ -212,17 +212,7 @@ impl Screen {
     pub(super) fn mark(&mut self, name: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         self.marked = Some(name);
         self.marked_row = Target::default();
-        let scroll = self.scroll(cx);
-        // The first drawing says where the row is.
-        cx.on_next_frame(window, move |this, _, cx| {
-            let (view, row) = (scroll.bounds(), this.marked_row.bounds());
-            if let Some(row) = row.filter(|row| !view.contains(&row.center())) {
-                let middle = scroll.offset().y - (row.center().y - view.center().y);
-                let end = -scroll.max_offset().y;
-                scroll.set_offset(point(px(0.), middle.clamp(end, px(0.))));
-                cx.notify();
-            }
-        });
+        self.show_marked(window, cx);
         self.unmark = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(MARKED).await;
             // It fails when the window has closed.
@@ -232,6 +222,26 @@ impl Screen {
             });
         }));
         cx.notify();
+    }
+
+    /// Scrolls to the marked row once it is drawn. A window that opens takes a few frames.
+    fn show_marked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let scroll = self.scroll(cx);
+        cx.on_next_frame(window, move |this, window, cx| {
+            let (view, row) = (scroll.bounds(), this.marked_row.bounds());
+            let Some(row) = row else {
+                if this.marked.is_some() {
+                    this.show_marked(window, cx);
+                }
+                return;
+            };
+            if !view.contains(&row.center()) {
+                let middle = scroll.offset().y - (row.center().y - view.center().y);
+                let end = -scroll.max_offset().y;
+                scroll.set_offset(point(px(0.), middle.clamp(end, px(0.))));
+                cx.notify();
+            }
+        });
     }
 
     fn scroll(&mut self, cx: &App) -> ScrollHandle {
