@@ -105,11 +105,25 @@ const ADD: &str = "add";
 pub struct AddHost(String);
 
 impl Content for AddHost {
-    fn page(&self, _: &Workspace, _: &App) -> Page {
-        let mode = Mode::Text {
-            confirm: "Connect to".into(),
+    fn page(&self, _: &Workspace, cx: &App) -> Page {
+        let confirm = "Connect to".into();
+        let found = hosts::found(cx).into_iter().map(|found| {
+            let title = match found.name.is_empty() {
+                true => found.address.clone(),
+                false => found.name,
+            };
+            let item = Item::new(found.address.clone(), title);
+            item.icon(Icon::Server).detail(found.address)
+        });
+        let found: Vec<_> = found.collect();
+        let (mode, sections) = match found.is_empty() {
+            true => (Mode::Text { confirm }, Vec::new()),
+            false => {
+                let section = Section::titled("Known to the rex Command", found);
+                (Mode::OneOrText { confirm }, vec![section])
+            }
         };
-        let mut page = Page::new("add-host", "ssh://me@studio, or a name", Vec::new())
+        let mut page = Page::new("add-host", "ssh://me@studio, or a name", sections)
             .titled("Add Remote Host")
             .mode(mode);
         page.message = Some(
@@ -125,22 +139,31 @@ impl Content for AddHost {
     }
 
     fn choose(&mut self, choice: Choice, _: &mut Workspace, cx: &mut Context<Workspace>) -> Then {
-        let Choice::Text(address) = choice else {
-            return Then::Stay;
-        };
-        add(&address, cx)
+        match choice {
+            Choice::Text(address) => add("", &address, cx),
+            Choice::Item(address) => {
+                let mut found = hosts::found(cx).into_iter();
+                let found = found.find(|found| *found.address == *address);
+                add(
+                    &found.map(|found| found.name).unwrap_or_default(),
+                    &address,
+                    cx,
+                )
+            }
+            _ => Then::Stay,
+        }
     }
 }
 
 /// Adds a host with this address. One that is there already is connected again.
-pub fn add(address: &str, cx: &mut App) -> Then {
-    match added(address, cx) {
+pub fn add(name: &str, address: &str, cx: &mut App) -> Then {
+    match added(name, address, cx) {
         Ok(host) => Then::act(move |w, window, cx| w.go_to_host(&host, window, cx)),
         Err(why) => Then::Refuse(why),
     }
 }
 
-fn added(address: &str, cx: &mut App) -> Result<HostId, SharedString> {
+fn added(name: &str, address: &str, cx: &mut App) -> Result<HostId, SharedString> {
     let address = address.trim();
     let mut hosts = hosts::list(cx).iter();
     // An address that has answered with HTTPS is saved with it.
@@ -159,7 +182,7 @@ fn added(address: &str, cx: &mut App) -> Result<HostId, SharedString> {
             Ok(id)
         }
         None => {
-            let added = hosts.add("", address, Look::default(), cx);
+            let added = hosts.add(name, address, Look::default(), cx);
             added.map_err(|(Wrong::Address(why) | Wrong::Label(why))| why.into())
         }
     })

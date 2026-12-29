@@ -127,6 +127,48 @@ impl Lab {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn the_hosts_of_the_rex_command_are_one_click_away(cx: &mut TestAppContext) {
+    let (lab, mut app, host) = Lab::open(cx);
+    let third = Server::start();
+    let put = |label: &str, server: &Server| {
+        let address = format!("unix://{}", server.socket().display());
+        let known = json!({"host": {"label": label, "endpoints": [address]}});
+        lab.rex_here.call("hosts.put", known).wait().unwrap();
+    };
+    // Studio is there already, by the same address.
+    put("Bench", &lab.far);
+    put("Studio", &third);
+    let found = |app: &mut TestApp| app.cx.read(|cx| hosts::found(cx));
+    let end = Instant::now() + PATIENCE;
+    while found(&mut app).is_empty() {
+        assert!(Instant::now() < end);
+        app.settle();
+    }
+    app.rest();
+    let all = found(&mut app);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].name, "", "another host has this name");
+    assert!(
+        all[0]
+            .address
+            .ends_with(&*third.socket().display().to_string())
+    );
+
+    app.run(0, "client.host.add");
+    app.rest();
+    app.key(0, "enter");
+    app.rest();
+    let hosts: Vec<_> = app
+        .cx
+        .read(|cx| hosts::list(cx).iter().map(|it| it.id.clone()).collect());
+    assert_eq!(hosts.len(), 3);
+    assert_eq!(hosts[1], host);
+    app.wait_host(&hosts[2], "the connection", HostStatus::is_connected);
+    assert_eq!(found(&mut app), []);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn a_pane_can_run_on_a_host_that_the_server_knows(cx: &mut TestAppContext) {
     let (lab, mut app, host) = Lab::open(cx);
     app.enter(&HERE);

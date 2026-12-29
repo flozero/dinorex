@@ -2,7 +2,7 @@
 
 use super::screen::Screen;
 use crate::core::Core;
-use crate::hosts::{self, HostId, HostStatus, Hosts, Look, SavedHost, Wrong, order};
+use crate::hosts::{self, Found, HostId, HostStatus, Hosts, Look, SavedHost, Wrong, order};
 use dinorex_ui::controls::{
     button, card, card_section, setting_row, sheet, swatches, switch, text_box,
 };
@@ -433,6 +433,31 @@ impl Render for HostsPage {
                 .about("Another computer that has Rex. Its sessions come beside yours.")
                 .control(add),
         );
-        card_section("Hosts", hosts)
+        let found = hosts::found(cx).into_iter().enumerate();
+        let found = found.map(|(place, found)| {
+            let title = match found.name.is_empty() {
+                true => found.address.clone(),
+                false => found.name.clone(),
+            };
+            let address = found.address.clone();
+            let add =
+                button(("add-found", place), "Add", PillKind::Quiet).on_click(move |_, _, cx| {
+                    let Found { name, address } = found.clone();
+                    // The list has only what can be added.
+                    change(cx, |hosts, cx| {
+                        let _ = hosts.add(&name, &address, Look::default(), cx);
+                    })
+                });
+            setting_row(title).about(address).control(add)
+        });
+        let found: Vec<_> = found.collect();
+        let found = (!found.is_empty())
+            .then(|| card_section("Known to the rex Command", card().children(found)));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(24.))
+            .child(card_section("Hosts", hosts))
+            .children(found)
     }
 }

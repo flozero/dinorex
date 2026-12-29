@@ -87,7 +87,7 @@ impl Content for Commands {
                     }
                 }
                 None => match item.strip_prefix(HOST) {
-                    Some(address) => host_list::add(address, cx),
+                    Some(address) => host_list::add("", address, cx),
                     None => go_to::go(&item, cx),
                 },
             },

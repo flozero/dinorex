@@ -5,6 +5,7 @@
 //! - `saved.rs` has their file, `status.rs` says how each one is doing.
 //! - `identity.rs` knows which server each host is.
 //! - `filter.rs` has the ones that the sidebar shows.
+//! - `found.rs` has the ones that the `rex` command knows, to add them with a click.
 //! - `order.rs` lets the user drag them.
 //! - `news.rs` tells the user when a host needs him, `actions.rs` has the actions about hosts.
 //! - [`shared`] is what views observe. Change the list only with the functions of [`Hosts`].
@@ -18,6 +19,7 @@
 pub mod actions;
 mod agent;
 mod filter;
+mod found;
 mod identity;
 pub mod network;
 mod news;
@@ -26,6 +28,7 @@ mod saved;
 mod status;
 
 pub use filter::HostFilter;
+pub use found::{Found, found};
 pub use identity::Doubt;
 pub use news::open as show;
 pub use saved::{File, LONGEST_NAME, Look, SavedHost};
