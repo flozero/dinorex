@@ -29,6 +29,8 @@ pub struct Workspace {
     core: Entity<Core>,
     focus: FocusHandle,
     session: Option<SessionId>,
+    /// A session created here, to show as soon as the state has it.
+    awaited: Option<SessionId>,
     /// The sessions shown before, the last one at the end.
     recent: Vec<SessionId>,
     /// Whether the app had its chance to open a first session by itself.
@@ -59,6 +61,7 @@ impl Workspace {
             core,
             focus: cx.focus_handle(),
             session: remembered.session.as_deref().map(SessionId::new),
+            awaited: None,
             recent: Vec::new(),
             welcomed: false,
             selection: Selection::default(),
@@ -128,6 +131,9 @@ impl Workspace {
                 .any(|session| session.window(id).is_some())
         });
 
+        if let Some(id) = self.awaited.take_if(|id| state.session(id).is_some()) {
+            self.show_session(&id, cx);
+        }
         let gone = self
             .session
             .as_ref()
@@ -188,7 +194,11 @@ impl Workspace {
         let created = rex.create_session(name.as_deref(), &BlockSpec::shell());
         cx.spawn(async move |this, cx| match created.await {
             // It fails only when the window has closed.
-            Ok(id) => drop(this.update(cx, |this, cx| this.show_session(&id, cx))),
+            Ok(id) => drop(this.update(cx, |this, cx| {
+                this.awaited = Some(id);
+                // Notified by the core, the workspace looks at the state again.
+                this.core.update(cx, |_, cx| cx.notify());
+            })),
             Err(error) => eprintln!("dinorex: {error}"),
         })
         .detach();
