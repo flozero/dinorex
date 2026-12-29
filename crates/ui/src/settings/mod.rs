@@ -1,0 +1,247 @@
+//! The settings: what they are, their file and how they change.
+//!
+//! - [`Settings`] has a field for each setting that works. Views read it with [`Settings::get`].
+//! - [`list`] describes every setting: name, text, place in the pages, kind of control, default.
+//!   The settings window, the search and the scripts read that list.
+//! - [`store`] keeps the file `~/.config/dinorex/settings.json` and the settings in step.
+//!
+//! # To add a setting
+//!
+//! 1. Add a field here, with its default value.
+//! 2. Add a line in the page it belongs to, in `list/`. A setting without a field is
+//!    [`Field::Later`]: it is known, but no page shows it.
+//!
+//! # To change one
+//!
+//! ```ignore
+//! update_settings(cx, |settings| settings.density = Density::Compact);
+//! change_setting("interface.panes.density", json!("compact"), cx)?;
+//! reset_setting("interface.panes.density", cx);
+//! ```
+//!
+//! Every window follows at once, and the file is written a moment later. For a choice that the
+//! user tries before taking it, see [`preview_settings`].
+
+mod choices;
+pub mod files;
+pub mod list;
+pub mod store;
+mod value;
+
+pub use choices::*;
+pub use list::{Checked, Control, Field, Page, Section, Setting};
+pub use store::{
+    cancel_preview, change_setting, follow_settings_file, force_settings, keep_preview,
+    preview_settings, reset_setting, settings_problem, update_settings,
+};
+pub use value::{Choice, Stored};
+
+use gpui::{App, Global, Pixels, SharedString, px};
+use std::time::Duration;
+
+/// Where each default comes from is in the [`list`]. The fields that are not there are values of
+/// the interface that the user does not choose.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub color_scheme: ColorScheme,
+    pub interface_style: InterfaceStyle,
+    /// Colors the window with the theme instead of neutral greys.
+    pub tint_with_theme: bool,
+    /// From 0 to 1. The compositor may blur what is behind.
+    pub window_transparency: f32,
+    pub density: Density,
+    pub animation: AnimationStyle,
+
+    /// The names of themes. See [`crate::themes`].
+    pub light_theme: SharedString,
+    pub dark_theme: SharedString,
+    /// The colors 16 to 255 come from the theme instead of the usual ones.
+    pub light_extended_palette: bool,
+    pub dark_extended_palette: bool,
+    /// The current theme of Omarchy takes the place of the two others.
+    pub follow_omarchy: bool,
+
+    pub toolbar_placement: ToolbarPlacement,
+    /// Tabs share the whole bar instead of stopping at their largest width.
+    pub tabs_fill_space: bool,
+    /// Pane icons shown by one tab, 1 to 5.
+    pub tab_icon_count: usize,
+    pub scroll_blocked_message: bool,
+    pub sidebar_width: Pixels,
+    pub sidebar_text_size: Pixels,
+
+    pub pane_highlight: bool,
+    pub pane_highlight_opacity: f32,
+    pub pane_highlight_animation: HighlightAnimation,
+    pub inactive_content_opacity: f32,
+    pub inactive_surface_opacity: f32,
+    /// Shares the space evenly when a pane opens or closes.
+    pub autobalance_splits: bool,
+    pub focus_follows_mouse: bool,
+    pub confirm_close: ConfirmClose,
+    /// How long a program has "just finished", for the question before closing.
+    pub just_finished_limit: Duration,
+    pub undo_close_limit: Duration,
+    /// Closes a session with its last tab, instead of keeping it empty.
+    pub close_empty_sessions: bool,
+
+    /// Lets `rex do` and scripts run the actions of the app.
+    pub allow_remote_control: bool,
+
+    pub notice_position: NoticePosition,
+    /// How long a notice stays. Errors stay until they are closed.
+    pub notice_duration: Duration,
+    pub warning_duration: Duration,
+    /// A shorter loss of the connection does not show.
+    pub connection_grace: Duration,
+
+    /// Ctrl+J and Ctrl+K move in the lists that have a search field.
+    pub vim_motions_in_lists: bool,
+
+    pub terminal_font: SharedString,
+    pub terminal_font_size: Pixels,
+    /// 400 is regular, 700 is bold.
+    pub terminal_font_weight: f32,
+    /// Added between the lines, as a part of their height.
+    pub terminal_line_spacing: f32,
+    /// Added between the characters, as a part of their width.
+    pub terminal_letter_spacing: f32,
+    /// Empty: the terminal font draws that text.
+    pub terminal_bold_font: SharedString,
+    pub terminal_italic_font: SharedString,
+    pub terminal_bold_italic_font: SharedString,
+    /// Fonts for what the terminal font does not have, with commas.
+    pub terminal_fallback_fonts: SharedString,
+    pub terminal_ligatures: bool,
+    /// Such as `ss01, cv02 = 3, -calt`.
+    pub terminal_font_features: SharedString,
+    pub terminal_font_styles: FontStyles,
+    pub improve_contrast: bool,
+    /// The text only has the colors of the theme.
+    pub force_theme_palette: bool,
+    pub bold_bright: BoldBright,
+
+    pub cursor_style: CursorStyle,
+    /// Programs cannot change the style.
+    pub force_cursor_style: bool,
+    pub cursor_blink: CursorBlink,
+    /// For [`CursorBlink::Custom`].
+    pub cursor_blink_interval: Duration,
+    pub cursor_thickness: Pixels,
+    pub cursor_rounded: bool,
+
+    pub smooth_scrolling: bool,
+    pub copy_on_selection: bool,
+    pub copy_animation: bool,
+    pub selection_foreground: SelectionColor,
+    pub selection_background: SelectionColor,
+    pub selection_rounded: bool,
+
+    pub terminal_padding_x: Pixels,
+    pub terminal_padding_y: Pixels,
+    /// A terminal that opens faster shows nothing meanwhile.
+    pub terminal_opening_grace: Duration,
+    /// After this long without output, a terminal has failed to open.
+    pub terminal_opening_limit: Duration,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            color_scheme: ColorScheme::default(),
+            interface_style: InterfaceStyle::default(),
+            tint_with_theme: false,
+            window_transparency: 0.,
+            density: Density::default(),
+            animation: AnimationStyle::default(),
+
+            light_theme: crate::themes::DEFAULT_LIGHT.into(),
+            dark_theme: crate::themes::DEFAULT_DARK.into(),
+            light_extended_palette: true,
+            dark_extended_palette: true,
+            follow_omarchy: false,
+
+            toolbar_placement: ToolbarPlacement::default(),
+            tabs_fill_space: false,
+            tab_icon_count: 5,
+            scroll_blocked_message: true,
+            sidebar_width: px(240.),
+            sidebar_text_size: px(13.),
+
+            pane_highlight: false,
+            pane_highlight_opacity: 1.,
+            pane_highlight_animation: HighlightAnimation::default(),
+            inactive_content_opacity: 0.7,
+            inactive_surface_opacity: 0.7,
+            autobalance_splits: true,
+            focus_follows_mouse: false,
+            confirm_close: ConfirmClose::default(),
+            just_finished_limit: Duration::from_secs(60),
+            undo_close_limit: Duration::from_secs(60),
+            close_empty_sessions: true,
+
+            allow_remote_control: false,
+
+            notice_position: NoticePosition::default(),
+            notice_duration: Duration::from_secs(5),
+            warning_duration: Duration::from_secs(10),
+            connection_grace: Duration::from_millis(700),
+
+            vim_motions_in_lists: true,
+
+            terminal_font: "JetBrains Mono".into(),
+            terminal_font_size: px(13.),
+            terminal_font_weight: 400.,
+            terminal_line_spacing: 0.,
+            terminal_letter_spacing: 0.,
+            terminal_bold_font: SharedString::default(),
+            terminal_italic_font: SharedString::default(),
+            terminal_bold_italic_font: SharedString::default(),
+            terminal_fallback_fonts: SharedString::default(),
+            terminal_ligatures: true,
+            terminal_font_features: SharedString::default(),
+            terminal_font_styles: FontStyles::default(),
+            improve_contrast: true,
+            force_theme_palette: false,
+            bold_bright: BoldBright::default(),
+
+            cursor_style: CursorStyle::default(),
+            force_cursor_style: false,
+            cursor_blink: CursorBlink::default(),
+            cursor_blink_interval: Duration::from_millis(600),
+            cursor_thickness: px(1.),
+            cursor_rounded: false,
+
+            smooth_scrolling: false,
+            copy_on_selection: false,
+            copy_animation: true,
+            selection_foreground: SelectionColor::default(),
+            selection_background: SelectionColor::default(),
+            selection_rounded: false,
+
+            terminal_padding_x: px(10.),
+            terminal_padding_y: px(6.),
+            terminal_opening_grace: Duration::from_millis(400),
+            terminal_opening_limit: Duration::from_secs(10),
+        }
+    }
+}
+
+impl Global for Settings {}
+
+impl Settings {
+    pub fn get(cx: &App) -> &Self {
+        cx.global::<Self>()
+    }
+
+    /// How long the cursor stays shown, then hidden. `None`: it does not blink.
+    pub fn blink_interval(&self) -> Option<Duration> {
+        match self.cursor_blink {
+            CursorBlink::Off => None,
+            CursorBlink::Slow => Some(Duration::from_millis(900)),
+            CursorBlink::Normal => Some(Duration::from_millis(600)),
+            CursorBlink::Fast => Some(Duration::from_millis(350)),
+            CursorBlink::Custom => Some(self.cursor_blink_interval),
+        }
+    }
+}

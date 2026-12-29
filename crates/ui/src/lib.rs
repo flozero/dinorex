@@ -2,6 +2,7 @@
 
 mod assets;
 mod callout;
+pub mod color;
 mod fading_edges;
 mod fading_text;
 mod icon;
@@ -18,10 +19,11 @@ mod pill_button;
 mod popup;
 mod program_tile;
 mod scaled;
-mod settings;
+pub mod settings;
 mod terminal_colors;
 mod text_field;
 mod theme;
+pub mod themes;
 mod ticks;
 mod tooltip;
 mod typography;
@@ -47,11 +49,12 @@ pub use settings::*;
 pub use terminal_colors::TerminalColors;
 pub use text_field::{text_field, text_field_colored};
 pub use theme::{Palette, Surfaces, Theme};
+pub use themes::{Themes, preview_theme};
 pub use tooltip::Tooltip;
 pub use typography::{ICON_FONT, TextRole, Typography, UI_FONT, text_width, ui_font_size};
 pub use working::{Working, working};
 
-use gpui::{App, Window};
+use gpui::{App, Window, WindowBackgroundAppearance};
 
 /// Loads the fonts and sets the theme and the settings. Call it once at start.
 pub fn init(settings: Settings, cx: &mut App) {
@@ -59,26 +62,60 @@ pub fn init(settings: Settings, cx: &mut App) {
     cx.text_system()
         .add_fonts(assets::fonts())
         .expect("the bundled fonts are valid");
-    let theme = Theme::new(&settings, cx.window_appearance());
+    let themes = Themes::default();
+    let theme = Theme::new(&settings, cx.window_appearance(), &themes);
     cx.set_global(theme);
+    cx.set_global(themes);
     cx.set_global(settings);
+    cx.set_global(settings::store::Store::default());
 }
 
-/// Changes the settings and redraws every window with them.
-pub fn update_settings(cx: &mut App, change: impl FnOnce(&mut Settings)) {
-    change(cx.global_mut::<Settings>());
-    refresh_theme(cx);
+/// Reads the files of the user, then follows them: settings, themes, and the theme of Omarchy.
+/// Call it after [`init`].
+pub fn follow_user_files(cx: &mut App) {
+    if let Some(folder) = settings::files::config_folder() {
+        themes::follow_themes_folder(folder.join("themes"), cx);
+        follow_settings_file(folder.join("settings.json"), cx);
+    }
+    if let Some(folder) = themes::omarchy_folder() {
+        themes::follow_omarchy_theme(folder, cx);
+    }
 }
 
 /// Follows the system between light and dark for as long as the window lives.
-pub fn follow_system_appearance(window: &mut Window) {
+pub fn follow_system_appearance(window: &mut Window, cx: &App) {
+    show_behind(window, cx);
     window
         .observe_window_appearance(|_, cx| refresh_theme(cx))
         .detach();
 }
 
+/// Asks the compositor to blur what a window lets through.
+fn show_behind(window: &mut Window, cx: &App) {
+    let is_solid = Settings::get(cx).window_transparency == 0.;
+    window.set_background_appearance(match is_solid {
+        true => WindowBackgroundAppearance::Transparent,
+        false => WindowBackgroundAppearance::Blurred,
+    });
+}
+
+/// The same for the windows that are already open.
+fn show_behind_all(cx: &mut App) {
+    // Later: the window that changes the setting cannot be used now.
+    cx.defer(|cx| {
+        for window in cx.windows() {
+            // It fails for a window that has just closed.
+            let _ = window.update(cx, |_, window, cx| show_behind(window, cx));
+        }
+    });
+}
+
+/// Works out the theme again, and redraws every window.
 fn refresh_theme(cx: &mut App) {
-    let theme = Theme::new(Settings::get(cx), cx.window_appearance());
-    cx.set_global(theme);
+    let theme = Theme::new(Settings::get(cx), cx.window_appearance(), Themes::get(cx));
+    // Views do more when the theme changes than when they are drawn.
+    if theme != *Theme::get(cx) {
+        cx.set_global(theme);
+    }
     cx.refresh_windows();
 }
