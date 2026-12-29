@@ -211,7 +211,7 @@ impl Sidebar {
         listed.iter().map(group).collect()
     }
 
-    fn header(&self) -> impl IntoElement + use<> {
+    fn header(&self, connected: bool) -> impl IntoElement + use<> {
         let run = |id: &'static str| {
             move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut gpui::App| {
                 window.dispatch_action(Box::new(Run(id)), cx)
@@ -248,6 +248,7 @@ impl Sidebar {
                     .child(
                         icon_button("new-tab", Icon::Plus)
                             .sidebar()
+                            .disabled(!connected)
                             .tooltip(Tooltip::new("New Tab").shortcut(shortcut("tab.new")))
                             .on_click(run("tab.new")),
                     ),
@@ -480,6 +481,7 @@ impl Render for Sidebar {
         let metrics = Metrics::get(cx);
         let width = Settings::get(cx).sidebar_width;
         let workspace = self.workspace.clone();
+        let connected = workspace.read(cx).is_connected(cx);
         let (rows, height) = self.list(width, window, cx);
 
         // The fades grow with what is hidden above and below.
@@ -514,7 +516,7 @@ impl Render for Sidebar {
                     .h(metrics.sidebar_header)
                     .pt(buttons_y)
                     .px(metrics.sidebar_inset)
-                    .child(self.header()),
+                    .child(self.header(connected)),
             )
             .child(div().flex_1().min_h_0().child(fading_edges(list, fade)))
             .child(footer::footer(&workspace, width, window, cx))

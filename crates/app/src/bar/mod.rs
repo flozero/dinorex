@@ -241,6 +241,7 @@ impl TabBar {
         self.update_shown(session.as_deref(), tabs, layout);
 
         let workspace = self.workspace.clone();
+        let connected = workspace.read(cx).is_connected(cx);
         let tabs = self.tabs(width, window, cx);
         div()
             .flex()
@@ -259,7 +260,7 @@ impl TabBar {
                     .h(metrics.tab_track_height)
                     .children(tabs),
             )
-            .child(div().ml(SPACE).child(buttons()))
+            .child(div().ml(SPACE).child(buttons(connected)))
             .into_any_element()
     }
 
@@ -482,7 +483,7 @@ impl TabBar {
 }
 
 /// The activity and the palette come with later parts.
-fn buttons() -> Div {
+fn buttons(connected: bool) -> Div {
     div()
         .flex()
         .flex_none()
@@ -498,6 +499,7 @@ fn buttons() -> Div {
         )
         .child(
             icon_button("new-tab", Icon::Plus)
+                .disabled(!connected)
                 .tooltip(Tooltip::new("New Tab").shortcut(crate::actions::shortcut("tab.new")))
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Box::new(crate::actions::Run("tab.new")), cx)

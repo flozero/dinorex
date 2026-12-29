@@ -74,11 +74,8 @@ fn main() {
             "hold" => {
                 // Two seconds, while the next steps click.
                 let name = args.next().expect("a modifier");
-                let arguments = ["-M", &name, "-s", "2000", "-m", &name];
-                Command::new("wtype")
-                    .args(arguments)
-                    .spawn()
-                    .expect("wtype starts");
+                let hold = ["-M", &name, "-s", "2000", "-m", &name].map(str::to_owned);
+                std::thread::spawn(move || run("wtype", &hold));
             }
             "type" => run("wtype", &[args.next().expect("a word")]),
             "shot" => run("grim", &[args.next().expect("a file")]),

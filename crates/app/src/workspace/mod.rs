@@ -119,6 +119,10 @@ impl Workspace {
         self.core.read(cx).state().session(id).cloned()
     }
 
+    pub fn is_connected(&self, cx: &App) -> bool {
+        self.core.read(cx).state().is_connected()
+    }
+
     pub fn is_picked(&self, id: &WindowId) -> bool {
         self.selection.contains(id)
     }

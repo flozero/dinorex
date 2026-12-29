@@ -32,6 +32,8 @@ fn trouble(state: &State, start: &ServerStart) -> Option<Trouble> {
             (Error::ServerNotRunning, ServerStart::NotAsked) => Trouble::NotRunning(None),
             // The server has just closed the connection: the next attempt tells more.
             (Error::ConnectionLost, _) => Trouble::Connecting,
+            // The title already says that it cannot be reached.
+            (Error::Unreachable(why), _) => Trouble::Unreachable(sentence(why)),
             (error, _) => Trouble::Unreachable(sentence(error)),
         },
     };
@@ -39,7 +41,7 @@ fn trouble(state: &State, start: &ServerStart) -> Option<Trouble> {
 }
 
 /// Errors start with a small letter and have no point at the end.
-fn sentence(error: &Error) -> String {
+fn sentence(error: impl ToString) -> String {
     let text = error.to_string();
     let mut letters = text.chars();
     match letters.next() {
@@ -123,7 +125,8 @@ pub fn lost_connection(
         Trouble::Starting => "Starting the Rex server…".into(),
         Trouble::NotRunning(Some(why)) => why.clone(),
         Trouble::NotRunning(None) => "The Rex server has stopped.".into(),
-        Trouble::Unreachable(why) | Trouble::Refused(why) => why.into(),
+        Trouble::Unreachable(why) => format!("Cannot reach the Rex server. {why}").into(),
+        Trouble::Refused(why) => why.into(),
     };
     let surfaces = &Theme::get(cx).surfaces;
     let first = remedies(&trouble).into_iter().next();
@@ -274,7 +277,7 @@ mod tests {
     #[test]
     fn errors_become_sentences() {
         assert_eq!(
-            sentence(&Error::ServerNotRunning),
+            sentence(Error::ServerNotRunning),
             "The Rex server is not running."
         );
     }

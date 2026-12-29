@@ -104,13 +104,7 @@ impl Shell {
         let tab = session
             .as_deref()
             .and_then(|session| Some((session, session.active()?)));
-        let connected = self
-            .workspace
-            .read(cx)
-            .core()
-            .read(cx)
-            .state()
-            .is_connected();
+        let connected = self.workspace.read(cx).is_connected(cx);
         let content = match tab {
             Some((session, tab)) => {
                 let inset = if folded { FOLDED_BUTTON_ROOM } else { px(0.) };
