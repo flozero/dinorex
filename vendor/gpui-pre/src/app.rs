@@ -988,6 +988,8 @@ pub struct App {
     /// Origin of the shared clock that phase-locks synced repeating animations.
     pub(crate) synced_animation_epoch: Instant,
     power_mode: PowerMode,
+    // DINOREX: the user's limit of frames per second.
+    least_frame_interval: Option<Duration>,
     /// Whether the app was created by [`Application::new_inaccessible`]. No
     /// accesskit APIs will be called when this flag is set.
     pub(crate) accessibility_force_disabled: bool,
@@ -1107,6 +1109,7 @@ impl App {
                 reduce_motion: false,
                 synced_animation_epoch,
                 power_mode,
+                least_frame_interval: None,
                 accessibility_force_disabled: false,
 
                 #[cfg(any(test, feature = "test-support", debug_assertions))]
@@ -2003,6 +2006,16 @@ impl App {
     /// when the platform cannot determine it.
     pub fn power_mode(&self) -> PowerMode {
         self.power_mode
+    }
+
+    // DINOREX
+    /// No window draws two frames closer than this. `None`: as fast as the display.
+    pub fn set_least_frame_interval(&mut self, interval: Option<Duration>) {
+        self.least_frame_interval = interval;
+    }
+
+    pub(crate) fn least_frame_interval(&self) -> Option<Duration> {
+        self.least_frame_interval
     }
 
     /// Writes data to the platform clipboard.

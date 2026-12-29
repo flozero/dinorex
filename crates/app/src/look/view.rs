@@ -4,8 +4,8 @@ use super::read::{Contents, Entry, Holds};
 use super::{QuickLook, Shown};
 use dinorex_term_view::Target;
 use dinorex_ui::{
-    Elevation, Icon, PillKind, Settings, TextRole, Theme, Tooltip, Typography, fading_text,
-    icon_button, pill_button, popup, working,
+    Elevation, Icon, PillKind, Settings, ShowBar, TextRole, Theme, Tooltip, Typography,
+    fading_text, icon_button, pill_button, popup, scroll_bar, working,
 };
 use gpui::{
     AnyElement, App, Context, Div, ObjectFit, Pixels, SharedString, Size, Window, div, img, point,
@@ -170,7 +170,7 @@ impl QuickLook {
     fn text(&self, lines: Arc<[SharedString]>, cx: &App) -> AnyElement {
         let count = lines.len();
         let settings = Settings::get(cx);
-        uniform_list("text", count, move |range, _, _| {
+        let list = uniform_list("text", count, move |range, _, _| {
             let shown = range.map(|index| {
                 div()
                     .h(LINE_HEIGHT)
@@ -186,13 +186,13 @@ impl QuickLook {
         .py(px(8.))
         .bg(Theme::get(cx).surfaces.popup_field)
         .font_family(settings.terminal_font.clone())
-        .text_size(px(12.))
-        .into_any_element()
+        .text_size(px(12.));
+        self.with_bar(list, cx)
     }
 
     fn names(&self, names: Arc<[Entry]>, cx: &App) -> AnyElement {
         let color = Theme::get(cx).surfaces.text_secondary;
-        uniform_list("names", names.len(), move |range, _, _| {
+        let list = uniform_list("names", names.len(), move |range, _, _| {
             let shown = range.map(|index| {
                 let entry = &names[index];
                 let icon = match entry.is_folder {
@@ -214,8 +214,14 @@ impl QuickLook {
         .size_full()
         .px(px(14.))
         .py(px(8.))
-        .bg(Theme::get(cx).surfaces.popup_field)
-        .into_any_element()
+        .bg(Theme::get(cx).surfaces.popup_field);
+        self.with_bar(list, cx)
+    }
+
+    fn with_bar(&self, list: impl IntoElement, cx: &App) -> AnyElement {
+        scroll_bar("bar", list, &self.scroll, ShowBar::Always, cx)
+            .size_full()
+            .into_any_element()
     }
 }
 

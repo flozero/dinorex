@@ -243,17 +243,6 @@ pub const SECTIONS: &[Section] = &[
         more: None,
     },
     Section {
-        page: Page::Integrations,
-        title: "Agents",
-        settings: &[
-            switch("integrations.agents.name_sessions", "Agents name sessions")
-                .words("claude codex label title")
-                .feature("agent-behavior-let-agents-name-sessions")
-                .checked("the changelog of the Mac app"),
-        ],
-        more: None,
-    },
-    Section {
         page: Page::RemoteHosts,
         title: "SSH",
         settings: &[

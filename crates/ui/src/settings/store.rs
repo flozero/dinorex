@@ -232,6 +232,7 @@ fn show(settings: Settings, cx: &mut App) {
         if before.window_transparency != settings.window_transparency {
             crate::show_behind_all(cx);
         }
+        cx.set_least_frame_interval(settings.most_frames.interval());
         cx.set_global(settings);
         crate::refresh_theme(cx);
     }

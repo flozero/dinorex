@@ -17,6 +17,7 @@
 mod defaults;
 mod engine;
 mod key;
+mod lua;
 mod mac;
 mod merged;
 mod own_file;
@@ -482,6 +483,11 @@ impl Shortcuts {
     /// Whether the user has changed anything.
     pub fn has_changes(&self) -> bool {
         !self.own.is_empty()
+    }
+
+    /// The changes of the user, as lines for `init.lua`.
+    pub fn as_lua(&self) -> String {
+        lua::written(&self.own)
     }
 
     /// Whether there is something to reset.

@@ -32,7 +32,9 @@ fn the_onboarding_ends_in_a_terminal(cx: &mut TestAppContext) {
         ("space", "look"),
         ("shift-space", ""),
         ("right", "look"),
-        ("enter", "keys"),
+        ("enter", "agents"),
+        ("space", "keys"),
+        ("left", "agents"),
         ("left", "look"),
     ] {
         test.press(key);
@@ -44,7 +46,7 @@ fn the_onboarding_ends_in_a_terminal(cx: &mut TestAppContext) {
     assert_eq!(test.app.state().sessions.len(), before + 1);
     assert_eq!(step(&mut test), "look");
 
-    test.press("enter enter");
+    test.press("enter enter enter");
     test.app.rest();
     assert_ne!(test.title(), "Welcome");
     let session = test.session.clone();

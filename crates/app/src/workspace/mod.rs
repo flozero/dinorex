@@ -37,6 +37,7 @@ use crate::keymap::{self, Keys};
 use crate::palette::{Openers, Palette};
 use crate::prompts;
 use crate::reveal::Reveal;
+use crate::rex_link::RexLink;
 use crate::settings::Panel;
 use crate::welcome;
 use crate::windows::{self, WindowMemory};
@@ -65,6 +66,8 @@ pub struct Workspace {
     tab: Option<WindowId>,
     /// A session created here, or a tab reopened here, to show as soon as the state has it.
     awaited: Option<(SessionId, Option<WindowId>)>,
+    /// A link to follow once the server is there.
+    pub(crate) linked: Option<RexLink>,
     /// The last tab sent to another session, until the server has answered.
     sent: Option<Sent>,
     /// As the last connection told it. Each connection makes a new one.
@@ -179,6 +182,7 @@ impl Workspace {
             session: remembered.session.as_deref().map(SessionId::new),
             tab: remembered.tab.as_deref().map(WindowId::new),
             awaited: None,
+            linked: None,
             sent: None,
             server: None,
             recent: Vec::new(),
@@ -380,6 +384,7 @@ impl Workspace {
             Some((session, None)) => self.show_session(&session, cx),
             None => {}
         }
+        self.follow_rex_link(window, cx);
         let gone = self
             .session
             .as_ref()

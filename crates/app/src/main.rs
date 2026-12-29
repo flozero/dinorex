@@ -2,11 +2,13 @@
 
 mod actions;
 mod activity;
+mod agents;
 mod bar;
 mod blocks;
 mod calm;
 mod close_card;
 mod core;
+mod diagnostics;
 mod drag;
 mod edges;
 mod failure;
@@ -30,6 +32,7 @@ mod remote;
 mod reorder;
 mod request;
 mod reveal;
+mod rex_link;
 mod server_view;
 mod settings;
 mod shell;
@@ -99,6 +102,11 @@ fn start(options: Options, launches: Launches) {
     });
 }
 
+/// The copies of the files of other programs, from before dinorex had them changed.
+fn kept_files() -> Option<std::path::PathBuf> {
+    Some(windows::state_folder()?.join("kept"))
+}
+
 fn open(memory: Memory, server: rex_client::Options, request: Request, cx: &mut App) {
     drag::init(cx);
     files::init(files::Places::of_the_user(), cx);
@@ -108,6 +116,7 @@ fn open(memory: Memory, server: rex_client::Options, request: Request, cx: &mut 
         Ok(core) => {
             core.update(cx, |core, _| core.is_first_run = !memory.welcomed);
             notify::start(&core, cx);
+            agents::init(agents::Tool::default(), kept_files(), cx);
             keymap::start(&core, keymap::own_path(), cx);
             remote::start(&core, cx);
             prompts::start(&core, cx);

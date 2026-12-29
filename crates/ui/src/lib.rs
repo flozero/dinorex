@@ -22,6 +22,7 @@ mod pill_button;
 mod popup;
 mod program_tile;
 mod scaled;
+mod scroll_bar;
 pub mod settings;
 mod terminal_colors;
 mod text_field;
@@ -50,6 +51,7 @@ pub use pill_button::{PillKind, pill_button};
 pub use popup::{Elevation, hairline, popup};
 pub use program_tile::{Tile, deck_width, tile_deck};
 pub use scaled::{Scaled, scaled};
+pub use scroll_bar::{ShowBar, scroll_bar};
 pub use settings::*;
 pub use terminal_colors::TerminalColors;
 pub use text_field::{text_field, text_field_colored};
@@ -77,6 +79,7 @@ pub fn init(settings: Settings, cx: &mut App) {
     cx.set_global(themes);
     cx.set_global(settings);
     cx.set_global(settings::store::Store::default());
+    scroll_bar::init(cx);
 }
 
 /// Reads the files of the user, then follows them: settings, themes, and the theme of Omarchy.

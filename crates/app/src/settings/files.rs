@@ -144,7 +144,9 @@ fn debug_info(core: &Core, cx: &App) -> String {
     for setting in changed.filter(|setting| setting.is_changed(now)) {
         // A text of the user can be private.
         let value = match setting.control {
-            list::Control::Text => "changed".to_owned(),
+            list::Control::Text | list::Control::Folder | list::Control::Shell => {
+                "changed".to_owned()
+            }
             _ => setting.value(now).unwrap_or_default().to_string(),
         };
         // Writing to a string cannot fail.
@@ -155,7 +157,14 @@ fn debug_info(core: &Core, cx: &App) -> String {
     text
 }
 
-pub fn copy_debug_info(core: &Entity<Core>, cx: &mut App) {
-    let text = debug_info(core.read(cx), cx);
+pub fn copy_debug_info(core: &Entity<Core>, window: &Window, cx: &mut App) {
+    let mut text = debug_info(core.read(cx), cx);
+    if let Some(gpu) = window.gpu_specs() {
+        let _ = writeln!(
+            text,
+            "Graphics: {}, {} {}",
+            gpu.device_name, gpu.driver_name, gpu.driver_info
+        );
+    }
     cx.write_to_clipboard(ClipboardItem::new_string(text));
 }

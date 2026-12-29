@@ -13,8 +13,9 @@ pub use spot::Spot;
 
 use crate::folder;
 
-/// What the system may open. Any program can write a link, and other kinds start other programs.
-const SAFE_SCHEMES: [&str; 3] = ["https", "http", "mailto"];
+/// What may be opened. Any program can write a link, and other kinds start other programs. The
+/// links of `rex` only show a place of the app.
+const SAFE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "rex"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {

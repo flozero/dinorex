@@ -18,7 +18,7 @@ use crate::backoff::Backoff;
 use crate::ids::*;
 use crate::shared::{Shared, lock};
 use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
-use crate::{Error, Result};
+use crate::{Error, Result, traffic};
 
 const BLOCK_CLOSED: u16 = 4000;
 /// Failures in a row, without a byte in between, that are tried again. A lost connection
@@ -241,6 +241,7 @@ impl Stream {
     async fn receive(&mut self, data: Bytes, readers: &mut Readers) -> Option<Stop> {
         let place = self.place.as_mut()?;
         place.received += data.len() as u64;
+        traffic::received(data.len());
         self.waits.reset();
         self.failures = 0;
         let mut parts = Vec::new();
