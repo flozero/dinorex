@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::hosts::{self, HERE, HostId, HostStatus};
-use crate::notify::{self, Order, Outputs};
+use crate::notify::{self, Notification, Order, Outputs};
 use crate::request::Request;
 use crate::rex_link::RexLink;
 use futures::channel::mpsc::unbounded;
@@ -201,11 +201,11 @@ fn a_host_that_comes_back_shows_its_sessions_again(cx: &mut TestAppContext) {
     let mut app = TestApp::open(&here.socket(), vec![WindowMemory::default()], cx);
     let (orders, heard) = channel();
     let (sounds, _sounds) = channel();
-    let (_clicks, clicked) = unbounded();
+    let (_answers, events) = unbounded();
     let outputs = Outputs {
         desktop: orders,
         sounds,
-        clicks: clicked,
+        events,
     };
     app.cx.update(|cx| notify::start_with(outputs, cx));
     let host = app.add_host("Studio", &proxy.socket);
@@ -222,10 +222,10 @@ fn a_host_that_comes_back_shows_its_sessions_again(cx: &mut TestAppContext) {
     written.wait().unwrap();
     app.rest();
     let told: Vec<Order> = heard.try_iter().collect();
-    let [Order::Show { body, .. }] = &told[..] else {
+    let [Order::Show(Notification { body, .. })] = &told[..] else {
         panic!("one notification: {told:?}");
     };
-    assert!(body.ends_with("Studio"), "{body}");
+    assert!(body.lines().next().unwrap().ends_with("Studio"), "{body}");
 
     proxy.cut();
     app.rest();

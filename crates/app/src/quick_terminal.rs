@@ -144,7 +144,7 @@ fn open_panel(cx: &mut App) {
 }
 
 /// The server of its session: this computer, unless the settings name a host that is connected.
-fn core(cx: &App) -> Entity<Core> {
+pub fn core(cx: &App) -> Entity<Core> {
     let name = &Settings::get(cx).quick_terminal_host;
     let host = hosts::named(name.trim(), cx);
     let chosen = host.and_then(|host| host.core.clone());

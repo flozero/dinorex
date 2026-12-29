@@ -9,8 +9,8 @@ use dinorex_ui::{
     hairline, popup,
 };
 use gpui::{
-    AnyElement, App, Context, Div, Entity, FontWeight, Pixels, SharedString, Stateful, Task,
-    Window, deferred, div, prelude::*, px,
+    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Pixels, SharedString, Size,
+    Stateful, Task, Window, deferred, div, prelude::*, px,
 };
 use rex_client::{Block, BlockId, SessionId};
 use std::time::Duration;
@@ -33,6 +33,8 @@ const MARGIN: Pixels = px(8.);
 pub struct HoverCard {
     about: Option<Named>,
     is_open: bool,
+    /// The pointer is on it.
+    is_held: bool,
     /// Opens it or closes it in a moment.
     wait: Option<Task<()>>,
 }
@@ -61,8 +63,21 @@ impl Workspace {
         self.hover_card.about.clone().filter(|_| is_shown)
     }
 
+    /// The pointer comes on the card, or leaves it.
+    pub fn hold_card(&mut self, held: bool, cx: &mut Context<Self>) {
+        self.hover_card.is_held = held;
+        match held {
+            true => self.hover_card.wait = None,
+            false => self.leave_card(cx),
+        }
+    }
+
     /// The pointer has left the tab, and maybe goes to the card.
     pub fn leave_card(&mut self, cx: &mut Context<Self>) {
+        // A fast move is on the card before the tab hears that it was left.
+        if self.hover_card.is_held {
+            return;
+        }
         match self.hover_card.is_open {
             true => self.change_card_after(GRACE, None, cx),
             false => self.hover_card = HoverCard::default(),
@@ -82,6 +97,7 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 this.hover_card = HoverCard {
                     is_open: about.is_some(),
+                    is_held: false,
                     about,
                     wait: None,
                 };
@@ -100,28 +116,75 @@ pub fn layer(
     let state = workspace.read(cx);
     let about = state.shown_card()?;
     let tab = state.openers.card.bounds()?;
-    let card = card(workspace, &about, window, cx)?;
     let all = content_bounds(window);
-    let (left, top) = (tab.left() - all.left(), tab.top() - all.top());
-    let widest = all.size.width - WIDTH - MARGIN;
-    let place = div().absolute();
+    let tab = Bounds::new(tab.origin - all.origin, tab.size);
     let is_pane = matches!(about, Named::Pane(..));
-    let place = match Settings::get(cx).toolbar_placement {
-        ToolbarPlacement::Left if !is_pane => place.left(left + tab.size.width + GAP).top(top),
-        ToolbarPlacement::Right if !is_pane => place.left(left - WIDTH - GAP).top(top),
-        ToolbarPlacement::Below if !is_pane => {
-            let bottom = all.size.height - top + GAP;
-            place.left(left.min(widest)).bottom(bottom)
+    let placement = Settings::get(cx).toolbar_placement;
+    let place = Place::new(tab, all.size, placement, is_pane);
+    let card = card(workspace, &about, place.room, window, cx)?;
+    Some(deferred(place.holding(card)).into_any_element())
+}
+
+#[derive(Debug, PartialEq)]
+enum Side {
+    /// This far from the bottom of the window.
+    Above(Pixels),
+    /// This far from its top.
+    Below(Pixels),
+    /// The same, and higher when the card would leave the window.
+    Beside(Pixels),
+}
+
+/// Where the card is in the window.
+#[derive(Debug, PartialEq)]
+struct Place {
+    left: Pixels,
+    side: Side,
+    /// The most it can take of the height.
+    room: Pixels,
+}
+
+impl Place {
+    /// `tab`: what the card is about. `all`: the window without its shadow.
+    fn new(
+        tab: Bounds<Pixels>,
+        all: Size<Pixels>,
+        placement: ToolbarPlacement,
+        is_pane: bool,
+    ) -> Self {
+        let (above, below) = (tab.top() - GAP, tab.bottom() + GAP);
+        let above = (Side::Above(all.height - above), above - MARGIN);
+        let below = (Side::Below(below), all.height - below - MARGIN);
+        let beside = (Side::Beside(tab.top()), all.height - MARGIN * 2.);
+        let (left, (side, room)) = match placement {
+            // A capsule is most often at the bottom of the window.
+            _ if is_pane && tab.top() > all.height * 0.75 => (tab.left(), above),
+            _ if is_pane => (tab.left(), below),
+            ToolbarPlacement::Left => (tab.right() + GAP, beside),
+            ToolbarPlacement::Right => (tab.left() - WIDTH - GAP, beside),
+            ToolbarPlacement::Below => (tab.left(), above),
+            ToolbarPlacement::Above => (tab.left(), below),
+        };
+        Self {
+            left: left.min(all.width - WIDTH - MARGIN).max(MARGIN),
+            side,
+            room,
         }
-        // A capsule is most often at the bottom of the window.
-        _ if is_pane && top > all.size.height * 0.75 => place
-            .left(left.min(widest))
-            .bottom(all.size.height - top + GAP),
-        _ => place
-            .left(left.min(widest))
-            .top(top + tab.size.height + GAP),
-    };
-    Some(deferred(place.child(card)).into_any_element())
+    }
+
+    fn holding(self, card: Stateful<Div>) -> Div {
+        let place = div().absolute().left(self.left);
+        match self.side {
+            Side::Above(bottom) => place.bottom(bottom).child(card),
+            Side::Below(top) => place.top(top).child(card),
+            Side::Beside(top) => {
+                // The space over the card gives way when the card needs it.
+                let space = div().h(top - MARGIN).min_h_0();
+                let column = place.top(MARGIN).bottom(MARGIN).flex().flex_col();
+                column.child(space).child(card.flex_none())
+            }
+        }
+    }
 }
 
 /// One pane of the card.
@@ -137,6 +200,7 @@ struct Line {
 fn card(
     workspace: &Entity<Workspace>,
     about: &Named,
+    room: Pixels,
     window: &Window,
     cx: &App,
 ) -> Option<Stateful<Div>> {
@@ -146,16 +210,16 @@ fn card(
     let (title, blocks): (_, Vec<&Block>) = match about {
         Named::Tab(_, tab) => {
             let tab = session.window(tab)?;
-            (core.tab(tab).title, tab.blocks().collect())
+            (core.tab(tab).title.clean(), tab.blocks().collect())
         }
         Named::Pane(_, pane) => {
             let block = session.block(pane)?;
-            (core.block_title(block), vec![block])
+            (core.block_title(block).clean(), vec![block])
         }
         Named::Session(_) => return None,
     };
     let lines = blocks.into_iter().map(|block| {
-        let title = core.block_title(block);
+        let title = core.block_title(block).clean();
         Line {
             session: session.id.clone(),
             pane: block.id.clone(),
@@ -167,11 +231,14 @@ fn card(
     });
     let theme = Theme::get(cx);
     let surfaces = &theme.surfaces;
-    let (enter, close) = (workspace.clone(), workspace.clone());
+    let holder = workspace.clone();
     let card = popup(Elevation::Popup, window, cx)
         .id("hover-card")
         .occlude()
+        .flex()
+        .flex_col()
         .w(WIDTH)
+        .max_h(room)
         .rounded(RADIUS)
         .bg(surfaces.card)
         .border(hairline(window))
@@ -179,19 +246,24 @@ fn card(
         .py(px(4.))
         .child(
             div()
+                .flex_none()
                 .px(TEXT_X / 2.)
                 .py(px(3.))
                 .text_role(TextRole::Row)
                 .font_weight(FontWeight::MEDIUM)
                 .child(title.plain()),
         )
-        .children(lines.map(|line| pane(line, workspace, cx)))
+        .child(
+            // Another tab starts from its first pane.
+            div()
+                .id(SharedString::from(format!("panes of {about:?}")))
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .children(lines.map(|line| pane(line, workspace, cx))),
+        )
         .on_hover(move |hovered, _, cx| {
-            let workspace = if *hovered { &enter } else { &close };
-            workspace.update(cx, |workspace, cx| match hovered {
-                true => workspace.hover_card.wait = None,
-                false => workspace.leave_card(cx),
-            })
+            holder.update(cx, |workspace, cx| workspace.hold_card(*hovered, cx))
         });
     Some(card)
 }
@@ -219,6 +291,7 @@ fn pane(line: Line, workspace: &Entity<Workspace>, cx: &App) -> Stateful<Div> {
     div()
         .id(SharedString::from(pane.to_string()))
         .relative()
+        .flex_none()
         .mx(px(4.))
         .py(px(3.))
         .pl(TEXT_X - px(4.))
@@ -265,7 +338,32 @@ fn said(name: Option<SharedString>, report: &Report) -> String {
 mod tests {
     use super::*;
     use crate::core::status_tests::{report_of, says};
+    use gpui::{point, size};
     use rex_client::ProgramState;
+
+    #[test]
+    fn the_card_has_the_room_on_its_side_of_the_tab() {
+        let all = size(px(800.), px(600.));
+        let place = |left: f32, top: f32, placement, is_pane| {
+            let tab = Bounds::new(point(px(left), px(top)), size(px(100.), px(30.)));
+            Place::new(tab, all, placement, is_pane)
+        };
+        let expected = |left: f32, side, room: f32| Place {
+            left: px(left),
+            side,
+            room: px(room),
+        };
+        use ToolbarPlacement::*;
+        let beside = expected(105., Side::Beside(px(550.)), 584.);
+        assert_eq!(place(0., 550., Left, false), beside);
+        let below = expected(512., Side::Below(px(45.)), 547.);
+        assert_eq!(place(700., 10., Above, false), below);
+        let above = expected(100., Side::Above(px(45.)), 547.);
+        assert_eq!(place(100., 560., Below, false), above);
+        assert_eq!(place(100., 560., Left, true), above);
+        let below = expected(100., Side::Below(px(235.)), 357.);
+        assert_eq!(place(100., 200., Left, true), below);
+    }
 
     #[test]
     fn says_the_state_then_the_message() {

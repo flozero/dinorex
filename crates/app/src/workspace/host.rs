@@ -61,7 +61,7 @@ impl Workspace {
         self.asked = None;
         self.asking = None;
         self.undoable = None;
-        self.visited = None;
+        self.visited = Vec::new();
         self.linked = None;
         self.follow(window, cx);
     }

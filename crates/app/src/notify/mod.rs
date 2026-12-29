@@ -6,21 +6,30 @@
 
 mod chime;
 mod desktop;
+mod open;
+mod pace;
 mod rules;
+mod texts;
 
-pub use desktop::{Click, Order, Topic};
+pub use desktop::{Click, Event, Notification, Order, Topic};
+#[cfg(test)]
+pub use open::open_pane;
 
 use crate::core::{Core, Kind, News, Report, What};
 use crate::hosts;
-use crate::shell::{self, Shell};
+use crate::shell;
 use crate::windows;
+use crate::workspace::Workspace;
 use dinorex_ui::{Notice, NoticeKind, Settings, Sound};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
-use gpui::{App, AppContext, BorrowAppContext, Context, Entity, Global, Subscription};
+use gpui::{
+    App, AppContext, BorrowAppContext, Context, Entity, Global, SharedString, Subscription, Task,
+};
+use pace::Pace;
 use rex_client::{BlockId, SessionId};
-use rules::{Crowd, Scene, Show, react, sentence};
-use std::collections::HashMap;
+use rules::{Crowd, Scene, Show, react};
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -31,29 +40,30 @@ const BETWEEN_SOUNDS: Duration = Duration::from_millis(700);
 pub struct Outputs {
     pub desktop: Sender<Order>,
     pub sounds: Sender<(Sound, f32)>,
-    pub clicks: UnboundedReceiver<Click>,
+    pub events: UnboundedReceiver<Event>,
 }
 
 impl Outputs {
     fn of_the_user() -> Self {
-        let (sender, clicks) = unbounded();
+        let (sender, events) = unbounded();
         Self {
             desktop: desktop::start(None, sender),
             sounds: chime::start(),
-            clicks,
+            events,
         }
     }
 }
 
 struct Notifier {
-    /// The client of each host, and what follows it.
+    /// The hosts it listens to.
     cores: Vec<(Entity<Core>, [Subscription; 2])>,
     desktop: Sender<Order>,
     sounds: Sender<(Sound, f32)>,
     shown: HashMap<Topic, Shown>,
     crowd: Crowd,
-    /// How many panes the notification of the crowd is about.
-    crowd_size: usize,
+    pace: Pace,
+    /// Of the last order.
+    turn: u64,
     last_sound: Option<Instant>,
     chosen: Chosen,
     _news: Vec<Subscription>,
@@ -61,12 +71,27 @@ struct Notifier {
 
 /// What a notification on screen is about.
 struct Shown {
-    core: Entity<Core>,
-    session: SessionId,
-    pane: Option<BlockId>,
-    /// The status that it tells.
-    kind: Option<Kind>,
+    about: About,
+    title: String,
+    body: String,
     on_desktop: bool,
+    /// The turn of what is on screen now.
+    sent: Option<u64>,
+    /// Sends what has changed since, in a moment.
+    sending: Option<Task<()>>,
+}
+
+#[derive(Clone)]
+enum About {
+    Pane {
+        core: Entity<Core>,
+        session: SessionId,
+        pane: BlockId,
+        /// The status that it tells.
+        kind: Option<Kind>,
+    },
+    /// The [`Core::unique`] of each pane.
+    Crowd(HashSet<SharedString>),
 }
 
 /// What the settings say of the sounds.
@@ -105,7 +130,7 @@ pub fn start_with(outputs: Outputs, cx: &mut App) {
     let Outputs {
         desktop,
         sounds,
-        mut clicks,
+        mut events,
     } = outputs;
     let hosts = hosts::shared(cx).clone();
     let notifier = cx.new(|cx| Notifier {
@@ -122,15 +147,19 @@ pub fn start_with(outputs: Outputs, cx: &mut App) {
         sounds,
         shown: HashMap::new(),
         crowd: Crowd::default(),
-        crowd_size: 0,
+        pace: Pace::default(),
+        turn: 0,
         last_sound: None,
         chosen: Chosen::new(Settings::get(cx)),
     });
     notifier.update(cx, |this, cx| this.follow_hosts(cx));
     cx.set_global(Shared(notifier.clone()));
     cx.spawn(async move |cx| {
-        while let Some(click) = clicks.next().await {
-            notifier.update(cx, |this, cx| this.click(click, cx));
+        while let Some(event) = events.next().await {
+            notifier.update(cx, |this, cx| match event {
+                Event::Clicked(click) => this.click(click, cx),
+                Event::Gone(topic, turn) => this.forget(&topic, turn),
+            });
         }
     })
     .detach();
@@ -167,11 +196,12 @@ impl Notifier {
     }
 
     fn hear(&mut self, core: &Entity<Core>, news: &News, cx: &mut Context<Self>) {
-        let host = core.read(cx).host().clone();
-        let front = windows::front_tab(cx);
+        let front = windows::front(cx);
+        let watches =
+            |front: &Entity<Workspace>| watches(front, core, &news.session, &news.block, cx);
         let scene = Scene {
             in_front: front.is_some(),
-            watched: front.flatten() == Some((host.clone(), news.tab.clone())),
+            watched: front.as_ref().is_some_and(watches),
             muted: core.read(cx).marks().is_muted(&news.tab),
         };
         if news.what == What::Bell {
@@ -183,10 +213,12 @@ impl Notifier {
             }
             return;
         }
+        let host = core.read(cx).host().clone();
         let topic = match news.what {
             What::Notification { .. } => Topic::Said(host, news.block.clone()),
             _ => Topic::Status(host, news.block.clone()),
         };
+        self.drop_closed_notices(cx);
         // The message of what is already told.
         if matches!(news.what, What::Message(_)) {
             if let Some(shown) = self.shown.get(&topic) {
@@ -202,9 +234,10 @@ impl Notifier {
             Show::InApp => false,
             Show::Desktop => true,
         };
+        let pane = core.read(cx).unique(&news.block);
         let is_new = !self.shown.contains_key(&topic);
-        if is_new && self.crowd.joins(Instant::now()) {
-            return self.show_crowd(core, news, on_desktop, cx);
+        if is_new && self.crowd.joins(&pane, Instant::now()) {
+            return self.show_crowd(pane, on_desktop, cx);
         }
         self.show(topic, core, news, on_desktop, cx);
     }
@@ -240,93 +273,147 @@ impl Notifier {
         on_desktop: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some((title, body)) = texts(core.read(cx), news, cx) else {
+        let Some((title, body)) = texts::texts(news, core.read(cx), cx) else {
             return;
         };
         let kind = match &news.what {
             What::Status(report) | What::Message(report) => Some(report.kind),
             _ => None,
         };
-        let shown = Shown {
+        let about = About::Pane {
             core: core.clone(),
             session: news.session.clone(),
-            pane: Some(news.block.clone()),
+            pane: news.block.clone(),
             kind,
-            on_desktop,
         };
-        self.put(topic, shown, title, body, cx);
+        self.put(topic, about, (title, body), on_desktop, cx);
     }
 
     /// One notification for all the ones that come together.
-    fn show_crowd(
-        &mut self,
-        core: &Entity<Core>,
-        news: &News,
-        on_desktop: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.crowd_size = match self.shown.contains_key(&Topic::Crowd) {
-            true => self.crowd_size + 1,
-            false => 1,
+    fn show_crowd(&mut self, pane: SharedString, on_desktop: bool, cx: &mut Context<Self>) {
+        let mut panes = match self.shown.get(&Topic::Crowd).map(|shown| &shown.about) {
+            Some(About::Crowd(panes)) => panes.clone(),
+            _ => HashSet::new(),
         };
-        let title = match self.crowd_size {
+        panes.insert(pane);
+        let title = match panes.len() {
             1 => "1 more program has news".to_owned(),
             count => format!("{count} more programs have news"),
         };
-        let shown = Shown {
-            core: core.clone(),
-            session: news.session.clone(),
-            pane: None,
-            kind: None,
-            on_desktop,
-        };
         let body = "Open the list of the activity".to_owned();
-        self.put(Topic::Crowd, shown, title, body, cx);
+        let about = About::Crowd(panes);
+        self.put(Topic::Crowd, about, (title, body), on_desktop, cx);
     }
 
+    /// Shows it now, or in a moment when this topic has just changed.
     fn put(
         &mut self,
         topic: Topic,
-        shown: Shown,
-        title: String,
-        body: String,
+        about: About,
+        (title, body): (String, String),
+        on_desktop: bool,
         cx: &mut Context<Self>,
     ) {
+        let before = self.shown.get(&topic);
         // It may have been told at the other place.
-        if self
-            .shown
-            .get(&topic)
-            .is_some_and(|before| before.on_desktop != shown.on_desktop)
-        {
+        if before.is_some_and(|before| before.on_desktop != on_desktop) {
             self.withdraw(&topic, cx);
         }
-        if shown.on_desktop {
-            let topic = topic.clone();
-            let _ = self.desktop.send(Order::Show { topic, title, body });
-        } else {
-            let icon = match shown.kind {
-                Some(Kind::Done) => NoticeKind::Done,
-                Some(Kind::Failed) => NoticeKind::Warning,
-                _ => NoticeKind::Info,
-            };
-            let clicked = topic.clone();
-            let notice = Notice::new(icon, title)
-                .detail(body.replace('\n', " · "))
-                .about(notice_topic(&topic))
-                .button("Show", move |_, cx| open(clicked.clone(), cx));
-            shell::notify(notice, cx);
+        let wait = self.pace.wait(&topic, cx.background_executor().now());
+        let sending = (!wait.is_zero()).then(|| {
+            let (timer, topic) = (cx.background_executor().timer(wait), topic.clone());
+            cx.spawn(async move |this, cx| {
+                timer.await;
+                // It fails only when the app is closing.
+                let _ = this.update(cx, |this, cx| this.send(topic, cx));
+            })
+        });
+        let shown = Shown {
+            about,
+            title,
+            body,
+            on_desktop,
+            sent: self.shown.get(&topic).and_then(|before| before.sent),
+            sending,
+        };
+        self.shown.insert(topic.clone(), shown);
+        if wait.is_zero() {
+            self.send(topic, cx);
         }
-        self.shown.insert(topic, shown);
+    }
+
+    fn send(&mut self, topic: Topic, cx: &mut Context<Self>) {
+        let Some(shown) = self.shown.get_mut(&topic) else {
+            return;
+        };
+        self.pace.changed(&topic, cx.background_executor().now());
+        self.turn += 1;
+        shown.sent = Some(self.turn);
+        shown.sending = None;
+        let (title, body) = (shown.title.clone(), shown.body.clone());
+        if shown.on_desktop {
+            let order = Order::Show(Notification {
+                topic,
+                turn: self.turn,
+                title,
+                body,
+            });
+            // It fails only if the thread has panicked.
+            let _ = self.desktop.send(order);
+            return;
+        }
+        let icon = match shown.about {
+            About::Pane {
+                kind: Some(Kind::Done),
+                ..
+            } => NoticeKind::Done,
+            About::Pane {
+                kind: Some(Kind::Failed),
+                ..
+            } => NoticeKind::Warning,
+            _ => NoticeKind::Info,
+        };
+        let notice = Notice::new(icon, title)
+            .detail(body.replace('\n', " · "))
+            .about(notice_topic(&topic))
+            .button("Show", move |_, cx| open(topic.clone(), cx));
+        shell::notify(notice, cx);
+    }
+
+    /// The desktop has closed what it showed at this turn.
+    fn forget(&mut self, topic: &Topic, turn: u64) {
+        let Some(shown) = self.shown.get_mut(topic) else {
+            return;
+        };
+        if shown.sent != Some(turn) {
+            return;
+        }
+        shown.sent = None;
+        if shown.sending.is_none() {
+            self.shown.remove(topic);
+        }
+    }
+
+    /// Nothing tells when a notice of a window is over.
+    fn drop_closed_notices(&mut self, cx: &App) {
+        self.shown.retain(|topic, shown| {
+            // One sent a moment ago is not in its window yet.
+            let is_recent = !self
+                .pace
+                .wait(topic, cx.background_executor().now())
+                .is_zero();
+            shown.on_desktop || is_recent || shell::has_notice(&notice_topic(topic), cx)
+        });
     }
 
     fn withdraw(&mut self, topic: &Topic, cx: &mut Context<Self>) {
         let Some(shown) = self.shown.remove(topic) else {
             return;
         };
-        if shown.on_desktop {
-            let _ = self.desktop.send(Order::Close(topic.clone()));
-        } else {
-            shell::dismiss(notice_topic(topic), cx);
+        match (shown.sent, shown.on_desktop) {
+            (None, _) => {}
+            (Some(_), true) => drop(self.desktop.send(Order::Close(topic.clone()))),
+            (Some(_), false) => shell::dismiss(notice_topic(topic), cx),
         }
     }
 
@@ -334,27 +421,29 @@ impl Notifier {
         if self.shown.is_empty() {
             return;
         }
-        let front = windows::front_tab(cx);
+        let front = windows::front(cx);
         let is_old = |shown: &Shown| {
-            if !self.cores.iter().any(|(core, _)| *core == shown.core) {
-                return true;
-            }
-            let core = shown.core.read(cx);
-            let Some(pane) = &shown.pane else {
+            let About::Pane {
+                core: of,
+                pane,
+                kind,
+                ..
+            } = &shown.about
+            else {
                 // The crowd is about the whole app.
                 return shown.on_desktop && front.is_some();
             };
+            if !self.cores.iter().any(|(known, _)| known == of) {
+                return true;
+            }
+            let core = of.read(cx);
             // A pane that has closed, not one that waits for the connection.
-            let session = core.state().session_of(pane);
-            let Some(tab) = session.and_then(|session| session.window_of(pane)) else {
+            let Some(session) = core.state().session_of(pane) else {
                 return core.state().is_connected();
             };
             let now = core.report(pane).map(|report: Report| report.kind);
-            front
-                .as_ref()
-                .and_then(Option::as_ref)
-                .is_some_and(|(host, front)| host == core.host() && *front == tab.id)
-                || shown.kind.is_some_and(|kind| now != Some(kind))
+            let watches = |front: &Entity<Workspace>| watches(front, of, &session.id, pane, cx);
+            front.as_ref().is_some_and(watches) || kind.is_some_and(|kind| now != Some(kind))
         };
         let old = self.shown.iter().filter(|(_, shown)| is_old(shown));
         let old: Vec<_> = old.map(|(topic, _)| topic.clone()).collect();
@@ -371,70 +460,34 @@ impl Notifier {
         }
     }
 
-    /// Shows the pane of a notification. A pane that has closed leaves its session.
     fn click(&mut self, click: Click, cx: &mut Context<Self>) {
         let Some(shown) = self.shown.get(&click.topic) else {
             return;
         };
-        let (session, pane) = (shown.session.clone(), shown.pane.clone());
-        let host = shown.core.read(cx).host().clone();
+        let about = shown.about.clone();
         self.withdraw(&click.topic, cx);
-        cx.defer(move |cx| {
-            // The app may be hidden.
-            if windows::last_normal(cx).is_none() {
-                windows::show(cx);
-            }
-            let window = windows::last_normal(cx).and_then(|window| window.downcast::<Shell>());
-            let Some(window) = window else { return };
-            // It fails only when the window has just closed.
-            let _ = window.update(cx, |shell, window, cx| {
-                if let Some(token) = click.token {
-                    gpui_linux::set_activation_token(token);
-                }
-                window.activate_window();
-                shell.workspace.update(cx, |workspace, cx| {
-                    workspace.close_settings(window, cx);
-                    if pane.is_some() {
-                        workspace.enter_host(&host, window, cx);
-                    }
-                    match pane {
-                        Some(pane) if workspace.has_pane(&session, &pane, cx) => {
-                            workspace.go_to_pane(&session, &pane, cx)
-                        }
-                        Some(_) => workspace.show_session(&session, cx),
-                        None => workspace.show_activity(window, cx),
-                    }
-                });
-            });
-        });
+        match about {
+            About::Pane {
+                core,
+                session,
+                pane,
+                ..
+            } => open::open_pane(core, session, pane, click.token, cx),
+            About::Crowd(_) => open::open_activity(click.token, cx),
+        }
     }
 }
 
-/// The first line and the others. The last one says where it comes from.
-fn texts(core: &Core, news: &News, cx: &App) -> Option<(String, String)> {
-    let session = core.state().session(&news.session)?;
-    let block = session.block(&news.block)?;
-    let tab = session.window(&news.tab)?;
-    let mut place = format!("{} · {}", core.tab(tab).title.plain(), session.label);
-    if *core.host() != hosts::HERE {
-        place = format!("{place} · {}", hosts::name_of(core.host(), cx));
-    }
-    let with_place = |text: &str| match text {
-        "" => place.clone(),
-        text => format!("{text}\n{place}"),
-    };
-    Some(match &news.what {
-        What::Status(report) | What::Message(report) => {
-            let message = report.message.as_deref().unwrap_or_default();
-            let name = core.program_name(block);
-            (sentence(&name, report), with_place(message))
-        }
-        What::Notification { title, body } if title.is_empty() => {
-            (core.program_name(block).to_string(), with_place(body))
-        }
-        What::Notification { title, body } => (title.clone(), with_place(body)),
-        What::Bell => return None,
-    })
+/// Whether the user looks at this pane in the window in front.
+fn watches(
+    front: &Entity<Workspace>,
+    core: &Entity<Core>,
+    session: &SessionId,
+    pane: &BlockId,
+    cx: &App,
+) -> bool {
+    let front = front.read(cx);
+    front.core() == core && front.is_watched(session, pane, cx)
 }
 
 /// The button of a notice does the same as a click on the desktop.

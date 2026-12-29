@@ -39,7 +39,7 @@ use dinorex_ui::Settings;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, SharedString};
 use rex_client::{
     Address, BlockId, BlockSpec, Made, Options, Reopened, Reply, Result, Rex, SessionId, State,
-    Update, Window, WindowId,
+    Update, WindowId,
 };
 use status::Shown;
 use std::collections::HashMap;
@@ -349,11 +349,15 @@ impl Core {
         titles::folder(self.state.blocks.get(block)?)
     }
 
-    /// The panes of this window are on screen: their results are no longer news. `is_visit`: they
-    /// were not on screen a moment ago.
-    pub fn show(&mut self, window: &Window, is_visit: bool, cx: &mut Context<Self>) {
-        let was_unread = is_visit && self.marks.visit(window);
-        if self.marks.see(window) || was_unread {
+    /// The user sees these panes: their results are no longer news. `before`: the ones that were
+    /// on screen a moment ago.
+    pub fn show(&mut self, panes: &[BlockId], before: &[BlockId], cx: &mut Context<Self>) {
+        let mut changed = false;
+        for pane in panes {
+            changed |= self.marks.see(pane);
+            changed |= !before.contains(pane) && self.marks.visit(pane);
+        }
+        if changed {
             self.marks_changed(cx);
         }
     }
