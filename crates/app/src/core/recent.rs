@@ -48,7 +48,7 @@ mod tests {
             recent.focus(&tab, &BlockId::new(pane));
         }
         let mut panes = ["never", "b", "c", "a"];
-        panes.sort_by_key(|pane| recent.rank(&tab, &BlockId::new(*pane)));
+        panes.sort_by_key(|pane| recent.rank(&tab, &BlockId::new(pane)));
         assert_eq!(panes, ["a", "c", "b", "never"]);
     }
 }
