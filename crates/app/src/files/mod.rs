@@ -58,7 +58,7 @@ impl Place {
         rex.shares_files_with(&self.session, &self.block)
     }
 
-    fn terminal(&self, w: &Workspace, cx: &App) -> Option<Entity<TerminalView>> {
+    pub fn terminal(&self, w: &Workspace, cx: &App) -> Option<Entity<TerminalView>> {
         w.terminal_of(&self.session, &self.block, cx)
     }
 }

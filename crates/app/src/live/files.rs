@@ -5,6 +5,7 @@ use super::remote::ask;
 use super::*;
 use crate::actions::Call;
 use crate::core::kinds::{BROWSER, VIEWER};
+use dinorex_ui::CALM;
 use gpui::{ExternalPaths, FileDropEvent, MouseButton, PlatformInput, Point, px};
 use gpui::{Modifiers, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
 use serde_json::json;
@@ -396,6 +397,7 @@ fn look_at_links(same_computer: bool, cx: &mut TestAppContext) {
     test.shows("banana.txt");
     test.press("ctrl-shift-y");
     test.app.rest();
+    test.app.animate(0);
     assert!(test.is_looking());
     // It takes the keys, and gives none to the shell.
     test.press("right left j");
@@ -419,6 +421,39 @@ fn quick_look_shows_the_files_of_another_computer(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn quick_look_does_not_take_an_enter_of_the_terminal(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(true, cx);
+    test.press("l s enter");
+    test.shows("banana.txt");
+    test.press("ctrl-shift-y");
+    test.app.rest();
+    test.app.animate(0);
+    test.press("enter");
+    assert!(test.is_looking());
+    test.app.rest_for(CALM + Duration::from_millis(100));
+    test.press("enter");
+    assert!(!test.is_looking());
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_late_quick_look_leaves_the_user_alone(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(true, cx);
+    let home = test.home();
+    test.press("l s enter");
+    test.shows("banana.txt");
+    let left = test.terminal();
+    test.open_type(SHELL_FLAVOR, "tab", json!({ "working_dir": home }));
+    let look = |_, window: &mut Window, cx: &mut gpui::App| {
+        left.update(cx, |left, cx| left.preview_links(window, cx));
+    };
+    test.app.windows[0].update(test.app.cx, look).unwrap();
+    test.app.rest();
+    assert!(!test.is_looking());
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn the_file_browser_shows_its_selection(cx: &mut TestAppContext) {
     let mut test = Keyboard::with_files(false, cx);
     let home = test.home();
@@ -426,6 +461,7 @@ fn the_file_browser_shows_its_selection(cx: &mut TestAppContext) {
     test.shows("apple.txt");
     test.press("ctrl-shift-y");
     test.app.rest();
+    test.app.animate(0);
     assert!(test.is_looking());
     test.press("space");
     assert!(!test.is_looking());
