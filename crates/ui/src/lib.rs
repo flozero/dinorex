@@ -1,0 +1,61 @@
+//! The look of dinorex: theme, settings, motion, icons and the small shared pieces.
+
+mod assets;
+mod fading_text;
+mod icon;
+mod icon_button;
+mod keycap;
+mod metrics;
+mod motion;
+mod popup;
+mod scaled;
+mod settings;
+mod theme;
+mod tooltip;
+mod typography;
+
+pub use assets::Assets;
+pub use fading_text::{FadingText, fading_text};
+pub use icon::Icon;
+pub use icon_button::{IconButton, icon_button};
+pub use keycap::keycap;
+pub use metrics::Metrics;
+pub use motion::Motion;
+pub use popup::{Elevation, hairline, popup};
+pub use scaled::{Scaled, scaled};
+pub use settings::*;
+pub use theme::{Palette, Surfaces, Theme};
+pub use tooltip::Tooltip;
+pub use typography::{TextRole, Typography, UI_FONT, ui_font_size};
+
+use gpui::{App, Window};
+
+/// Loads the fonts and sets the theme and the settings. Call it once at start.
+pub fn init(settings: Settings, cx: &mut App) {
+    gpui_base::init(cx);
+    cx.text_system()
+        .add_fonts(assets::fonts())
+        .expect("the bundled fonts are valid");
+    let theme = Theme::new(&settings, cx.window_appearance());
+    cx.set_global(theme);
+    cx.set_global(settings);
+}
+
+/// Changes the settings and redraws every window with them.
+pub fn update_settings(cx: &mut App, change: impl FnOnce(&mut Settings)) {
+    change(cx.global_mut::<Settings>());
+    refresh_theme(cx);
+}
+
+/// Follows the system between light and dark for as long as the window lives.
+pub fn follow_system_appearance(window: &mut Window) {
+    window
+        .observe_window_appearance(|_, cx| refresh_theme(cx))
+        .detach();
+}
+
+fn refresh_theme(cx: &mut App) {
+    let theme = Theme::new(Settings::get(cx), cx.window_appearance());
+    cx.set_global(theme);
+    cx.refresh_windows();
+}

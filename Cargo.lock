@@ -1190,9 +1190,13 @@ name = "dinorex"
 version = "0.0.0"
 dependencies = [
  "dinorex-term",
+ "dinorex-ui",
+ "futures",
  "gpui-base",
  "gpui-pre",
  "gpui-pre-platform",
+ "wayland-client",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]
@@ -1200,6 +1204,16 @@ name = "dinorex-term"
 version = "0.0.0"
 dependencies = [
  "ghostty-vt",
+]
+
+[[package]]
+name = "dinorex-ui"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "gpui-base",
+ "gpui-pre",
+ "gpui-pre-platform",
 ]
 
 [[package]]

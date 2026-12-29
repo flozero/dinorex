@@ -398,6 +398,20 @@ impl Path {
         }
     }
 
+    /// HERDR: this path scaled, then moved.
+    pub(crate) fn transformed(&self, scale: f32, offset: Point<f32>) -> Self {
+        let moved = |curve: &PathCurve| {
+            let mut curve = curve.scaled(scale);
+            curve.p0 = curve.p0 + offset;
+            curve.p1 = curve.p1 + offset;
+            curve
+        };
+        Self {
+            curves: self.curves.iter().map(moved).collect(),
+            even_odd: self.even_odd,
+        }
+    }
+
     pub(crate) fn even_odd(&self) -> bool {
         self.even_odd
     }

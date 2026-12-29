@@ -684,6 +684,40 @@ impl Style {
         }
     }
 
+    /// HERDR: runs `f` with this style's overflow mask. Content hidden on both
+    /// axes is also cut to the rounded corners, inside the border.
+    pub fn with_overflow_clip<R>(
+        &self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        f: impl FnOnce(&mut Window) -> R,
+    ) -> R {
+        let rem_size = window.rem_size();
+        let Some(mask) = self.overflow_mask(bounds, rem_size) else {
+            return f(window);
+        };
+        if self.overflow.x == Overflow::Visible || self.overflow.y == Overflow::Visible {
+            return window.with_content_mask(Some(mask), f);
+        }
+        let radii = self
+            .corner_radii
+            .to_pixels(rem_size)
+            .clamp_radii_for_quad_size(bounds.size);
+        // The border's inner edge has a smaller radius than its outer edge.
+        let left = mask.bounds.left() - bounds.left();
+        let top = mask.bounds.top() - bounds.top();
+        let right = bounds.right() - mask.bounds.right();
+        let bottom = bounds.bottom() - mask.bounds.bottom();
+        let inner = |radius: Pixels, a: Pixels, b: Pixels| (radius - a.max(b)).max(Pixels::ZERO);
+        let radii = Corners {
+            top_left: inner(radii.top_left, left, top),
+            top_right: inner(radii.top_right, right, top),
+            bottom_right: inner(radii.bottom_right, right, bottom),
+            bottom_left: inner(radii.bottom_left, left, bottom),
+        };
+        window.with_rounded_clip(mask.bounds, radii, f)
+    }
+
     /// Paints the background of an element styled with this style.
     pub fn paint(
         &self,

@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, HitboxId, Hsla,
-    NativeViewId, Path, PathTiles, Pixels, Point, Radians, ScaledPixels, Size, TimedTransformation,
-    bounds_tree::BoundsTree,
+    NativeViewId, Path, PathTiles, Pixels, Point, Radians, RoundedClip, RoundedClipId, ScaledPixels,
+    Size, TimedTransformation, bounds_tree::BoundsTree, scene_effects::SceneTransform,
 };
 use smallvec::SmallVec;
 use std::{
@@ -65,6 +65,10 @@ pub struct Scene {
     pub surfaces: Vec<PaintSurface>,
     pub native_views: Vec<PaintNativeView>,
     animations: Vec<SpriteAnimation>,
+    // HERDR: rounded clips and the transform given to what is inserted next.
+    rounded_clips: Vec<RoundedClip>,
+    current_clip: RoundedClipId,
+    current_transform: SceneTransform,
 }
 
 #[expect(missing_docs)]
@@ -84,11 +88,115 @@ impl Scene {
         self.surfaces.clear();
         self.native_views.clear();
         self.animations.clear();
+        self.rounded_clips.clear();
+        self.current_clip = RoundedClipId::NONE;
+        self.current_transform = SceneTransform::default();
+    }
+
+    /// HERDR: the clips that primitives refer to by [`RoundedClipId`].
+    pub fn rounded_clips(&self) -> &[RoundedClip] {
+        &self.rounded_clips
+    }
+
+    /// Clips what is inserted next, within the current clip. Returns the clip
+    /// to give back to [`Self::leave_rounded_clip`].
+    pub(crate) fn enter_rounded_clip(&mut self, clip: RoundedClip) -> RoundedClipId {
+        let transform = self.current_transform;
+        let clip = RoundedClip {
+            bounds: transform.bounds(clip.bounds),
+            corner_radii: transform.corners(clip.corner_radii),
+            fade: transform.edges(clip.fade),
+            parent: self.current_clip,
+            pad: 0,
+        };
+        let id = self.rounded_clip_id(clip);
+        std::mem::replace(&mut self.current_clip, id)
+    }
+
+    pub(crate) fn leave_rounded_clip(&mut self, outer: RoundedClipId) {
+        self.current_clip = outer;
+    }
+
+    /// Scales what is inserted next, within the current transform. Returns the
+    /// transform to give back to [`Self::leave_transform`].
+    pub(crate) fn enter_transform(&mut self, transform: SceneTransform) -> SceneTransform {
+        let transform = self.current_transform.compose(transform);
+        std::mem::replace(&mut self.current_transform, transform)
+    }
+
+    pub(crate) fn leave_transform(&mut self, outer: SceneTransform) {
+        self.current_transform = outer;
+    }
+
+    pub(crate) fn current_transform(&self) -> SceneTransform {
+        self.current_transform
+    }
+
+    /// The current clip and the ones around it, innermost first.
+    pub(crate) fn current_rounded_clips(&self) -> SmallVec<[RoundedClip; 2]> {
+        let mut clips = SmallVec::new();
+        let mut id = self.current_clip;
+        while let Some(index) = id.index() {
+            let clip = self.rounded_clips[index];
+            id = clip.parent;
+            // Ids change from one frame to the next, and the order tells the nesting.
+            clips.push(RoundedClip {
+                parent: RoundedClipId::NONE,
+                ..clip
+            });
+        }
+        clips
+    }
+
+    fn rounded_clip_id(&mut self, clip: RoundedClip) -> RoundedClipId {
+        let known = self.rounded_clips.iter().rposition(|known| *known == clip);
+        let index = known.unwrap_or_else(|| {
+            self.rounded_clips.push(clip);
+            self.rounded_clips.len() - 1
+        });
+        RoundedClipId(index as u32 + 1)
+    }
+
+    /// Brings a clip of another scene, and the ones around it, into this one.
+    fn adopt_rounded_clip(&mut self, id: RoundedClipId, from: &Scene) -> RoundedClipId {
+        let Some(index) = id.index() else {
+            return RoundedClipId::NONE;
+        };
+        let clip = from.rounded_clips[index];
+        let parent = self.adopt_rounded_clip(clip.parent, from);
+        self.rounded_clip_id(RoundedClip { parent, ..clip })
+    }
+
+    /// Gives a primitive the current transform and the clips that cut it.
+    fn apply_effects(&self, primitive: Primitive) -> Primitive {
+        let mut primitive = self.current_transform.primitive(primitive);
+        let area = primitive.clipped_bounds();
+        let mut id = self.current_clip;
+        while let Some(index) = id.index() {
+            let clip = &self.rounded_clips[index];
+            if clip.cuts(area) {
+                break;
+            }
+            id = clip.parent;
+        }
+        primitive.set_rounded_clip(id);
+        primitive
     }
 
     /// Inserts a sprite that [`Self::advance_animations`] keeps moving. The
     /// sprite's color is taken as its color before the animation's alpha.
     pub(crate) fn insert_animated_sprite(
+        &mut self,
+        sprite: MonochromeSprite,
+        mut animation: SpriteAnimation,
+    ) {
+        animation.outer = self.current_transform;
+        if let Primitive::MonochromeSprite(sprite) = self.apply_effects(sprite.into()) {
+            self.push_animated_sprite(sprite, animation);
+        }
+    }
+
+    fn push_animated_sprite(
         &mut self,
         mut sprite: MonochromeSprite,
         mut animation: SpriteAnimation,
@@ -123,7 +231,8 @@ impl Scene {
                 continue;
             };
             let pose = animation.transformation.at(elapsed);
-            sprite.transformation = pose.into_matrix(animation.center, animation.scale_factor);
+            let posed = pose.into_matrix(animation.center, animation.scale_factor);
+            sprite.transformation = animation.outer.matrix().compose(posed);
             sprite.color = animation.base_color.opacity(pose.alpha_factor());
         }
     }
@@ -218,7 +327,8 @@ impl Scene {
     }
 
     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
-        self.try_insert_primitive(primitive.into());
+        let primitive = self.apply_effects(primitive.into());
+        self.try_insert_primitive(primitive);
     }
 
     /// Returns whether the primitive was kept, rather than clipped away.
@@ -287,14 +397,19 @@ impl Scene {
         for operation in &prev_scene.paint_operations[range] {
             match operation {
                 PaintOperation::Primitive(primitive) => {
+                    // HERDR: the primitive went through `apply_effects` when it was
+                    // painted, so only its clip has to be found again.
+                    let mut primitive = primitive.clone();
+                    let clip = self.adopt_rounded_clip(primitive.rounded_clip(), prev_scene);
+                    primitive.set_rounded_clip(clip);
                     // Animation ids index the scene they were inserted into.
-                    if let Primitive::MonochromeSprite(sprite) = primitive
+                    if let Primitive::MonochromeSprite(sprite) = &primitive
                         && let Some(animation) =
                             prev_scene.animations.get(sprite.animation.0 as usize)
                     {
-                        self.insert_animated_sprite(*sprite, *animation);
+                        self.push_animated_sprite(*sprite, *animation);
                     } else {
-                        self.insert_primitive(primitive.clone());
+                        self.try_insert_primitive(primitive);
                     }
                 }
                 PaintOperation::StartLayer => self.push_layer(),
@@ -872,6 +987,9 @@ pub struct Quad {
     pub border_color: Hsla,
     pub corner_radii: Corners<ScaledPixels>,
     pub border_widths: Edges<ScaledPixels>,
+    // HERDR: every primitive names the rounded clip it is under.
+    pub clip: RoundedClipId,
+    pub pad: [u32; 3], // whole texels for the WebGL decoder
 }
 
 impl From<Quad> for Primitive {
@@ -885,7 +1003,7 @@ impl From<Quad> for Primitive {
 #[expect(missing_docs)]
 pub struct Underline {
     pub order: DrawOrder,
-    pub pad: u32, // align to 8 bytes
+    pub clip: RoundedClipId,
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Hsla,
@@ -906,13 +1024,16 @@ pub struct Shadow {
     pub order: DrawOrder,
     pub blur_radius: ScaledPixels,
     pub bounds: Bounds<ScaledPixels>,
+    /// The corners of the element, for both kinds of shadow.
     pub corner_radii: Corners<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Hsla,
     pub shape_bounds: Bounds<ScaledPixels>,
     pub shape_corner_radii: Corners<ScaledPixels>,
     pub inset: PaddedBool32,
-    pub pad: u32, // align to 8 bytes
+    pub clip: RoundedClipId,
+    // HERDR: the element that casts a drop shadow. Nothing is painted under it.
+    pub element_bounds: Bounds<ScaledPixels>,
 }
 
 impl From<Shadow> for Primitive {
@@ -1071,6 +1192,8 @@ pub struct MonochromeSprite {
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Hsla,
     pub transformation: TransformationMatrix,
+    pub clip: RoundedClipId,
+    pub pad: u32, // align to 8 bytes
 }
 
 /// Refers to an animation of the scene a sprite is inserted into.
@@ -1099,6 +1222,7 @@ pub(crate) struct SpriteAnimation {
     transformation: TimedTransformation,
     center: Point<Pixels>,
     scale_factor: f32,
+    outer: SceneTransform,
     base_color: Hsla,
     sprite_index: usize,
 }
@@ -1113,6 +1237,7 @@ impl SpriteAnimation {
             transformation,
             center,
             scale_factor,
+            outer: SceneTransform::default(),
             base_color: Hsla::default(),
             sprite_index: usize::MAX,
         }
@@ -1130,7 +1255,7 @@ impl From<MonochromeSprite> for Primitive {
 #[expect(missing_docs)]
 pub struct SubpixelSprite {
     pub order: DrawOrder,
-    pub pad: u32, // align to 8 bytes
+    pub clip: RoundedClipId,
     pub tile: AtlasTile,
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
@@ -1149,7 +1274,7 @@ impl From<SubpixelSprite> for Primitive {
 #[expect(missing_docs)]
 pub struct PolychromeSprite {
     pub order: DrawOrder,
-    pub pad: u32,
+    pub clip: RoundedClipId,
     pub tile: AtlasTile,
     pub grayscale: PaddedBool32,
     pub opacity: f32,
@@ -1229,7 +1354,7 @@ pub struct PathPaint {
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Background,
     pub even_odd: PaddedBool32,
-    pub pad: u32, // align to 8 bytes
+    pub clip: RoundedClipId,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1273,7 +1398,7 @@ impl PaintedPath {
             content_mask,
             color,
             even_odd: path.even_odd().into(),
-            pad: 0,
+            clip: RoundedClipId::NONE,
         };
         Self {
             order: 0,
@@ -1281,6 +1406,14 @@ impl PaintedPath {
             tiles: Rc::new(tiles),
             paint,
         }
+    }
+
+    pub(crate) fn clip(&self) -> RoundedClipId {
+        self.paint.clip
+    }
+
+    pub(crate) fn set_clip(&mut self, clip: RoundedClipId) {
+        self.paint.clip = clip;
     }
 
     pub fn tile_count(&self) -> usize {
@@ -1334,7 +1467,7 @@ mod tests {
     fn underline(x: f32) -> Underline {
         Underline {
             order: 0,
-            pad: 0,
+            clip: RoundedClipId::NONE,
             bounds: square(x),
             content_mask: ContentMask { bounds: square(x) },
             color: Hsla::default(),
