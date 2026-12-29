@@ -178,7 +178,7 @@ impl TerminalView {
         let Some(at) = self.position(position) else {
             return;
         };
-        self.find_link(at, cx, move |view, link, cx| {
+        let search = self.find_link(at, cx, move |view, link, cx| {
             let target = link.as_ref().map(|link| link.target.clone());
             view.links.menu = link;
             cx.emit(TerminalEvent::Menu {
@@ -186,6 +186,7 @@ impl TerminalView {
                 link: target,
             });
         });
+        self.links.asked = Some(search);
     }
 
     /// Shows or hides the link under the pointer. `None`: no link is wanted.

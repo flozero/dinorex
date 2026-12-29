@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use dinorex_term::{Files, Frame, Link, Position, Target};
-use gpui::{AppContext, ClipboardItem, Context, Window};
+use dinorex_term::{Frame, Link, Position, Target};
+use gpui::{AppContext, ClipboardItem, Context, Task, Window};
 
 use crate::drawing::LinkCells;
 use crate::prompt::Prompt;
@@ -21,6 +21,10 @@ pub struct Links {
     pressed: Option<Link>,
     /// The one of the last menu.
     pub menu: Option<Link>,
+    /// The search under the pointer. A new one takes its place, which stops it.
+    hovering: Option<Task<()>>,
+    /// The same for what the user asked for: to open a link, a menu or a preview.
+    pub asked: Option<Task<()>>,
 }
 
 /// What to do after the pointer moved.
@@ -75,6 +79,7 @@ impl Links {
 
     pub fn forget(&mut self) {
         (self.at, self.shown, self.pressed) = (None, None, None);
+        self.hovering = None;
     }
 
     pub fn is_shown(&self) -> bool {
@@ -98,19 +103,19 @@ impl Links {
 }
 
 impl TerminalView {
-    /// Looks for a link without blocking the window.
+    /// Looks for a link without blocking the window, as long as the task is kept.
     pub(crate) fn find_link(
         &mut self,
         at: Position,
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Self, Option<Link>, &mut Context<Self>) + 'static,
-    ) {
+    ) -> Task<()> {
         let spot = self.terminal.spot(at);
         let files = self.files();
         let search = cx.background_spawn(async move {
             let spot = spot.await?;
             match files {
-                Some(files) => files.look(|files| spot.link(Some(files))),
+                Some(files) => files.look(|files| spot.link(Some(files))).await,
                 None => spot.link(None),
             }
         });
@@ -118,7 +123,6 @@ impl TerminalView {
             let link = search.await;
             let _ = view.update(cx, |view, cx| done(view, link, cx));
         })
-        .detach();
     }
 
     /// Finds every link on screen, for [`TerminalEvent::Preview`]. The first one to show is the
@@ -126,31 +130,30 @@ impl TerminalView {
     pub fn preview_links(&mut self, window: &Window, cx: &mut Context<Self>) {
         let (spots, files) = (self.terminal.spots(), self.files());
         let search = cx.background_spawn(async move {
-            let spots = spots.await;
-            let links = |files: Option<&Files>| {
-                let links = spots.iter().map(|spot| spot.links(files));
-                links.flatten().collect::<Vec<_>>()
-            };
-            match files {
-                Some(files) => files.look(|files| links(Some(files))),
-                None => links(None),
+            let mut links = Vec::new();
+            for spot in spots.await {
+                links.extend(match &files {
+                    Some(files) => files.look(|files| spot.links(Some(files))).await,
+                    None => spot.links(None),
+                });
             }
+            links
         });
         let at = self.position(window.mouse_position());
-        cx.spawn(async move |view, cx| {
+        self.links.asked = Some(cx.spawn(async move |view, cx| {
             let links = search.await;
             let _ = view.update(cx, |_, cx| cx.emit(preview(links, at)));
-        })
-        .detach();
+        }));
     }
 
     /// Shows the link here once it is found.
     pub(crate) fn look_for_link(&mut self, at: Position, cx: &mut Context<Self>) {
         let seen = self.links.seen.clone();
-        self.find_link(at, cx, move |view, link, cx| {
+        let search = self.find_link(at, cx, move |view, link, cx| {
             view.links.found(at, &seen, link);
             cx.notify();
         });
+        self.links.hovering = Some(search);
     }
 
     /// Opens the link that was pressed, if it is the one under the pointer now.
@@ -158,13 +161,14 @@ impl TerminalView {
         let Some(pressed) = self.links.pressed.take() else {
             return;
         };
-        self.find_link(at, cx, move |view, link, cx| {
+        let search = self.find_link(at, cx, move |view, link, cx| {
             match link.filter(|link| link.target == pressed.target) {
                 Some(link) if preview => cx.emit(TerminalEvent::Preview(vec![link.target], 0)),
                 Some(link) => view.follow_link(link, cx),
                 None => {}
             }
         });
+        self.links.asked = Some(search);
     }
 
     fn follow_link(&mut self, link: Link, cx: &mut Context<Self>) {
