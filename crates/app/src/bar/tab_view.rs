@@ -4,7 +4,8 @@ use super::TabBar;
 use super::layout::{shows_dots, shows_icon};
 use crate::core::Tab;
 use crate::tab_parts::{
-    Ink, activity, close_button, deck, deck_extra, part, shown_shortcut, title_or_message,
+    Ink, activity, close_button, deck, deck_extra, part, shown_shortcut, still_deck,
+    title_or_message,
 };
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::{AnimationStyle, Metrics, Motion, TextRole, Theme, Typography, scaled};
@@ -57,7 +58,7 @@ impl TabView<'_> {
         let divider = fade(self.divider, "divider", window, cx);
         let named = Named::Tab(self.session.clone(), self.tab.id.clone());
 
-        let surfaces = &Theme::get(cx).surfaces;
+        let surfaces = Theme::get(cx).surfaces.clone();
         let ink = Ink::of_tab(self.selected || self.picked, cx);
         let rounded = metrics.tab_height / 2.;
         let fill = div().absolute().size_full().rounded(rounded);
@@ -81,6 +82,7 @@ impl TabView<'_> {
             .bg(surfaces.tab_divider.opacity(divider));
 
         let icon = shows_icon(self.width);
+        let icons = deck(self.tab, metrics.tab_icon, window, cx);
         let text_x = match icon {
             true => {
                 px(41.5) - (px(16.) - metrics.tab_icon) * 1.3
@@ -112,7 +114,7 @@ impl TabView<'_> {
             .justify_center();
         let end = match (show_close, dots) {
             (true, _) => end
-                .child(self.close(bar, ink, cx))
+                .child(self.close(bar, workspace, ink, cx))
                 .children(asked.map(|target| target.mark())),
             (false, dots) => end.children(dots),
         };
@@ -123,6 +125,9 @@ impl TabView<'_> {
             .relative()
             .size_full()
             .child(line)
+            .when(self.hovered, |tab| {
+                tab.child(workspace.read(cx).openers.card.mark())
+            })
             .child(fill)
             .when(icon, |tab| {
                 tab.child(
@@ -130,7 +135,7 @@ impl TabView<'_> {
                         .absolute()
                         .left(ICON_X)
                         .top((metrics.tab_height - metrics.tab_icon - px(2.)) / 2.)
-                        .child(deck(self.tab, metrics.tab_icon, cx)),
+                        .child(icons),
                 )
             })
             .child(
@@ -153,9 +158,15 @@ impl TabView<'_> {
             .into_any_element()
     }
 
-    fn close(&self, bar: &Entity<TabBar>, ink: Ink, cx: &App) -> impl IntoElement {
+    fn close(
+        &self,
+        bar: &Entity<TabBar>,
+        workspace: &Entity<Workspace>,
+        ink: Ink,
+        cx: &App,
+    ) -> impl IntoElement {
         let (bar, index) = (bar.clone(), self.index);
-        close_button(part(&self.tab.key, "close"), CLOSE, ink.text, cx)
+        close_button(workspace, part(&self.tab.key, "close"), CLOSE, ink.text, cx)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, window, cx| {
                 bar.update(cx, |bar, cx| bar.close_with_mouse(index, window, cx))
@@ -204,7 +215,7 @@ pub fn leaving_tab(tab: &Tab, selected: bool, progress: f32, cx: &App) -> AnyEle
         .pr(TEXT_END)
         .text_role(TextRole::Row)
         .text_color(ink.text)
-        .child(deck(tab, metrics.tab_icon, cx))
+        .child(still_deck(tab, metrics.tab_icon, cx))
         .child(
             div()
                 .flex_1()

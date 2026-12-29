@@ -1,6 +1,7 @@
 //! dinorex, a Linux client for the Rex terminal server.
 
 mod actions;
+mod activity;
 mod bar;
 mod blocks;
 mod close_card;
@@ -10,12 +11,14 @@ mod failure;
 mod files;
 mod gpu;
 mod hints;
+mod hover_card;
 mod instance;
 mod keymap;
 #[cfg(test)]
 mod live;
 mod look;
 mod menu;
+mod notify;
 mod options;
 mod palette;
 mod panes;
@@ -28,6 +31,7 @@ mod sidebar;
 mod sound;
 mod tab_parts;
 mod tunnels;
+mod untrusted;
 mod welcome;
 mod window_frame;
 mod window_mover;
@@ -61,6 +65,7 @@ fn main() {
 fn start(options: Options, launches: Launches) {
     let app = gpui_platform::application().with_assets(Assets);
     app.run(move |cx| {
+        let is_first_run = windows::is_first_run();
         let remembered = Memory::load();
         let defaults = Settings::default();
         let settings = Settings {
@@ -81,20 +86,34 @@ fn start(options: Options, launches: Launches) {
             same_computer: !options.remote,
             ..rex_client::Options::default()
         };
-        open(remembered, server, options.folder, cx);
+        let start = Start {
+            folder: options.folder,
+            is_first_run,
+        };
+        open(remembered, server, start, cx);
         cx.spawn(async move |cx| follow_launches(launches, cx).await)
             .detach();
     });
 }
 
-fn open(memory: Memory, server: rex_client::Options, folder: Option<PathBuf>, cx: &mut App) {
+struct Start {
+    /// Where to open a tab.
+    folder: Option<PathBuf>,
+    is_first_run: bool,
+}
+
+fn open(memory: Memory, server: rex_client::Options, start: Start, cx: &mut App) {
     drag::init(cx);
     files::init(files::Places::of_the_user(), cx);
     tunnels::init(cx);
     sound::init(cx);
-    match Core::start(server, cx) {
+    match Core::start(server, memory.marks.clone(), cx) {
         Ok(core) => {
-            core.update(cx, |core, _| core.folder_to_open = folder);
+            core.update(cx, |core, _| {
+                core.folder_to_open = start.folder;
+                core.is_first_run = start.is_first_run;
+            });
+            notify::start(&core, cx);
             keymap::start(&core, keymap::own_path(), cx);
             remote::start(&core, cx);
             prompts::start(&core, cx);

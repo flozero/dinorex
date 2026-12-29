@@ -3,7 +3,7 @@
 mod list;
 mod memory;
 
-pub use memory::{Memory, WindowMemory};
+pub use memory::{Memory, WindowMemory, is_first_run};
 
 use crate::core::Core;
 use crate::drag::drag;
@@ -135,6 +135,15 @@ pub fn last(cx: &App) -> Option<AnyWindowHandle> {
 pub fn used(id: WindowId, cx: &mut App) {
     cx.update_global(|windows: &mut Windows, _| windows.list.used(id));
     save(cx);
+    crate::notify::tidy(cx);
+}
+
+/// The tab that the user looks at, if the window in front shows one. `None`: no window of the app
+/// is in front.
+pub fn front_tab(cx: &App) -> Option<Option<rex_client::WindowId>> {
+    let front = cx.active_window()?;
+    let memory = cx.global::<Windows>().list.memory(front.window_id())?;
+    Some(memory.tab.as_deref().map(rex_client::WindowId::new))
 }
 
 /// Notes what a window shows, for the other windows and for the next run.
@@ -145,6 +154,7 @@ pub fn set(id: WindowId, memory: WindowMemory, cx: &mut App) {
     };
     cx.update_global(|windows: &mut Windows, _| windows.list.set(id, memory));
     save(cx);
+    crate::notify::tidy(cx);
     if is_new_holder {
         tell_all(cx);
     }
@@ -166,6 +176,11 @@ pub fn shows_session(session: &rex_client::SessionId, cx: &App) -> bool {
 
 /// Saves what the next run needs, when it has changed.
 pub fn save(cx: &mut App) {
+    // The first news of the server can come before the windows.
+    let Some(windows) = cx.try_global::<Windows>() else {
+        return;
+    };
+    let marks = windows.core.read(cx).marks().clone();
     let settings = Settings::get(cx);
     let sidebar_width = settings.sidebar_width.into();
     let recent_paths = recent_paths::get(cx).to_vec();
@@ -182,6 +197,7 @@ pub fn save(cx: &mut App) {
             tabs: None,
             sidebar_width: Some(sidebar_width),
             recent_paths,
+            marks,
         };
         if memory != windows.saved {
             windows.saved = memory.clone();

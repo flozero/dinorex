@@ -166,6 +166,10 @@ fn change_scheme(forward: bool, cx: &mut App) {
 
 /// The action: goes to the onboarding that is open, or opens one in a session of its own.
 pub fn open(w: &mut Workspace, _: &Args, _: &mut Window, cx: &mut Context<Workspace>) {
+    show(w, cx);
+}
+
+pub fn show(w: &mut Workspace, cx: &mut Context<Workspace>) {
     let state = w.core().read(cx).state().clone();
     for session in &state.sessions {
         for tab in &session.windows {
@@ -179,9 +183,12 @@ pub fn open(w: &mut Workspace, _: &Args, _: &mut Window, cx: &mut Context<Worksp
 }
 
 pub fn cannot_open(_: &Args, w: &Workspace, cx: &App) -> Option<&'static str> {
+    (!is_known(w, cx)).then_some("The server has no such type of block.")
+}
+
+pub fn is_known(w: &Workspace, cx: &App) -> bool {
     let catalog = &w.core().read(cx).state().catalog;
-    let is_known = catalog.block_type(kinds::WELCOME).is_some();
-    (!is_known).then_some("The server has no such type of block.")
+    catalog.block_type(kinds::WELCOME).is_some()
 }
 
 #[cfg(test)]

@@ -50,12 +50,15 @@ impl Places {
 
 impl Workspace {
     /// Notes the pane that has the focus now.
-    pub(super) fn note_place(&mut self, cx: &App) {
+    pub(super) fn note_place(&mut self, is_active: bool, cx: &mut Context<Self>) {
         let Some(session) = self.session(cx) else {
             return;
         };
         let focused = self.tab(&session).and_then(|tab| tab.focused_block.clone());
         if let Some(block) = focused {
+            if is_active {
+                self.core.update(cx, |core, _| core.visit(&block));
+            }
             self.places.visit((session.id.clone(), block));
         }
     }

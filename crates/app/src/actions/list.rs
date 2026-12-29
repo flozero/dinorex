@@ -8,12 +8,13 @@ use super::{Action, Category, Refuse, Run};
 use crate::blocks::{self, NewBlock};
 use crate::files;
 use crate::look;
-use crate::palette::{ActionList, BlockActions, GoTo, InsertPath};
+use crate::palette::{ActionList, BlockActions, GoTo, InsertPath, Scope};
 use crate::sound;
 use crate::tunnels;
 use crate::welcome;
 use crate::workspace::Workspace;
 use dinorex_term_view::{self as term, TerminalView};
+use dinorex_ui::{ActivityGrouping, update_settings};
 use rex_client::Toward::{Down, Left, Right, Up};
 
 const fn action(
@@ -141,6 +142,9 @@ pub const ACTIONS: &[Action] = &[
     action("client.tab.move_to_new_window", "Move Tab to New Window", Category::Tab, "detach tear off separate", |w, _, _, cx| w.tabs_to_new_window(cx)).needs(&[AllTabs, Tab]),
     action("client.tab.move_to_previous_session", "Move Tab to Previous Session", Category::Tab, "send above", |w, _, _, cx| w.send_tabs(false, cx)).needs(&[Server, AllTabs, Tab, Sessions]),
     action("client.tab.move_to_next_session", "Move Tab to Next Session", Category::Tab, "send below", |w, _, _, cx| w.send_tabs(true, cx)).needs(&[Server, AllTabs, Tab, Sessions]),
+    action("client.tab.mute", "Mute Tab", Category::Tab, "unmute silent notifications sounds quiet", mute_tab).takes(&[may_have("muted", Kind::Yes), may_have("window_id", Kind::Text)]).needs(&[Tab]),
+    action("client.tab.unread", "Mark as Unread", Category::Tab, "read activity later remind attention", mark_unread).takes(&[may_have("unread", Kind::Yes), may_have("block_id", Kind::Text), may_have("window_id", Kind::Text)]).needs(&[Tab]),
+    action("dinorex.tab.read", "Mark as Read", Category::Tab, "seen activity done attention", |w, _, _, cx| w.mark_unread(&w.panes_to_mark(cx), false, cx)).needs(&[Tab]).only_if(|_, w, cx| nothing_unread(w, cx)),
     action("dinorex.tab.move_to_session", "Move Tab to Session…", Category::Tab, "send other", move_tab_to_session).needs(&[Server, AllTabs, Tab, Sessions]).opens_page(),
     action("dinorex.tab.merge", "Move into Current Tab", Category::Tab, "join panes", |w, _, _, cx| w.merge_tabs(cx)).needs(&[Server, AllTabs]).only_if(nothing_to_merge),
     action("dinorex.tab.go_to_window", "Go to Window", Category::Tab, "show find", |w, _, _, cx| w.go_to_window(cx)).needs(&[AllTabs, Tab]).only_if(not_elsewhere),
@@ -173,7 +177,8 @@ pub const ACTIONS: &[Action] = &[
     action("dinorex.pane.swap", "Swap Pane", Category::Pane, "exchange neighbour", swap_pane).takes(&[SIDE]).needs(&[Server, Panes]).only_if(no_neighbour),
     action("pane.move_to_new_tab", "Move Pane to New Tab", Category::Pane, "detach separate", |w, _, _, cx| w.with_pane(cx, Workspace::pane_to_new_tab)).needs(&[Server, AllTabs, Panes]),
     action("pane.move_to_tab", "Move Pane to Tab…", Category::Pane, "send join other", move_pane_to_tab).needs(&[Server, AllTabs, Pane]).opens_page(),
-    action("pane.go_to", "Go to Anything…", Category::Pane, "switch jump session tab pane agent", |w, _, window, cx| w.toggle_page(GoTo, None, window, cx)).needs(&[AllTabs]).opens_page(),
+    action("pane.go_to", "Go to Anything…", Category::Pane, "switch jump session tab pane agent", |w, _, window, cx| w.toggle_page(GoTo::new(Scope::Blocks), None, window, cx)).needs(&[AllTabs]).opens_page(),
+    action("pane.view_activity", "View Activity…", Category::Pane, "agents status blocked waiting done list", |w, _, window, cx| w.show_activity(window, cx)).needs(&[AllTabs, Activity]),
     action("pane.go_to_directory", "Go to Directory…", Category::Pane, "cd folder new tab open path", go_to_directory).needs(&[Server, Pane]).opens_page(),
     action("pane.insert_path", "Insert Path…", Category::Pane, "file folder name write", InsertPath::open).needs(&[Server, Terminal]).opens_page(),
     action("pane.insert_file", "Insert File…", Category::Pane, "path choose attach upload", insert_file).needs(&[Terminal]),
@@ -251,6 +256,13 @@ pub const ACTIONS: &[Action] = &[
     action("dinorex.font.decrease_all", "Decrease Font Size in All Panes", Category::View, "text smaller zoom", |w, _, window, cx| to_terminal(w, &term::DecreaseAllFontSizes, window, cx)).needs(&[Terminal]).repeats(),
     action("dinorex.font.reset_all", "Reset Font Size in All Panes", Category::View, "text normal default zoom", |w, _, window, cx| to_terminal(w, &term::ResetAllFontSizes, window, cx)).needs(&[Terminal]),
     action("client.sidebar.toggle", "Toggle Sidebar", Category::View, "fold open hide show", |w, _, _, cx| w.toggle_sidebar(cx)).needs(&[AllTabs]),
+    action("client.sidebar.activity.toggle", "Toggle Activity", Category::View, "agents status blocked waiting done notifications", |w, _, window, cx| w.toggle_activity(window, cx)).needs(&[AllTabs, Activity]),
+    action("client.sidebar.activity.by_priority", "Group Activity by Priority", Category::View, "sort status agents", |w, _, _, cx| w.group_activity(ActivityGrouping::Priority, cx)).needs(&[Activity]),
+    action("client.sidebar.activity.by_session", "Group Activity by Session", Category::View, "sort agents", |w, _, _, cx| w.group_activity(ActivityGrouping::Session, cx)).needs(&[Activity]),
+    action("dinorex.activity.idle", "Show or Hide Idle Processes", Category::View, "activity agents", |_, _, _, cx| update_settings(cx, |settings| settings.idle_in_activity = !settings.idle_in_activity)).needs(&[Activity]),
+    action("dinorex.activity.clear", "Clear Activity", Category::View, "done failed read dismiss all", |w, _, _, cx| w.clear_activity(cx)).needs(&[Activity]),
+    action("dinorex.activity.next", "Go to Next Waiting Pane", Category::Pane, "activity attention blocked done agent unread", |w, _, _, cx| w.step_waiting(true, cx)).needs(&[AllTabs]).only_if(|_, w, cx| nothing_waits(w, cx)),
+    action("dinorex.activity.previous", "Go to Previous Waiting Pane", Category::Pane, "activity attention blocked done agent unread", |w, _, _, cx| w.step_waiting(false, cx)).needs(&[AllTabs]).only_if(|_, w, cx| nothing_waits(w, cx)),
     action("client.sidebar.filter.focus", "Focus Tab Filter", Category::View, "search find sidebar", |w, _, window, cx| w.focus_filter(window, cx)).needs(&[AllTabs]),
     action("client.tab_style.toggle", "Toggle Toolbar Layout", Category::View, "tabs bar sidebar above left", |w, _, _, cx| w.toggle_placement(cx)).needs(&[AllTabs]),
     action("client.config.copy_path", "Copy Config File Path", Category::View, "init.lua where file clipboard", copy_config_path).only_if(|_, _, cx| no_config(cx)),

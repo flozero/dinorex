@@ -1,10 +1,12 @@
 //! The main window: the tabs in a bar or in a sidebar, and the panes.
 
 use crate::actions::RunCall;
+use crate::activity;
 use crate::bar::TabBar;
 use crate::core::Core;
 use crate::drag;
 use crate::hints;
+use crate::hover_card;
 use crate::palette;
 use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
 use crate::server_view::{empty_view, lost_connection};
@@ -64,6 +66,21 @@ pub fn notify(notice: Notice, cx: &mut App) {
                 shell
                     .workspace
                     .update(cx, |workspace, cx| workspace.notify(notice, cx))
+            });
+        }
+    });
+}
+
+/// Takes the notice about this topic away, whatever window has it.
+pub fn take_back(topic: String, cx: &mut App) {
+    cx.defer(move |cx| {
+        for window in cx.windows() {
+            let Some(window) = window.downcast::<Shell>() else {
+                continue;
+            };
+            let _ = window.update(cx, |shell, _, cx| {
+                let notices = shell.workspace.read(cx).notices().clone();
+                notices.update(cx, |notices, cx| notices.dismiss_topic(&topic, cx));
             });
         }
     });
@@ -264,6 +281,7 @@ impl Shell {
             .shortcut(crate::actions::shortcut("client.sidebar.toggle", cx));
         let button = icon_button("unfold", Icon::Sidebar)
             .sidebar()
+            .dot(workspace.read(cx).core().read(cx).wants_attention())
             .tooltip(tooltip)
             .on_click(move |_, _, cx| {
                 workspace.update(cx, |workspace, cx| workspace.toggle_sidebar(cx))
@@ -391,6 +409,8 @@ impl Render for Shell {
         let bar = bar(shares.above, true).or_else(|| bar(shares.below, false));
         let side = side(shares.left, true).or_else(|| side(shares.right, false));
         let popup = self.popup(window, cx);
+        let hover_card = hover_card::layer(&self.workspace, window, cx);
+        let activity = activity::layer(&self.workspace, window, cx);
         // Over the panes only.
         let around_panes = Edges {
             top: px(0.),
@@ -416,6 +436,8 @@ impl Render for Shell {
             .children(bar)
             .children(hints)
             .children(popup)
+            .children(activity)
+            .children(hover_card)
             .children(palette)
             .children(drag::layer(&self.workspace, window, cx))
             .capture_key_down(cx.listener(Self::escape));

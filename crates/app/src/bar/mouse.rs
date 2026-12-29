@@ -6,6 +6,7 @@ use crate::drag::{PULL, Zone, drag, edge_push, spot};
 use crate::reorder::Reorder;
 use crate::window_frame::content_bounds;
 use crate::workspace::Closing;
+use crate::workspace::Named;
 use gpui::{
     Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ScrollEvent, SharedString, Size, Window, canvas, point, prelude::*,
@@ -18,6 +19,13 @@ impl TabBar {
         } else if self.hovered.as_ref() == Some(key) {
             self.hovered = None;
         }
+        let tab = self.shown.tabs.iter().find(|tab| tab.key == *key);
+        let about = tab.zip(self.shown.session.clone());
+        let about = about.map(|(tab, session)| Named::Tab(session, tab.id.clone()));
+        self.workspace.update(cx, |workspace, cx| match about {
+            Some(about) if hovered => workspace.hover_about(about, cx),
+            _ => workspace.leave_card(cx),
+        });
         cx.notify();
     }
 

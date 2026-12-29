@@ -1,7 +1,8 @@
 //! What dinorex remembers from one run to the next. It is not a place for settings the user
 //! writes: losing this file loses nothing important.
 
-use dinorex_ui::{Settings, Stored, ToolbarPlacement, update_settings};
+use crate::core::Marks;
+use dinorex_ui::{Settings, Stored, ToolbarPlacement, settings, update_settings};
 use gpui::App;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -21,6 +22,8 @@ pub struct Memory {
     pub sidebar_width: Option<f32>,
     /// The last ones of Insert Path. The newest is the first.
     pub recent_paths: Vec<String>,
+    /// What the user has seen of the programs.
+    pub marks: Marks,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -45,6 +48,13 @@ fn path() -> Option<PathBuf> {
         None => PathBuf::from(std::env::var_os("HOME")?).join(".local/state"),
     };
     Some(folder.join("dinorex/state.json"))
+}
+
+/// Whether the user has never opened this app: it has left no file. Ask before it writes one.
+pub fn is_first_run() -> bool {
+    let settings = settings::files::config_folder().map(|folder| folder.join("settings.json"));
+    let files = [path(), settings];
+    files.into_iter().flatten().all(|file| !file.exists())
 }
 
 impl Memory {

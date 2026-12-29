@@ -1,5 +1,6 @@
 //! The sidebar: every session with its tabs.
 
+mod activity;
 mod drops;
 mod footer;
 mod list;
@@ -8,6 +9,7 @@ mod row_view;
 mod rows;
 
 use crate::actions::{dispatch, shortcut};
+use crate::activity::button as activity_button;
 use crate::bar::palette_button;
 use crate::drag::{drag, zone};
 use crate::reorder::Reorder;
@@ -15,9 +17,10 @@ use crate::window_mover::moves_window;
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::{Icon, Metrics, Motion, Settings, Tooltip, fading_edges, icon_button};
 use gpui::{
-    Context, Edges, Entity, Pixels, ScrollHandle, SharedString, Window, div, prelude::*, px,
+    AnyElement, Context, Edges, Entity, Pixels, ScrollHandle, SharedString, Window, div,
+    prelude::*, px,
 };
-use gpui_base::motion::spring;
+use gpui_base::motion::{spring, transition};
 use mouse::Dragged;
 
 pub struct Sidebar {
@@ -48,6 +51,15 @@ impl Sidebar {
         }
     }
 
+    fn tabs(&mut self, width: Pixels, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (rows, height) = self.list(width, window, cx);
+        // Scrolled to its end, the list follows its height: it slides down with the rows.
+        let policy = Motion::sidebar_rows(Settings::get(cx).animation);
+        let height = height.max(spring("list-height", height, policy, window, cx));
+        let list = div().relative().h(height + px(4.));
+        list.children(rows).into_any_element()
+    }
+
     fn header(&self, connected: bool, cx: &gpui::App) -> impl IntoElement + use<> {
         let run = |id: &'static str| {
             move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut gpui::App| {
@@ -71,12 +83,7 @@ impl Sidebar {
                 div()
                     .flex()
                     .gap(px(2.))
-                    .child(
-                        icon_button("activity", Icon::Activity)
-                            .sidebar()
-                            .disabled(true)
-                            .tooltip(Tooltip::new("Activity")),
-                    )
+                    .child(activity_button(self.workspace.read(cx), cx).sidebar())
                     .child(
                         div()
                             .relative()
@@ -102,10 +109,19 @@ impl Render for Sidebar {
         let width = Settings::get(cx).sidebar_width;
         let workspace = self.workspace.clone();
         let connected = workspace.read(cx).is_connected(cx);
-        let (rows, height) = self.list(width, window, cx);
-        // Scrolled to its end, the list follows its height: it slides down with the rows.
-        let policy = Motion::sidebar_rows(Settings::get(cx).animation);
-        let height = height.max(spring("list-height", height, policy, window, cx));
+        // The tabs fade out, then the activity fades in, or the other way round.
+        let shows_activity = workspace.read(cx).is_activity_in_sidebar(cx);
+        let share = if shows_activity { 1. } else { 0. };
+        let policy = Motion::ActivityFade.transition(Settings::get(cx).animation);
+        let share: f32 = transition("activity-shown", share, policy, window, cx);
+        const HALF: f32 = 0.35;
+        let (rows, shown) = match share > HALF {
+            true => (
+                self.activity(cx).into_any_element(),
+                (share - HALF) / (1. - HALF),
+            ),
+            false => (self.tabs(width, window, cx), 1. - share / HALF),
+        };
 
         // The fades grow with what is hidden above and below.
         let hidden_above = -self.scroll.offset().y;
@@ -124,7 +140,8 @@ impl Render for Sidebar {
                 // A margin would not count in how far the list scrolls.
                 div()
                     .pt(metrics.sidebar_list_top - metrics.sidebar_header)
-                    .child(div().relative().h(height + px(4.)).children(rows)),
+                    .opacity(shown)
+                    .child(rows),
             );
         let buttons_y = (metrics.sidebar_header + px(8.) - metrics.sidebar_button) / 2.;
         div()

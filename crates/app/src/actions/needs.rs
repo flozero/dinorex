@@ -24,6 +24,8 @@ pub enum Need {
     CopyMode,
     Finding,
     Sidebar,
+    /// The settings let programs show their status.
+    Activity,
     Notice,
     Mode,
     /// A sequence that waits for a key, or a mode.
@@ -39,6 +41,7 @@ impl Need {
             Self::Session | Self::Tab | Self::Tabs | Self::Pane | Self::Panes => true,
             Self::NoZoom | Self::Terminal | Self::CopyMode | Self::Finding => true,
             Self::Server | Self::AllTabs | Self::Sessions | Self::Sidebar | Self::Notice => false,
+            Self::Activity => false,
             Self::Mode | Self::Hints | Self::List => false,
         }
     }
@@ -85,11 +88,15 @@ impl Need {
                 Settings::get(cx).toolbar_placement.is_sidebar(),
                 "The tabs are not in a sidebar.",
             ),
+            Self::Activity => (
+                Settings::get(cx).tab_activity,
+                "The activity is off in the settings.",
+            ),
             Self::Notice => (
                 workspace.notices().read(cx).front().is_some(),
                 "There is no notice.",
             ),
-            Self::List => (workspace.picker().is_some(), "No list is open."),
+            Self::List => (workspace.list_mode().is_some(), "No list is open."),
             Self::Hints => (workspace.has_hints(), "No key is waited for."),
             Self::Mode => (workspace.keys().mode().is_some(), "No mode is on."),
         };

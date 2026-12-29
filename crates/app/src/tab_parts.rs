@@ -1,13 +1,14 @@
 //! The parts of a tab that are the same in the bar and in the sidebar.
 
 use crate::core::{Activity, Badge, Tab};
+use crate::workspace::Workspace;
 use dinorex_ui::{
-    FadingText, Icon, Motion, Settings, Theme, Tile, Tooltip, deck_width, fading_text, keycap,
+    FadingText, Icon, Motion, Settings, Theme, Tile, Tooltip, deck_width, fading_text, hop, keycap,
     marquee, tile_deck, working,
 };
 use gpui::{
-    AnyElement, App, Div, ElementId, Hsla, Pixels, SharedString, Stateful, Window, div, prelude::*,
-    px,
+    AnyElement, App, Div, ElementId, Entity, Hsla, Pixels, SharedString, Stateful, Window, div,
+    prelude::*, px,
 };
 use gpui_base::motion::transition;
 
@@ -37,23 +38,45 @@ pub fn part(key: &SharedString, name: &'static str) -> ElementId {
 }
 
 fn tiles<'a>(tab: &'a Tab, cx: &App) -> &'a [Tile] {
-    let most = Settings::get(cx).tab_icon_count.max(1);
+    let most = Settings::get(cx).tab_icon_count;
     &tab.tiles[..tab.tiles.len().min(most)]
 }
 
-pub fn deck(tab: &Tab, size: Pixels, cx: &App) -> Div {
+/// One color for all that waits for a look, as in the Mac app.
+pub fn badge_color(badge: Badge, cx: &App) -> Hsla {
     let palette = &Theme::get(cx).palette;
-    let badge = tab.badge.map(|badge| match badge {
-        // One color for all that waits for a look, as in the Mac app.
-        Badge::Blocked | Badge::Done => palette.accent,
-        Badge::Error => palette.danger,
-    });
+    match badge {
+        Badge::Blocked | Badge::Done | Badge::Unread => palette.accent,
+        Badge::Failed => palette.danger,
+    }
+}
+
+/// The icons of a tab. They jump while its program needs the user.
+pub fn deck(tab: &Tab, size: Pixels, window: &mut Window, cx: &mut App) -> Div {
+    let jumps = tab.needs_user() && Settings::get(cx).scroll_blocked_message;
+    let height = match jumps {
+        true => hop(part(&tab.key, "hop"), window, cx),
+        false => px(0.),
+    };
+    still_deck(tab, size, cx).bottom(height)
+}
+
+pub fn still_deck(tab: &Tab, size: Pixels, cx: &App) -> Div {
+    let badge = tab.badge.map(|badge| badge_color(badge, cx));
     tile_deck(tiles(tab, cx), size, badge, cx)
 }
 
-/// How much wider the icons are than the first one.
+/// How much wider the icons are than a single one.
 pub fn deck_extra(tab: &Tab, size: Pixels, cx: &App) -> Pixels {
-    deck_width(tiles(tab, cx).len(), size) - deck_width(1, size)
+    /// What a dot without an icon takes, with the space after it.
+    const DOT_ALONE: Pixels = px(12.);
+    let width = match tiles(tab, cx).len() {
+        0 if tab.badge.is_some() => DOT_ALONE,
+        // The title goes where the icon was, and a little further from the edge.
+        0 => px(-4.),
+        count => deck_width(count, size),
+    };
+    width - deck_width(1, size)
 }
 
 pub fn title(tab: &Tab, ink: Ink) -> FadingText {
@@ -64,7 +87,7 @@ pub fn title(tab: &Tab, ink: Ink) -> FadingText {
     }
 }
 
-/// The title, or what a blocked program asks.
+/// The title, or what a program that needs the user says.
 pub fn title_or_message(tab: &Tab, ink: Ink, width: Pixels, cx: &App) -> AnyElement {
     match &tab.message {
         Some(message) if Settings::get(cx).scroll_blocked_message => {
@@ -74,7 +97,12 @@ pub fn title_or_message(tab: &Tab, ink: Ink, width: Pixels, cx: &App) -> AnyElem
     }
 }
 
+/// At the end of a tab: a program works, or the tab is muted.
 pub fn activity(tab: &Tab, color: Hsla) -> Option<AnyElement> {
+    if tab.muted {
+        let speaker = Icon::Muted.view(px(13.)).text_color(color.opacity(0.6));
+        return Some(speaker.into_any_element());
+    }
     let progress = match tab.activity {
         Activity::None => return None,
         Activity::Working => None,
@@ -83,7 +111,6 @@ pub fn activity(tab: &Tab, color: Hsla) -> Option<AnyElement> {
     Some(working(part(&tab.key, "working"), progress, color).into_any_element())
 }
 
-/// The round cross that closes a tab.
 /// The key that goes to a tab. It fades in at the end of the tab.
 pub fn shown_shortcut(
     id: ElementId,
@@ -102,7 +129,15 @@ pub fn shown_shortcut(
     )
 }
 
-pub fn close_button(id: ElementId, size: Pixels, color: Hsla, cx: &App) -> Stateful<Div> {
+/// The round cross that closes a tab. It has a label: the card of the tab makes room for it.
+pub fn close_button(
+    workspace: &Entity<Workspace>,
+    id: ElementId,
+    size: Pixels,
+    color: Hsla,
+    cx: &App,
+) -> Stateful<Div> {
+    let workspace = workspace.clone();
     let hover = Theme::get(cx).surfaces.button_hover;
     div()
         .id(id)
@@ -118,5 +153,10 @@ pub fn close_button(id: ElementId, size: Pixels, color: Hsla, cx: &App) -> State
                 .shortcut(crate::actions::shortcut("client.tab.close", cx))
                 .build(),
         )
+        .on_hover(move |hovered, _, cx| {
+            if *hovered {
+                workspace.update(cx, |workspace, cx| workspace.close_card_now(cx))
+            }
+        })
         .child(Icon::Close.view(px(10.)).text_color(color))
 }

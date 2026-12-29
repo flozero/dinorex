@@ -6,6 +6,7 @@ mod session_button;
 mod tab_view;
 mod tabs;
 
+use crate::activity;
 use crate::core::Tab;
 use crate::drag::{drag, zone};
 use crate::reorder::Reorder;
@@ -184,15 +185,15 @@ impl TabBar {
     }
 }
 
-/// The activity comes with a later part.
 fn buttons(workspace: &Entity<Workspace>, connected: bool, cx: &App) -> Div {
     div()
         .flex()
         .flex_none()
         .child(
-            icon_button("activity", Icon::Activity)
-                .disabled(true)
-                .tooltip(Tooltip::new("Activity")),
+            div()
+                .relative()
+                .child(activity::button(workspace.read(cx), cx))
+                .child(workspace.read(cx).openers.activity.mark()),
         )
         .child(
             div()
