@@ -60,6 +60,8 @@ pub(crate) struct Shared {
     pub closing: watch::Sender<bool>,
     /// What we last asked for each terminal, to ask again on each new connection.
     pub wishes: Mutex<HashMap<BlockId, Wish>>,
+    /// How many copies came, for each kind of event.
+    copies: Mutex<HashMap<String, u64>>,
     next_op: AtomicU64,
 }
 
@@ -89,6 +91,7 @@ impl Shared {
             retry: Notify::new(),
             closing: watch::Sender::new(false),
             wishes: Mutex::default(),
+            copies: Mutex::default(),
             next_op: AtomicU64::new(1),
         }
     }
@@ -105,6 +108,22 @@ impl Shared {
     pub fn update(&self, update: Update) {
         // Nobody reads the updates any more: nothing to tell.
         let _ = self.updates.send(update);
+    }
+
+    /// Notes a new copy. Returns its number.
+    pub fn count_copy(&self, kind: &str) -> u64 {
+        let mut copies = lock(&self.copies);
+        let count = copies.entry(kind.to_owned()).or_default();
+        *count += 1;
+        *count
+    }
+
+    /// Tells the app about a copy that took time to read, unless a newer one came meanwhile.
+    pub fn late_copy(&self, kind: &str, number: u64, update: Update) {
+        let copies = lock(&self.copies);
+        if copies.get(kind) == Some(&number) {
+            self.update(update);
+        }
     }
 
     pub fn changed(&self) {

@@ -102,22 +102,29 @@ fn block_event(
             return;
         }
     };
+    let Some(copy) = copy else {
+        return;
+    };
+    let number = shared.count_copy(&name);
     match copy {
-        None => {}
-        Some(Copy::Text(text)) => shared.update(Update::Block {
+        Copy::Text(text) => shared.update(Update::Block {
             session,
             block,
             event: event(text),
         }),
-        Some(Copy::Fetch(method, id)) => {
+        Copy::Fetch(method, id) => {
             let shared = shared.clone();
             shared.runtime.clone().spawn(async move {
                 match read_blob(&shared, &session, &block, method, id).await {
-                    Ok(text) => shared.update(Update::Block {
-                        session,
-                        block,
-                        event: event(text),
-                    }),
+                    Ok(text) => {
+                        let event = event(text);
+                        let update = Update::Block {
+                            session,
+                            block,
+                            event,
+                        };
+                        shared.late_copy(&name, number, update);
+                    }
                     Err(error) => log::warn!("could not read a large copy: {error}"),
                 }
             });
@@ -148,5 +155,61 @@ async fn read_blob(
         if part.eof || part.data.is_empty() {
             return Ok(text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_util::SinkExt;
+    use tokio::sync::mpsc;
+    use tokio_tungstenite::tungstenite::Message;
+
+    use super::*;
+    use crate::testing::{Parts, Place, connect, parts, read};
+
+    fn copied(seq: u64, payload: Value) -> Numbered {
+        let event = json!({"type": "session_event", "payload": {
+            "session_id": "session:1", "event": {"type": "block_event", "payload": {
+                "block_id": "block:1", "name": "clipboard_written", "payload": payload,
+            }},
+        }});
+        Numbered { seq, event }
+    }
+
+    #[tokio::test]
+    async fn a_large_copy_does_not_replace_a_newer_one() {
+        let (place, listener) = Place::new("copies");
+        let Parts {
+            shared,
+            mut updates,
+            ..
+        } = parts(&place);
+        let mut server = connect(&shared, &listener).await;
+        let (sender, mut events) = mpsc::unbounded_channel();
+        let large = json!({"id": 1, "bytes": 90000});
+        sender.send(copied(1, large)).unwrap();
+        let handled = shared.clone();
+        tokio::spawn(async move { handle_events(&handled, &mut events).await });
+        let request = read(&mut server).await;
+        let small = json!({"text": "new"});
+        sender.send(copied(2, small)).unwrap();
+        let next = updates.recv().await;
+        let is_new = |update: &Option<Update>| {
+            let event = BlockEvent::Copied("new".into());
+            matches!(update, Some(Update::Block { event: found, .. }) if *found == event)
+        };
+        assert!(is_new(&next), "{next:?}");
+
+        let answer = json!({"type": "response", "id": request["id"], "payload": {
+            "data": "old", "eof": true,
+        }});
+        let answer = Message::text(answer.to_string());
+        server.send(answer).await.unwrap();
+        sender.send(copied(3, json!({"text": "new"}))).unwrap();
+        // Time for the task that reads the old one.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(is_new(&updates.recv().await));
+        let more = updates.try_recv();
+        assert!(more.is_err(), "{more:?}");
     }
 }
