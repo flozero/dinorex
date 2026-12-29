@@ -123,15 +123,15 @@ impl Host {
         }
     }
 
-    /// Runs `rex server start` or `stop` over there.
-    fn rex_server(&self, command: &str) {
+    /// Runs `rex server start` or `stop` over there. False when it fails.
+    fn rex_server(&self, command: &str) -> bool {
         let done = Command::new("/usr/bin/rex")
             .args(["server", command])
             .env_clear()
             .env("HOME", self.folder().join("home"))
             .env("XDG_RUNTIME_DIR", self.folder().join("run"))
             .output();
-        assert!(done.unwrap().status.success());
+        done.is_ok_and(|done| done.status.success())
     }
 
     /// The processes that serve the connections.
@@ -161,6 +161,10 @@ impl Drop for Host {
         if let Some(mut sshd) = self.sshd.take() {
             let _ = sshd.kill();
             let _ = sshd.wait();
+        }
+        // Only here: a client that is still there would start it again.
+        if self.folder().join("run/rex/server.sock").exists() {
+            self.rex_server("stop");
         }
     }
 }
@@ -245,12 +249,11 @@ fn the_questions_of_ssh_come_to_the_user_and_the_server_starts() {
     let mut terminal = client.rex.open_terminal(&session, &block).unwrap();
     assert!(terminal.blocking_recv().is_some());
 
-    host.rex_server("stop");
+    assert!(host.rex_server("stop"));
     // The same `ssh` looks again: nothing more to answer.
     client.wait("the end", |state| !state.is_connected());
     client.wait("the new server", State::is_connected);
     assert_eq!(client.rex.state().way.question, None);
-    host.rex_server("stop");
 }
 
 #[test]
@@ -296,10 +299,9 @@ fn says_when_rex_is_absent_or_must_not_start() {
     client.wait("the other failure", |state| {
         state.connection == ConnectionState::Failed(Error::NoAutostart)
     });
-    host.rex_server("start");
+    assert!(host.rex_server("start"));
     client.rex.retry_now();
     client.wait("the connection", State::is_connected);
-    host.rex_server("stop");
 }
 
 #[test]
