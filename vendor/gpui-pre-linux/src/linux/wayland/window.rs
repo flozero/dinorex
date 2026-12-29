@@ -687,6 +687,20 @@ impl WaylandWindowState {
         scale
     }
 
+    /// Tells the compositor which part of a surface of this size is the window.
+    fn send_geometry(&self, size: Size<Pixels>) {
+        let bounds = Bounds::new(Point::default(), size);
+        let geometry = inset_by_tiling(bounds, self.inset(), self.tiling)
+            .map(|v| f32::from(v) as i32)
+            .map_size(|v| if v <= 0 { 1 } else { v });
+        self.surface_state.set_geometry(
+            geometry.origin.x,
+            geometry.origin.y,
+            geometry.size.width,
+            geometry.size.height,
+        );
+    }
+
     pub fn inset(&self) -> Pixels {
         match self.decorations {
             WindowDecorations::Server => px(0.0),
@@ -1172,20 +1186,7 @@ impl WaylandWindowStatePtr {
             let state = self.state.borrow_mut();
             state.surface_state.ack_configure(serial);
 
-            let window_geometry = inset_by_tiling(
-                state.bounds.map_origin(|_| px(0.0)),
-                state.inset(),
-                state.tiling,
-            )
-            .map(|v| f32::from(v) as i32)
-            .map_size(|v| if v <= 0 { 1 } else { v });
-
-            state.surface_state.set_geometry(
-                window_geometry.origin.x,
-                window_geometry.origin.y,
-                window_geometry.size.width,
-                window_geometry.size.height,
-            );
+            state.send_geometry(state.bounds.size);
 
             let initial_configure = self.frame_loop.get() == FrameLoop::Unconfigured;
             update_window(state);
@@ -1197,11 +1198,21 @@ impl WaylandWindowStatePtr {
         }
     }
 
+    /// HERDR: only the margin of the client's shadow comes or goes. The window keeps its size.
+    fn change_decorations(&self, decorations: WindowDecorations) {
+        let mut state = self.state.borrow_mut();
+        let window = inset_by_tiling(state.bounds, state.inset(), state.tiling);
+        state.decorations = decorations;
+        let surface = compute_outer_size(state.inset(), Some(window.size), state.tiling);
+        drop(state);
+        self.set_size_and_scale(surface, None);
+    }
+
     pub fn handle_toplevel_decoration_event(&self, event: zxdg_toplevel_decoration_v1::Event) {
         if let zxdg_toplevel_decoration_v1::Event::Configure { mode } = event {
             match mode {
                 WEnum::Value(zxdg_toplevel_decoration_v1::Mode::ServerSide) => {
-                    self.state.borrow_mut().decorations = WindowDecorations::Server;
+                    self.change_decorations(WindowDecorations::Server);
                     let callback = self.callbacks.borrow_mut().appearance_changed.take();
                     if let Some(mut fun) = callback {
                         fun();
@@ -1209,7 +1220,7 @@ impl WaylandWindowStatePtr {
                     }
                 }
                 WEnum::Value(zxdg_toplevel_decoration_v1::Mode::ClientSide) => {
-                    self.state.borrow_mut().decorations = WindowDecorations::Client;
+                    self.change_decorations(WindowDecorations::Client);
                     // Update background to be transparent
                     let callback = self.callbacks.borrow_mut().appearance_changed.take();
                     if let Some(mut fun) = callback {
@@ -1808,23 +1819,7 @@ impl PlatformWindow for WaylandWindow {
         // Keep window geometry consistent with configure handling. On Wayland, window geometry is
         // surface-local: resizing should not attempt to translate the window; the compositor
         // controls placement. We also account for client-side decoration insets and tiling.
-        let window_geometry = inset_by_tiling(
-            Bounds {
-                origin: Point::default(),
-                size,
-            },
-            state.inset(),
-            state.tiling,
-        )
-        .map(|v| f32::from(v) as i32)
-        .map_size(|v| if v <= 0 { 1 } else { v });
-
-        state.surface_state.set_geometry(
-            window_geometry.origin.x,
-            window_geometry.origin.y,
-            window_geometry.size.width,
-            window_geometry.size.height,
-        );
+        state.send_geometry(size);
 
         state
             .globals
@@ -2259,6 +2254,11 @@ impl PlatformWindow for WaylandWindow {
         let mut state = self.borrow_mut();
         if Some(inset) != state.client_inset {
             state.client_inset = Some(inset);
+            // HERDR: the compositor sends this size back when the focus changes. Without the new
+            // inset, the window grows by the margin of its shadow.
+            if self.0.is_configured() {
+                state.send_geometry(state.bounds.size);
+            }
             update_window(state);
             self.0.request_redraw();
         }
