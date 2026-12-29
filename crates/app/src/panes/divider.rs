@@ -73,6 +73,11 @@ impl PaneArea {
             .update(cx, |workspace, cx| workspace.set_ratio(&split, ratio, cx));
     }
 
+    fn end_drag(&mut self, cx: &mut Context<Self>) {
+        self.drag = None;
+        cx.notify();
+    }
+
     fn even(&mut self, divider: &Divider, cx: &mut Context<Self>) {
         self.workspace
             .update(cx, |workspace, cx| workspace.even_split(&divider.split, cx));
@@ -87,15 +92,16 @@ impl PaneArea {
             let up = area.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                 if phase.bubble() {
-                    area.update(cx, |area, cx| area.drag_to(event, cx));
+                    area.update(cx, |area, cx| match event.pressed_button {
+                        Some(_) => area.drag_to(event, cx),
+                        // The release can come before this drawing, and then nobody saw it.
+                        None => area.end_drag(cx),
+                    });
                 }
             });
             window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
                 if phase.bubble() {
-                    up.update(cx, |area, cx| {
-                        area.drag = None;
-                        cx.notify();
-                    });
+                    up.update(cx, |area, cx| area.end_drag(cx));
                 }
             });
         };
