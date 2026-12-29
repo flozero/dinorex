@@ -2,6 +2,7 @@
 
 use super::kinds;
 use super::programs::{self, Known, SHELL, UNKNOWN};
+use crate::untrusted;
 use dinorex_ui::Tile;
 use gpui::SharedString;
 use rex_client::{Block, BlockId, BlockStatus, Catalog, SHELL_FLAVOR, State};
@@ -19,6 +20,16 @@ impl Title {
         Self {
             text: text.into(),
             folder: None,
+        }
+    }
+
+    /// Without what could hide or change the rest: a program can choose it.
+    pub fn clean(&self) -> Self {
+        const MOST: usize = 80;
+        let clean = |text: &SharedString| untrusted::clean(text, MOST).into();
+        Self {
+            text: clean(&self.text),
+            folder: self.folder.as_ref().map(clean),
         }
     }
 
@@ -211,6 +222,17 @@ mod tests {
     use rex_client::Process;
 
     const HOME: &str = "/home/me";
+
+    #[test]
+    fn a_clean_title_is_one_short_line() {
+        let title = Title {
+            text: format!("exe.\u{202e}gpj\n{}", "x".repeat(200)).into(),
+            folder: Some("~/a\tb".into()),
+        };
+        let clean = title.clean();
+        assert!(clean.text.starts_with("exe.gpj xxx") && clean.text.len() < 90);
+        assert_eq!(clean.folder.unwrap(), "~/a b");
+    }
 
     fn block(label: &str) -> Block {
         Block {

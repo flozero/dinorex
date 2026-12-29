@@ -46,6 +46,11 @@ impl Workspace {
         })
     }
 
+    /// Whether the user sees this pane while this window is in front.
+    pub fn is_watched(&self, session: &SessionId, block: &BlockId, cx: &App) -> bool {
+        self.settings().is_none() && self.is_on_screen(session, block, cx)
+    }
+
     /// Runs an action on the current pane, if there is one.
     pub fn with_pane(
         &mut self,

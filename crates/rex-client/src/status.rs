@@ -18,6 +18,8 @@ pub struct BlockStatus {
     pub process: Option<Process>,
     /// What programs reported with OSC 7501, sorted by id. The root record comes first.
     pub programs: Vec<Program>,
+    /// Whether `programs` was read once. Before, an empty one means nothing.
+    pub knows_programs: bool,
     /// The OSC 9;4 progress bar.
     pub progress: Option<Progress>,
     /// Set once the block's program has ended.
@@ -149,6 +151,7 @@ impl Tracked {
 
     /// Takes the answer to a part's method. `seq` is the last event before the server ran it.
     pub fn read(&mut self, part: Part, seq: u64, answer: &Value) {
+        self.status.knows_programs |= part == Part::Programs;
         if self.seen[part as usize] > seq {
             return;
         }
@@ -271,6 +274,21 @@ mod tests {
 
         tracked.event("program_status_removed", 2, &json!({"ids": [""]}));
         assert_eq!(tracked.status.programs.len(), 1);
+    }
+
+    #[test]
+    fn programs_are_known_once_they_are_read() {
+        let mut tracked = Tracked::default();
+        tracked.read(Part::Title, 1, &json!({"title": "make"}));
+        assert!(!tracked.status.knows_programs);
+        let record = json!({"record": {"id": "", "state": "done"}});
+        tracked.event("program_status_changed", 3, &record);
+        // Older than the event, but there is nothing left to wait for.
+        tracked.read(Part::Programs, 2, &json!({"records": []}));
+        assert!(tracked.status.knows_programs);
+        assert_eq!(tracked.status.programs.len(), 1);
+        tracked.reconnected();
+        assert!(tracked.status.knows_programs);
     }
 
     #[test]
