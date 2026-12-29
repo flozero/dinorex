@@ -3,8 +3,11 @@
 use super::*;
 use crate::actions::Call;
 use crate::keymap::{self, Key};
-use gpui::ClipboardItem;
+use gpui::{App, ClipboardItem};
 use serde_json::json;
+
+/// After this long, the client gives up on an answer.
+const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// An app with one session of this many tabs, whose panes run `cat`.
 pub struct Keyboard<'a> {
@@ -548,6 +551,35 @@ fn the_shortcuts_of_init_lua_come_back_with_the_connection(cx: &mut TestAppConte
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn shortcuts_without_an_answer_are_asked_again(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    let rex = TestApp::other(&server);
+    let (session, _) = session(&rex, 1);
+    let mut app = TestApp::open(&proxy.socket, vec![showing(&session)], cx);
+    app.rest();
+    proxy.mute();
+    let init = "rex.bind('alt+j', 'pane.zoom')";
+    std::fs::write(server.folder.join("init.lua"), init).unwrap();
+    reload(&rex);
+    app.rest();
+    // The question is lost, but not the connection.
+    std::thread::sleep(CALL_TIMEOUT + Duration::from_secs(1));
+    proxy.slow_down(Duration::ZERO);
+    app.rest();
+    let zoom = |app: &mut TestApp| {
+        let shown = app.cx.update(|cx| actions::shortcut("pane.zoom", cx));
+        shown.map(|keys| keys.to_string())
+    };
+    assert_ne!(zoom(&mut app).as_deref(), Some("Alt+J"));
+    app.cx.executor().advance_clock(Duration::from_secs(1));
+    app.rest();
+    assert!(app.state().is_connected());
+    assert_eq!(zoom(&mut app).as_deref(), Some("Alt+J"));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn copy_mode_has_its_keys(cx: &mut TestAppContext) {
     let init = r#"
         rex.bind("copy/x", "pane.copy_mode.exit")
@@ -651,4 +683,26 @@ fn the_shortcuts_jump_between_prompts(cx: &mut TestAppContext) {
     assert_eq!(top(&mut test, "ctrl-shift-up"), 122.);
     assert_eq!(top(&mut test, "ctrl-shift-up"), 61.);
     assert_eq!(top(&mut test, "ctrl-shift-down"), 122.);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_letter_with_shift_does_not_run_the_shortcut_without(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("rex.bind('ctrl+e', 'pane.zoom')", 1, cx);
+    test.press("alt-d");
+    test.press("alt-shift-w alt-shift-t alt-shift-n alt-shift-k ctrl-shift-e");
+    assert_eq!((test.count(), test.is_zoomed()), (2, false));
+    let tabs = TestApp::server_tabs(&test.rex, &test.session).unwrap();
+    let sessions = test.app.state().sessions.len();
+    let is_open = |workspace: &mut Workspace| workspace.is_picking("sessions");
+    let list = test.app.workspace(0, |workspace, _, _| is_open(workspace));
+    assert_eq!((tabs.len(), sessions, list), (1, 1, false));
+
+    // Nor in copy mode, where Y and Q have no use.
+    test.press("ctrl-shift-m shift-y shift-q");
+    let copying = |workspace: &mut Workspace, cx: &App| workspace.is_copying(cx);
+    assert!(
+        test.app
+            .workspace(0, |workspace, _, cx| copying(workspace, cx))
+    );
 }

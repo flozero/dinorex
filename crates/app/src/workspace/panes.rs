@@ -7,18 +7,34 @@ use gpui::{App, ClipboardItem, Context};
 use rex_client::{Anchor, BlockId, Direction, NewSplit, Rect, SessionId, Side, SplitId, Toward};
 
 impl Workspace {
-    /// The pane an action is about: the one of the open menu, else the focused one.
+    /// The pane an action is about: the target, else the one that has the focus in the current tab.
     pub fn current_pane(&self, cx: &App) -> Option<(SessionId, BlockId)> {
         if let Some(Named::Pane(session, block)) = &self.target {
             return Some((session.clone(), block.clone()));
         }
-        let session = self.session(cx)?;
-        let tab = self.tab(&session)?;
-        if self.is_elsewhere(&tab.id, cx) {
+        let (session, tab) = self.current_tab(cx)?;
+        if self.target.is_none() && self.is_elsewhere(&tab, cx) {
             return None;
         }
-        let block = tab.focused_block.clone()?;
-        Some((session.id.clone(), block))
+        let found = self.find(&session, cx)?;
+        let block = found.window(&tab)?.focused_block.clone()?;
+        Some((session, block))
+    }
+
+    /// Whether the target of an action is a pane that this window does not show now.
+    pub fn target_is_hidden(&self, cx: &App) -> bool {
+        let Some((session, block)) = self.current_pane(cx).filter(|_| self.target.is_some()) else {
+            return false;
+        };
+        let session = self.session(cx).filter(|shown| shown.id == session);
+        let tab = session.as_ref().and_then(|session| self.tab(session));
+        let is_shown = tab.is_some_and(|tab| {
+            let zoomed = tab.tiled_zoomed_block.as_ref();
+            tab.block(&block).is_some()
+                && zoomed.is_none_or(|zoomed| *zoomed == block)
+                && !self.is_elsewhere(&tab.id, cx)
+        });
+        !is_shown
     }
 
     /// Runs an action on the current pane, if there is one.
@@ -88,19 +104,19 @@ impl Workspace {
 
     /// `wrap`: past the edge comes the pane at the other end.
     pub fn focus_toward(&mut self, toward: Toward, wrap: bool, cx: &mut Context<Self>) {
-        if let Some(session) = self.session.clone() {
-            self.core.update(cx, |core, cx| {
-                let _ = core.try_act(cx, |rex| rex.focus_toward(&session, toward, wrap));
+        self.with_pane(cx, |this, session, block, cx| {
+            this.core.update(cx, |core, cx| {
+                let _ = core.try_act(cx, |rex| rex.focus_toward(session, block, toward, wrap));
             });
-        }
+        });
     }
 
     pub fn step_pane(&mut self, forward: bool, cx: &mut Context<Self>) {
-        if let Some(session) = self.session.clone() {
-            self.core.update(cx, |core, cx| {
-                let _ = core.try_act(cx, |rex| rex.focus_step(&session, forward, true));
+        self.with_pane(cx, |this, session, block, cx| {
+            this.core.update(cx, |core, cx| {
+                let _ = core.try_act(cx, |rex| rex.focus_step(session, block, forward, true));
             });
-        }
+        });
     }
 
     /// Moves a pane past its neighbour on that side. Without one, the pane goes to that side of

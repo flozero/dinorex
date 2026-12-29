@@ -140,11 +140,14 @@ impl Workspace {
         }
     }
 
-    pub fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let press = Press::new(event, window);
-        if self.press(&press, Some(event), window, cx) {
-            cx.stop_propagation();
-        }
+    /// Returns whether a shortcut took the key.
+    pub(super) fn press_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.press(&Press::new(event, window), Some(event), window, cx)
     }
 
     /// A character of an input method while the terminal is in copy mode.

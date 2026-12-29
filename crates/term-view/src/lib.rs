@@ -58,7 +58,8 @@
 //!
 //! # Keys
 //!
-//! Every key that reaches the view goes to the program. The app takes its shortcuts before, and
+//! Every key pressed in the view goes to the program, not one that was already down when the view
+//! got the keyboard. The app takes its shortcuts before, and
 //! runs the actions of `actions.rs` on the view. While a key may be the start of a longer shortcut,
 //! [`TerminalView::keep_keys`] makes the view keep it, and [`TerminalView::release_keys`] sends it
 //! or forgets it.

@@ -390,6 +390,7 @@ impl Render for Shell {
         let content = self.workspace.update(cx, |_, cx| {
             content
                 .capture_key_down(cx.listener(Workspace::key_down))
+                .capture_key_up(cx.listener(Workspace::key_up))
                 .on_action(cx.listener(|workspace, RunCall(call), window, cx| {
                     workspace.run_call(call, window, cx)
                 }))

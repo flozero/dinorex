@@ -9,6 +9,7 @@ mod arrange;
 mod carry;
 mod close;
 mod filter;
+mod held_key;
 mod keys;
 mod only_tab;
 mod panes;
@@ -38,6 +39,7 @@ use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, Pixels, Size, Task, WeakEntity,
     Window,
 };
+use held_key::HeldKey;
 use rename::known_tab;
 use rex_client::{BlockId, BlockSpec, Made, Server, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
@@ -64,7 +66,8 @@ pub struct Workspace {
     selection: Selection,
     /// Whether the tab clicked last was on screen before the click.
     clicked_shown: bool,
-    /// The tab or session the open menu is about. Actions prefer it to the active tab.
+    /// What the open menu is about, or what a script has named. Actions prefer it to what is on
+    /// screen.
     target: Option<Named>,
     popup: Option<OpenPopup>,
     pub(crate) palette: Option<Palette>,
@@ -89,6 +92,7 @@ pub struct Workspace {
     /// The room for the panes, set when they are drawn.
     pub pane_area: Size<Pixels>,
     keys: Keys,
+    held_key: Option<HeldKey>,
     /// The terminals of the panes that were on screen once.
     terminals: Vec<WeakEntity<TerminalView>>,
     /// The mode of the shortcuts keeps the input methods out of the terminals.
@@ -173,6 +177,7 @@ impl Workspace {
             sidebar_is_for_now: false,
             pane_area: Size::default(),
             keys: Keys::default(),
+            held_key: None,
             terminals: Vec::new(),
             ignores_text: false,
             places: places::Places::default(),

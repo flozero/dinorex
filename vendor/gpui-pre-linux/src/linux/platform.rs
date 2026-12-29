@@ -1640,6 +1640,13 @@ pub(super) fn raw_key_from_xkb(state: &State, keycode: Keycode, pressed: bool) -
     }
 }
 
+/// HERDR (dinorex): What a press of this key reports, to test shortcuts with real layouts.
+#[cfg(feature = "wayland")]
+pub fn key_from_xkb(state: &State, keycode: Keycode) -> (gpui::Keystroke, gpui::RawKey) {
+    let keystroke = keystroke_from_xkb(state, modifiers_from_xkb(state), keycode);
+    (keystroke, raw_key_from_xkb(state, keycode, true))
+}
+
 /**
  * Returns which symbol the dead key represents
  * <https://developer.mozilla.org/en-US/docs/Web/API/UI_Events/Keyboard_event_key_values#dead_keycodes_for_linux>

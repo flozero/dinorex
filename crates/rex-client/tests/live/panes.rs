@@ -123,7 +123,8 @@ fn actions_show_what_the_server_does() {
     });
     for toward in [Toward::Left, Toward::Right, Toward::Down, Toward::Up] {
         check(&client, &id, &format!("focus {toward:?}"), |rex, view| {
-            let first = rex.focus_toward(&id, toward, false).unwrap();
+            let focused = view.windows[0].focused_block.as_ref().unwrap();
+            let first = rex.focus_toward(&id, focused, toward, false).unwrap();
             if !first {
                 // At the edge: any change of the view will do.
                 rex.focus_block(&id, &block_at(view, 0, 0)).unwrap();
@@ -131,8 +132,9 @@ fn actions_show_what_the_server_does() {
             }
         });
     }
-    check(&client, &id, "next pane", |rex, _| {
-        assert!(rex.focus_step(&id, true, true).unwrap());
+    check(&client, &id, "next pane", |rex, view| {
+        let focused = view.windows[0].focused_block.as_ref().unwrap();
+        assert!(rex.focus_step(&id, focused, true, true).unwrap());
     });
     check(&client, &id, "zoom", |rex, view| {
         rex.zoom(&id, &block_at(view, 0, 2), true).unwrap();

@@ -67,6 +67,7 @@ impl TerminalView {
         key: Option<Key>,
         cx: &mut Context<Self>,
     ) {
+        self.end_sequence(cx);
         let text = cx.background_spawn(async move { paste::text(&read.await?) });
         self.steps.waiting.push_back(Step::Paste(text, key));
         self.go_on(cx);

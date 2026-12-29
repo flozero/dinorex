@@ -113,11 +113,13 @@ impl TerminalView {
         let Some(question) = &self.question else {
             return;
         };
+        if event.is_held {
+            // It may be down since before the question.
+            return;
+        }
         let last = question.asked.max(self.last_key.unwrap_or(question.asked));
-        // An Enter held since before the question repeats for as long as it is down.
-        let is_answer = !event.is_held && last.elapsed() > CALM;
         match event.keystroke.key.as_str() {
-            "enter" if is_answer => self.accept_prompt(cx),
+            "enter" if last.elapsed() > CALM => self.accept_prompt(cx),
             "escape" => self.cancel_prompt(cx),
             _ => {}
         }

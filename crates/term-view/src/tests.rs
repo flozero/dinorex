@@ -2,6 +2,7 @@
 
 mod copy_mode;
 mod find;
+mod held_keys;
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -308,6 +309,25 @@ fn what_is_typed_after_a_paste_comes_after_it(cx: &mut TestAppContext) {
     rest(cx);
     let paste = |text: &str| Input::Paste(text.into());
     assert_eq!(sent(), [paste("one"), text("b"), paste("two"), text("c")]);
+}
+
+#[gpui::test]
+fn a_paste_comes_after_the_keys_that_wait_for_a_shortcut(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    cx.update(|_, cx| cx.write_to_primary(ClipboardItem::new_string("one".into())));
+    side.inputs.try_iter().for_each(drop);
+    side.view.update(cx, |view, cx| {
+        view.keep_keys();
+        view.type_input(text("j"), cx);
+    });
+    let at = side.cell(3.5, 3.5, cx);
+    cx.simulate_mouse_down(at, MouseButton::Middle, Modifiers::none());
+    rest(cx);
+    let sent: Vec<_> = side.inputs.try_iter().collect();
+    assert_eq!(sent, [text("j"), Input::Paste("one".into())]);
+    // The app forgets the sequence.
+    let mut events = side.events.try_iter();
+    assert!(events.any(|event| event == TerminalEvent::Written));
 }
 
 #[gpui::test]

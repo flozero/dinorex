@@ -23,26 +23,39 @@ impl Rex {
         self.act(session, Some(change), "session.focus_window", payload)
     }
 
-    /// Focuses the pane across that edge of the focused one. At the edge of the window, `wrap`
-    /// goes on from the opposite one. False when there is no such pane.
-    pub fn focus_toward(&self, session: &SessionId, toward: Toward, wrap: bool) -> Result<bool> {
+    /// Focuses the pane across that edge of `from`. At the edge of the window, `wrap` goes on from
+    /// the opposite one. False when there is no such pane.
+    pub fn focus_toward(
+        &self,
+        session: &SessionId,
+        from: &BlockId,
+        toward: Toward,
+        wrap: bool,
+    ) -> Result<bool> {
         let view = self.session(session)?;
         let recent = self.shared.model().recent(session);
-        let next = view.active().and_then(|window| {
-            let focused = window.focused_block.as_ref()?;
+        let next = view.window_of(from).and_then(|window| {
             let panes = visible_panes(window);
-            match neighbour(&panes, focused, toward, &recent) {
-                None if wrap => opposite(&panes, focused, toward, &recent),
+            match neighbour(&panes, from, toward, &recent) {
+                None if wrap => opposite(&panes, from, toward, &recent),
                 next => next,
             }
         });
         self.focus_found(session, next)
     }
 
-    /// Focuses the next pane of the window, or the one before. False at the end.
-    pub fn focus_step(&self, session: &SessionId, forward: bool, wrap: bool) -> Result<bool> {
-        let next = self.session(session)?.step(forward, wrap).cloned();
-        self.focus_found(session, next)
+    /// Focuses the pane after `from` in its window, or the one before. False at the end.
+    pub fn focus_step(
+        &self,
+        session: &SessionId,
+        from: &BlockId,
+        forward: bool,
+        wrap: bool,
+    ) -> Result<bool> {
+        let view = self.session(session)?;
+        let window = view.window_of(from);
+        let next = window.and_then(|window| window.step(from, forward, wrap));
+        self.focus_found(session, next.cloned())
     }
 
     fn focus_found(&self, session: &SessionId, block: Option<BlockId>) -> Result<bool> {

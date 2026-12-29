@@ -50,6 +50,19 @@ impl Workspace {
         }
     }
 
+    /// Why nothing can be done about this: it is not there any more.
+    pub(super) fn missing(&self, named: &Named, cx: &App) -> Option<&'static str> {
+        let Some(session) = self.find(named.session(), cx) else {
+            return Some("There is no such session.");
+        };
+        let (is_there, why) = match named {
+            Named::Session(_) => return None,
+            Named::Tab(_, tab) => (session.window(tab).is_some(), "There is no such tab."),
+            Named::Pane(_, pane) => (session.block(pane).is_some(), "There is no such pane."),
+        };
+        (!is_there).then_some(why)
+    }
+
     pub fn name_of(&self, what: &Named, cx: &App) -> Option<String> {
         let core = self.core.read(cx);
         let what = what.clone().known(core.rex());

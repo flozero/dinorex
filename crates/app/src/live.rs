@@ -9,6 +9,7 @@ mod server;
 mod arrange;
 mod clipboard;
 mod drops;
+mod held_keys;
 mod keys;
 mod palette;
 mod remote;
