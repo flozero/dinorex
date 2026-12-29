@@ -160,7 +160,8 @@ impl Stream {
             None => self.ticket().await?,
         };
         let path = &self.shared.socket;
-        let mut socket = socket::open(path, "/api/data", TERMINAL_PROTOCOL).await?;
+        let mut socket =
+            socket::open(path, "/api/data", TERMINAL_PROTOCOL, Default::default()).await?;
         let sent = socket.send(Message::binary(hello)).await;
         sent.map_err(|_| Error::ConnectionLost)?;
         let reply = timeout(OPEN_TIMEOUT, socket.next()).await;

@@ -1,11 +1,13 @@
 //! The connections that carry files, tunnels and sound: bytes in both directions. An empty
 //! message means that its sender has no more to say.
 
+use std::time::Duration;
+
 use bytes::Bytes;
-use futures_util::{SinkExt, StreamExt};
-use tokio::time::timeout;
+use futures_util::{FutureExt, SinkExt, StreamExt};
+use tokio::time::{Instant, timeout, timeout_at};
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 
 use crate::ids::*;
 use crate::shared::Shared;
@@ -16,8 +18,16 @@ use crate::{Error, Result};
 pub(crate) const BYTES_PROTOCOL: &str = "rex.data.bytes.v1";
 /// The size of the messages we send. The server sends the same at most.
 pub(crate) const PART: usize = 64 * 1024;
+/// The largest message we take, for a server that sends larger parts one day.
+const LARGEST: usize = 4 * PART;
 
-pub(crate) struct Data(pub Socket);
+pub(crate) struct Data {
+    pub socket: Socket,
+    /// A quiet connection gets a ping this often. After a few without an answer, it is lost.
+    pub ping_every: Duration,
+    next_ping: Instant,
+    unanswered: u32,
+}
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Received {
@@ -29,6 +39,21 @@ pub(crate) enum Received {
 }
 
 impl Data {
+    pub fn new(socket: Socket, ping_every: Duration) -> Self {
+        Data {
+            socket,
+            ping_every,
+            next_ping: Instant::now() + ping_every,
+            unanswered: 0,
+        }
+    }
+
+    /// Finds a lost connection sooner, or later.
+    pub fn set_ping_every(&mut self, ping_every: Duration) {
+        self.ping_every = ping_every;
+        self.next_ping = Instant::now() + ping_every;
+    }
+
     /// Opens one of the streams of a block.
     pub async fn open(
         shared: &Shared,
@@ -50,7 +75,10 @@ impl Data {
     }
 
     async fn greet(shared: &Shared, hello: Vec<u8>, protocol: &'static str) -> Result<Data> {
-        let mut socket = socket::open(&shared.socket, "/api/data", protocol).await?;
+        let limits = WebSocketConfig::default()
+            .max_message_size(Some(LARGEST))
+            .max_frame_size(Some(LARGEST));
+        let mut socket = socket::open(&shared.socket, "/api/data", protocol, limits).await?;
         let sent = socket.send(Message::binary(hello)).await;
         sent.map_err(|_| Error::ConnectionLost)?;
         let reply = timeout(OPEN_TIMEOUT, socket.next()).await;
@@ -58,7 +86,7 @@ impl Data {
             return Err(Error::ConnectionLost);
         };
         match frames::parse_reply(&frame) {
-            Some(frames::Reply::Welcome { .. }) => Ok(Data(socket)),
+            Some(frames::Reply::Welcome { .. }) => Ok(Data::new(socket, PING_EVERY)),
             Some(frames::Reply::Rejected(reason)) => {
                 Err(Error::Stopped(format!("it refused the stream ({reason})")))
             }
@@ -69,16 +97,22 @@ impl Data {
     /// Sends a part, once the server has room for it. When the server stopped listening, the
     /// error says why.
     pub async fn send(&mut self, part: Bytes) -> Result<()> {
-        if self.0.send(Message::Binary(part)).await.is_ok() {
+        // The server also sends pings, and leaves when nobody answers them. Reading answers.
+        while let Some(message) = self.socket.next().now_or_never() {
+            self.heard();
+            if let Some(Received::Closed) = read(message).transpose()? {
+                return Err(Error::ConnectionLost);
+            }
+        }
+        if Instant::now() >= self.next_ping {
+            self.ping().await?;
+        }
+        if self.write(Message::Binary(part)).await? {
             return Ok(());
         }
         // Its reason came before the end of the connection.
-        loop {
-            match self.next().await? {
-                Received::Closed => return Err(Error::ConnectionLost),
-                Received::Part(_) | Received::End => {}
-            }
-        }
+        while self.next().await? != Received::Closed {}
+        Err(Error::ConnectionLost)
     }
 
     /// Says that there is no more to send, then waits until the server has done its part.
@@ -88,22 +122,42 @@ impl Data {
         Ok(())
     }
 
+    /// The next thing that the server says. The wait can be given up and started again: the
+    /// silence counts from one to the next.
     pub async fn next(&mut self) -> Result<Received> {
-        let mut silence = 0;
         loop {
-            let Ok(message) = timeout(PING_EVERY, self.0.next()).await else {
-                silence += 1;
-                let ping = Message::Ping(Bytes::new());
-                if silence > MAX_SILENCE || self.0.send(ping).await.is_err() {
-                    return Err(Error::ConnectionLost);
-                }
+            let Ok(message) = timeout_at(self.next_ping, self.socket.next()).await else {
+                self.ping().await?;
                 continue;
             };
-            silence = 0;
+            self.heard();
             if let Some(received) = read(message) {
                 return received;
             }
         }
+    }
+
+    fn heard(&mut self) {
+        self.unanswered = 0;
+        self.next_ping = Instant::now() + self.ping_every;
+    }
+
+    async fn ping(&mut self) -> Result<()> {
+        self.unanswered += 1;
+        self.next_ping = Instant::now() + self.ping_every;
+        if self.unanswered > MAX_SILENCE || !self.write(Message::Ping(Bytes::new())).await? {
+            return Err(Error::ConnectionLost);
+        }
+        Ok(())
+    }
+
+    /// Returns false when the connection is closed. A server that has no room for all this time
+    /// is lost too.
+    async fn write(&mut self, message: Message) -> Result<bool> {
+        let patience = self.ping_every * (MAX_SILENCE + 1);
+        let sent = timeout(patience, self.socket.send(message)).await;
+        sent.map(|sent| sent.is_ok())
+            .map_err(|_| Error::ConnectionLost)
     }
 }
 
@@ -134,4 +188,70 @@ fn closed(frame: Option<CloseFrame>) -> Result<Received> {
         Some(code) => return Err(Error::Stopped(format!("code {code}"))),
     };
     Err(Error::Stopped(why.into()))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use tokio::net::UnixStream;
+    use tokio_tungstenite::WebSocketStream;
+    use tokio_tungstenite::tungstenite::protocol::Role;
+
+    use super::*;
+
+    /// A stream, and the server at its other end.
+    pub async fn pair(ping_every: Duration) -> (Data, Socket) {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let client = WebSocketStream::from_raw_socket(ours, Role::Client, None).await;
+        let server = WebSocketStream::from_raw_socket(theirs, Role::Server, None).await;
+        (Data::new(client, ping_every), server)
+    }
+
+    const OFTEN: Duration = Duration::from_millis(20);
+    const SOON: Duration = Duration::from_secs(5);
+
+    #[tokio::test]
+    async fn a_server_that_does_not_read_is_lost() {
+        let (mut data, _silent) = pair(OFTEN).await;
+        let sending = async {
+            loop {
+                data.send(vec![0; PART].into()).await?;
+            }
+        };
+        let ended: Result<()> = timeout(SOON, sending).await.unwrap();
+        assert_eq!(ended, Err(Error::ConnectionLost));
+    }
+
+    #[tokio::test]
+    async fn the_silence_counts_when_the_wait_starts_again() {
+        let (mut data, _silent) = pair(OFTEN).await;
+        let waiting = async {
+            loop {
+                // As a microphone does, which has something to send every few milliseconds.
+                if let Ok(received) = timeout(OFTEN / 4, data.next()).await {
+                    return received;
+                }
+                data.send(Bytes::from_static(b"x")).await?;
+            }
+        };
+        let ended = timeout(SOON, waiting).await.unwrap();
+        assert_eq!(ended, Err(Error::ConnectionLost));
+    }
+
+    #[tokio::test]
+    async fn pings_are_answered_while_sending() {
+        let (mut data, mut server) = pair(SOON).await;
+        server.send(Message::Ping(Bytes::new())).await.unwrap();
+        let mut sending = tokio::time::interval(OFTEN);
+        let answered = async {
+            loop {
+                tokio::select! {
+                    _ = sending.tick() => data.send(Bytes::from_static(b"x")).await.unwrap(),
+                    message = server.next() => if message.unwrap().unwrap().is_pong() {
+                        return;
+                    },
+                }
+            }
+        };
+        timeout(SOON, answered).await.unwrap();
+    }
 }
