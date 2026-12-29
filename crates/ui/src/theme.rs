@@ -1,6 +1,6 @@
 //! The colors of the interface, for dark and light.
 
-use crate::{ColorScheme, Settings};
+use crate::{ColorScheme, Settings, TerminalColors};
 use gpui::{App, Global, Hsla, WindowAppearance, black, hsla, rgb, transparent_black, white};
 
 /// The colors a theme chooses.
@@ -66,6 +66,7 @@ pub struct Theme {
     pub dark: bool,
     pub palette: Palette,
     pub surfaces: Surfaces,
+    pub terminal: TerminalColors,
 }
 
 impl Global for Theme {}
@@ -94,10 +95,16 @@ impl Theme {
             (true, false) => Surfaces::dark_neutral(&palette),
             (false, _) => Surfaces::light(&palette),
         };
+        let terminal = if dark {
+            TerminalColors::DARK
+        } else {
+            TerminalColors::LIGHT
+        };
         Self {
             dark,
             palette,
             surfaces,
+            terminal,
         }
     }
 }

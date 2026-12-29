@@ -1,0 +1,46 @@
+//! The shortcuts of a terminal. The app can bind other keys to these actions, or show them in a
+//! menu.
+
+use gpui::{App, KeyBinding, actions};
+
+/// The key context of a terminal, for bindings.
+pub const KEY_CONTEXT: &str = "Terminal";
+
+actions!(
+    terminal,
+    [
+        Copy,
+        /// Does nothing in a terminal: its text is not ours. It keeps the key from the program.
+        Cut,
+        Paste,
+        SelectAll,
+        ScrollPageUp,
+        ScrollPageDown,
+        ScrollToTop,
+        ScrollToBottom,
+        IncreaseFontSize,
+        DecreaseFontSize,
+        ResetFontSize,
+    ]
+);
+
+pub fn bind(cx: &mut App) {
+    let context = Some(KEY_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-shift-c", Copy, context),
+        KeyBinding::new("copy", Copy, context),
+        KeyBinding::new("ctrl-shift-x", Cut, context),
+        KeyBinding::new("ctrl-shift-v", Paste, context),
+        KeyBinding::new("paste", Paste, context),
+        KeyBinding::new("ctrl-shift-a", SelectAll, context),
+        KeyBinding::new("shift-pageup", ScrollPageUp, context),
+        KeyBinding::new("shift-pagedown", ScrollPageDown, context),
+        KeyBinding::new("ctrl-shift-home", ScrollToTop, context),
+        KeyBinding::new("ctrl-shift-end", ScrollToBottom, context),
+        KeyBinding::new("ctrl-=", IncreaseFontSize, context),
+        // Shift and equal, or a plus key.
+        KeyBinding::new("ctrl-+", IncreaseFontSize, context),
+        KeyBinding::new("ctrl--", DecreaseFontSize, context),
+        KeyBinding::new("ctrl-0", ResetFontSize, context),
+    ]);
+}

@@ -56,9 +56,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-width="${size%x*}" height="${size#*x}"
+# In pixels: the scale can have a fraction, such as 1.25.
+pixels="$(awk -v size="$size" -v scale="$scale" \
+  'BEGIN { split(size, side, "x"); printf "%dx%d", side[1] * scale, side[2] * scale }')"
 cat > "$runtime/config" <<CONFIG
-output HEADLESS-1 resolution $((width * scale))x$((height * scale)) scale $scale
+output HEADLESS-1 resolution $pixels scale $scale
 default_border none
 default_floating_border none
 focus_follows_mouse no

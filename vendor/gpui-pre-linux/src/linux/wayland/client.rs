@@ -91,7 +91,7 @@ use crate::linux::{
     DOUBLE_CLICK_INTERVAL, LinuxCommon, LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES,
     capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state, is_within_click_distance,
     keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
-    open_uri_internal, read_fd_with_timeout, reveal_path_internal,
+    open_uri_internal, raw_key_from_xkb, read_fd_with_timeout, reveal_path_internal,
     wayland::{
         clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, TEXT_MIME_TYPES},
         cursor::Cursor,
@@ -397,6 +397,7 @@ pub(crate) struct WaylandClientState {
     axis_source: AxisSource,
     pub mouse_location: Option<Point<Pixels>>,
     continuous_scroll_delta: Option<Point<Pixels>>,
+    scroll_stopped: bool,
     discrete_scroll_delta: Option<Point<f32>>,
     vertical_modifier: f32,
     horizontal_modifier: f32,
@@ -1121,6 +1122,7 @@ impl WaylandConnection {
             axis_source: AxisSource::Wheel,
             mouse_location: None,
             continuous_scroll_delta: None,
+            scroll_stopped: false,
             discrete_scroll_delta: None,
             vertical_modifier: -1.0,
             horizontal_modifier: -1.0,
@@ -2091,7 +2093,10 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
             } => {
                 let focused_window = state.keyboard_focused_window.clone();
 
-                let keymap_state = state.keymap_state.as_mut().unwrap();
+                // HERDR: a keyboard of a program can come without a keymap.
+                let Some(keymap_state) = state.keymap_state.as_mut() else {
+                    return;
+                };
                 let old_layout =
                     keymap_state.serialize_layout(xkbcommon::xkb::STATE_LAYOUT_EFFECTIVE);
                 keymap_state.update_mask(mods_depressed, mods_latched, mods_locked, 0, 0, group);
@@ -2108,6 +2113,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 if let Some(focused_window) = focused_window {
                     focused_window.handle_input(input);
                 }
+                // HERDR: the key of a modifier comes just before.
+                gpui::set_raw_key(None);
 
                 if group != old_layout {
                     this.handle_keyboard_layout_change();
@@ -2119,6 +2126,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 state: WEnum::Value(key_state),
                 ..
             } => {
+                if state.keymap_state.is_none() {
+                    return;
+                }
                 if key_state == wl_keyboard::KeyState::Pressed {
                     let focused_surface = state
                         .keyboard_focused_window
@@ -2139,6 +2149,10 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 let keymap_state = state.keymap_state.as_ref().unwrap();
                 let keycode = Keycode::from(key + MIN_KEYCODE);
                 let keysym = keymap_state.key_get_one_sym(keycode);
+                // HERDR: a modifier keeps it until its `Modifiers` event.
+                let pressed = key_state == wl_keyboard::KeyState::Pressed;
+                let raw_key = raw_key_from_xkb(keymap_state, keycode, pressed);
+                gpui::set_raw_key(keysym.is_modifier_key().then_some(raw_key));
 
                 match key_state {
                     wl_keyboard::KeyState::Pressed if !keysym.is_modifier_key() => {
@@ -2231,7 +2245,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                                         state.keyboard_focused_window.as_ref().unwrap().clone();
 
                                     drop(state);
+                                    gpui::set_raw_key(Some(raw_key));
                                     focused_window.handle_input(input.clone());
+                                    gpui::set_raw_key(None);
 
                                     // If the new scheduled time is in the past the event will repeat as soon as possible
                                     TimeoutAction::ToInstant(event_timestamp + repeat_interval)
@@ -2244,7 +2260,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                             // HERDR: Commit through IME so the marked accent is replaced and cleared.
                             focused_window.handle_ime(ImeInput::InsertText(text));
                         } else {
+                            gpui::set_raw_key(Some(raw_key));
                             focused_window.handle_input(input);
+                            gpui::set_raw_key(None);
                         }
                     }
                     wl_keyboard::KeyState::Released if !keysym.is_modifier_key() => {
@@ -2257,7 +2275,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                         }
 
                         drop(state);
+                        gpui::set_raw_key(Some(raw_key));
                         focused_window.handle_input(input);
+                        gpui::set_raw_key(None);
                     }
                     _ => {}
                 }
@@ -2681,7 +2701,25 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     _ => unreachable!(),
                 }
             }
+            // HERDR: the fingers left the touchpad. Views that go on by themselves need to know.
+            wl_pointer::Event::AxisStop { .. } => state.scroll_stopped = true,
             wl_pointer::Event::Frame => {
+                let stopped = std::mem::take(&mut state.scroll_stopped);
+                if stopped && !state.scroll_event_received && state.axis_source == AxisSource::Finger
+                    && let Some(window) = state.mouse_focused_window.clone()
+                    && let Some(position) = state.mouse_location
+                {
+                    let input = PlatformInput::Scroll(ScrollEvent {
+                        position,
+                        delta: ScrollDelta::Pixels(Point::default()),
+                        modifiers: state.modifiers,
+                        touch_phase: TouchPhase::Ended,
+                        source: ScrollSource::Pointer,
+                    });
+                    drop(state);
+                    window.handle_input(input);
+                    return;
+                }
                 if state.scroll_event_received {
                     state.scroll_event_received = false;
                     let continuous = state.continuous_scroll_delta.take();
