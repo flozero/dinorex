@@ -163,7 +163,7 @@ impl Screen {
         cx.notify();
     }
 
-    pub fn closed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn closed(&mut self, cx: &mut Context<Self>) {
         self.question = None;
         self.shortcuts.update(cx, |page, cx| page.stop(cx));
         if let Some(editor) = &self.editor {
