@@ -2,7 +2,7 @@
 
 use super::closing;
 use super::status::{Kind, Report, Shown, report};
-use rex_client::{BlockId, State, Window, WindowId};
+use rex_client::{BlockId, State, WindowId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, SystemTime};
@@ -118,39 +118,25 @@ impl Marks {
         })
     }
 
-    /// The panes of this window are on screen. True when that changes something.
-    pub fn see(&mut self, window: &Window) -> bool {
-        let mut changed = false;
-        for block in window.blocks() {
-            if !window.is_visible(&block.id) {
-                continue;
-            }
-            if let Some(found) = self.results.get_mut(&block.id)
-                && found.look == Look::New
-            {
+    /// This pane is on screen. True when that changes something.
+    pub fn see(&mut self, block: &BlockId) -> bool {
+        match self.results.get_mut(block) {
+            Some(found) if found.look == Look::New => {
                 found.look = Look::Seen;
-                changed = true;
+                true
             }
+            _ => false,
         }
-        changed
     }
 
-    /// The user comes to this window: the mark to come back to it has done its work.
-    pub fn visit(&mut self, window: &Window) -> bool {
-        let mut changed = false;
-        for block in window.blocks() {
-            changed |= self.unread.remove(&block.id);
-        }
-        changed
+    /// The user comes to this pane: the mark to come back to it has done its work.
+    pub fn visit(&mut self, block: &BlockId) -> bool {
+        self.unread.remove(block)
     }
 
     pub fn read(&mut self, block: &BlockId) {
-        self.unread.remove(block);
-        if let Some(found) = self.results.get_mut(block)
-            && found.look == Look::New
-        {
-            found.look = Look::Seen;
-        }
+        self.visit(block);
+        self.see(block);
     }
 
     /// The user takes this result out of Activity. False when the pane has none.

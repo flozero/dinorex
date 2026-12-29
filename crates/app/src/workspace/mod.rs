@@ -119,8 +119,8 @@ pub struct Workspace {
     ignores_text: bool,
     pub(crate) hints: Hints,
     places: places::Places,
-    /// The tab that the user looks at, until the window is behind another one.
-    visited: Option<WindowId>,
+    /// The panes that the user sees, until the window is behind another one.
+    visited: Vec<BlockId>,
     /// The window it is in.
     pub(crate) id: gpui::WindowId,
     fullscreen: bool,
@@ -221,7 +221,7 @@ impl Workspace {
             ignores_text: false,
             hints: Hints::default(),
             places: places::Places::default(),
-            visited: None,
+            visited: Vec::new(),
             id,
             fullscreen: remembered.fullscreen,
             remembered,
@@ -420,13 +420,15 @@ impl Workspace {
         }
         let title = match session.and_then(|session| Some((session, self.tab(session)?))) {
             Some((session, tab)) => {
-                let is_seen = window.is_window_active() && !self.is_elsewhere(&tab.id, cx);
-                let visited = std::mem::replace(&mut self.visited, is_seen.then(|| tab.id.clone()));
-                if is_seen {
-                    let is_visit = visited != self.visited;
-                    self.core
-                        .update(cx, |core, cx| core.show(tab, is_visit, cx));
-                }
+                let is_active = window.is_window_active();
+                let panes = tab.blocks().map(|block| &block.id);
+                let seen = panes
+                    .filter(|pane| is_active && self.is_watched(&session.id, pane, cx))
+                    .cloned()
+                    .collect();
+                let before = std::mem::replace(&mut self.visited, seen);
+                self.core
+                    .update(cx, |core, cx| core.show(&self.visited, &before, cx));
                 let title = self.core.read(cx).tab(tab).title.plain();
                 format!("{title} – {}", session.label)
             }

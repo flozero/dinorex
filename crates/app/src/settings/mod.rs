@@ -130,6 +130,8 @@ impl Workspace {
             self.panel.is_open = false;
             screen.update(cx, |screen, cx| screen.closed(cx));
             self.take_focus(window, cx);
+            // The user sees the panes again.
+            self.core().clone().update(cx, |_, cx| cx.notify());
             cx.notify();
         }
     }

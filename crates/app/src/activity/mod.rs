@@ -132,9 +132,13 @@ impl Workspace {
     pub fn panes_to_mark(&self, cx: &App) -> Vec<BlockId> {
         if let Some(Named::Tab(session, tab)) = self.target() {
             let session = self.find(session, cx);
-            let tab = session.as_ref().and_then(|session| session.window(tab));
-            let panes = tab.into_iter().flat_map(|tab| tab.blocks());
-            return panes.map(|block| block.id.clone()).collect();
+            let Some(tab) = session.as_ref().and_then(|session| session.window(tab)) else {
+                return Vec::new();
+            };
+            let mut panes: Vec<_> = tab.blocks().map(|block| block.id.clone()).collect();
+            // The mark is for the first one: the user sees it when they come back.
+            panes.sort_by_key(|pane| !tab.is_visible(pane));
+            return panes;
         }
         let pane = self.current_pane(cx);
         pane.into_iter().map(|(_, pane)| pane).collect()
