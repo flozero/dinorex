@@ -6,12 +6,13 @@ use std::time::{Duration, Instant};
 
 use dinorex_term::{Cursor, CursorShape, Frame};
 use dinorex_ui::settings::ShownWhen;
-use dinorex_ui::{AnimationStyle, Settings, TerminalColors, Theme};
+use dinorex_ui::{AnimationStyle, CursorTrail, Settings, TerminalColors, Theme};
 use gpui::{
     App, Bounds, Context, CursorStyle, ElementInputHandler, Entity, Hitbox, HitboxBehavior, Hsla,
     Pixels, TextRun, UnderlineStyle, Window, fill, px, rgb,
 };
 
+use crate::cursor_glide::CursorGlide;
 use crate::find_bar::FOUND_DIM;
 use crate::fonts::Fonts;
 use crate::grid::{Grid, Padding};
@@ -61,7 +62,9 @@ impl TerminalView {
 
         let scene = self.scene(frame, now, window, cx);
         self.update_blink(window, cx);
-        let moves = self.scrollbar.is_fading(now) || self.cursor_glide.is_moving(now);
+        let moves = self.scrollbar.is_fading(now)
+            || self.cursor_glide.is_moving(now)
+            || self.cursor_trail.is_moving(now);
         if moves || scene.flash.is_some() {
             window.request_animation_frame();
         }
@@ -155,20 +158,24 @@ impl TerminalView {
         }
     }
 
-    /// Where a cursor that slides is.
-    fn cursor_away(&mut self, frame: &Frame, focused: bool, cx: &App) -> (f32, f32) {
+    /// Where a cursor that slides is, and the end of its trail.
+    fn cursor_away(&mut self, frame: &Frame, focused: bool, cx: &App) -> [(f32, f32); 2] {
         let settings = Settings::get(cx);
-        let slides = settings.cursor_smooth && settings.animation != AnimationStyle::Off;
-        let Some(cursor) = frame
-            .cursor
-            .filter(|_| slides && focused && !cx.reduce_motion())
-        else {
-            self.cursor_glide.stop();
-            return (0.0, 0.0);
+        let animates = settings.animation != AnimationStyle::Off && !cx.reduce_motion();
+        let cursor = frame.cursor.filter(|_| animates && focused);
+        let (top, now) = (frame.scroll.top, Instant::now());
+        let step = |glide: &mut CursorGlide, wanted: bool| {
+            let Some(cursor) = cursor.filter(|_| wanted) else {
+                glide.stop();
+                return (0.0, 0.0);
+            };
+            glide.step(cursor.column, cursor.row, top, now)
         };
-        let top = frame.scroll.top;
-        self.cursor_glide
-            .step(cursor.column, cursor.row, top, Instant::now())
+        let has_trail = settings.cursor_trail != CursorTrail::Off;
+        [
+            step(&mut self.cursor_glide, settings.cursor_smooth),
+            step(&mut self.cursor_trail, has_trail),
+        ]
     }
 
     fn cursor(
@@ -195,6 +202,7 @@ impl TerminalView {
         } else {
             (own, row::color(frame.colors.background))
         };
+        let [away, tail] = self.cursor_away(frame, focused, cx);
         Some(SceneCursor {
             column: cursor.column,
             row: cursor.row,
@@ -208,7 +216,9 @@ impl TerminalView {
             },
             color,
             text,
-            away: self.cursor_away(frame, focused, cx),
+            away,
+            trail: settings.cursor_trail,
+            tail,
         })
     }
 

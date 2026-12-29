@@ -5,11 +5,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use dinorex_term::{CursorShape, Frame, Image, ImageLayer, Underline};
+use dinorex_ui::CursorTrail;
 use gpui::{
     App, Bounds, ContentMask, Hsla, Pixels, RenderImage, ShapedLine, TextAlign,
     TransformationMatrix, Window, fill, outline, point, px, size,
 };
 
+use crate::cursor_trail;
 use crate::grid::Grid;
 use crate::images::BORDER;
 use crate::row::{self, PlacedGlyph, PlacedSprite, RowDrawing, TextLine, TextLineKind};
@@ -80,6 +82,9 @@ pub struct SceneCursor {
     pub text: Hsla,
     /// How far it still is from its cell, across and down, in cells.
     pub away: (f32, f32),
+    pub trail: CursorTrail,
+    /// The same for the end of the trail.
+    pub tail: (f32, f32),
 }
 
 impl Scene {
@@ -385,6 +390,7 @@ impl Scene {
             origin: self.grid.place(left, top),
             size: self.grid.size(width as f32, 1.0),
         };
+        self.paint_trail(cursor, cell, window);
         let round = |shape: Bounds<Pixels>| {
             let most = shape.size.width.min(shape.size.height) / 2.0;
             self.cursor_radius.unwrap_or_default().min(most)
@@ -426,6 +432,29 @@ impl Scene {
                 });
             }
         }
+    }
+
+    fn paint_trail(&self, cursor: SceneCursor, cell: Bounds<Pixels>, window: &mut Window) {
+        let (across, down) = cursor.tail;
+        let column = f32::from(cursor.column) + across;
+        let row = f32::from(cursor.row) + down;
+        let shape = |cell: Bounds<Pixels>| match cursor.shape {
+            CursorShape::Bar => {
+                let thickness = self.grid.metrics.px(self.cursor_thickness());
+                Bounds::new(cell.origin, size(thickness, cell.size.height))
+            }
+            _ => cell,
+        };
+        let from = Bounds::new(self.grid.place(column, row), cell.size);
+        let cells = across.hypot(down);
+        cursor_trail::paint(
+            cursor.trail,
+            shape(from),
+            shape(cell),
+            cells,
+            cursor.color,
+            window,
+        );
     }
 
     /// In device pixels, and always at least one.

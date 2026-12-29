@@ -481,6 +481,8 @@ mod tests {
         ("app-icon-", "their icon"),
         ("app-version-", "the package manager updates the app"),
         ("keyboard-option-key", "a key of macOS"),
+        ("cursor-cursor-shaders", "off is a choice of the trail"),
+        ("resizing-smooth", "the server answers within a frame"),
         (
             "advanced-font-settings-font-smoothing",
             "text over a transparent window has one kind of edges",

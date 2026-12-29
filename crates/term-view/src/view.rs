@@ -20,7 +20,8 @@ use crate::blink::Blink;
 use crate::clipboard::{Sending, Steps};
 use crate::clipboard_read;
 use crate::copy_mode::CopyMode;
-use crate::cursor_glide::CursorGlide;
+use crate::cursor_glide::{self, CursorGlide};
+use crate::cursor_trail;
 use crate::drag_out::DragOut;
 use crate::drawing::dim;
 use crate::files::ServerFiles;
@@ -119,6 +120,8 @@ pub struct TerminalView {
     cursor_defaults: CursorDefaults,
     pub(crate) blink: Blink,
     pub(crate) cursor_glide: CursorGlide,
+    /// The end of the trail.
+    pub(crate) cursor_trail: CursorGlide,
     pub(crate) glide: Glide,
     pub(crate) scrollbar: Scrollbar,
     pub(crate) scrollbar_timer: Option<Task<()>>,
@@ -235,7 +238,8 @@ impl TerminalView {
             claimed: None,
             cursor_defaults: cursor_defaults(cx),
             blink: Blink::default(),
-            cursor_glide: CursorGlide::default(),
+            cursor_glide: CursorGlide::lasting(cursor_glide::LASTS),
+            cursor_trail: CursorGlide::lasting(cursor_trail::LASTS),
             glide: Glide::default(),
             scrollbar: Scrollbar::default(),
             scrollbar_timer: None,

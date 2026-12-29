@@ -253,6 +253,13 @@ choices! {
         Custom = "custom", "Custom";
     }
 
+    pub enum CursorTrail {
+        #[default]
+        Off = "off", "Off";
+        Stretch = "stretch", "Stretch";
+        Comet = "comet", "Comet";
+    }
+
     pub enum CursorStyle {
         #[default]
         Block = "block", "Block";

@@ -218,6 +218,8 @@ pub struct Settings {
     pub cursor_rounded: bool,
     /// It slides from one cell to the next.
     pub cursor_smooth: bool,
+    /// Behind a cursor that jumps.
+    pub cursor_trail: CursorTrail,
 
     pub smooth_scrolling: bool,
     /// Ctrl and the wheel change the size of the text.
@@ -349,6 +351,7 @@ impl Default for Settings {
             cursor_thickness: px(1.),
             cursor_rounded: false,
             cursor_smooth: false,
+            cursor_trail: CursorTrail::default(),
 
             smooth_scrolling: false,
             wheel_font_size: true,

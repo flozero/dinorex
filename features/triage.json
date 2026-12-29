@@ -238,7 +238,8 @@
  "action:action-client-setting-developer-experimental-terminal-anchor": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "still an experiment there; text starts at the top, as in every terminal"
  },
  "action:action-client-setting-developer-mode-enabled": {
   "lot": 4,
@@ -552,12 +553,12 @@
  "action:action-client-setting-terminal-cursor-shader": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-terminal-cursor-shaders": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-terminal-cursor-style": {
   "lot": 4,
@@ -593,7 +594,8 @@
  "action:action-client-setting-terminal-resizing-smooth": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server of this computer answers a new size in about 2 ms, and a terminal resized before it can cut its lines in other places"
  },
  "action:action-client-setting-terminal-scrolling-smooth": {
   "lot": 4,
@@ -1399,7 +1401,8 @@
   "lot": 4,
   "same_as": "setting:setting-resizing-smooth-terminal-resizing",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server of this computer answers a new size in about 2 ms, and a terminal resized before it can cut its lines in other places"
  },
  "log:mac:07fb9ac424": {
   "lot": "skip",
@@ -2087,7 +2090,8 @@
  "log:mac:3046068cb0": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a material of macOS"
  },
  "log:mac:304e211ead": {
   "lot": 4,
@@ -2262,7 +2266,8 @@
  "log:mac:385599ccf6": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "two trails drawn as plain shapes, without a glow around the cursor"
  },
  "log:mac:385dc835f9": {
   "lot": 2,
@@ -2421,7 +2426,8 @@
   "lot": 4,
   "same_as": "setting:setting-selection-rounded-corners",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a corner radius is a detail: rounded or square is enough"
  },
  "log:mac:42289d9fe2": {
   "lot": 1,
@@ -2506,7 +2512,7 @@
   "lot": 4,
   "same_as": "setting:setting-cursor-cursor-shader",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:45aa50dde2": {
   "lot": "server",
@@ -2538,7 +2544,7 @@
  "log:mac:467edaa959": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:46901b1180": {
   "lot": 1,
@@ -2826,7 +2832,7 @@
  "log:mac:59e945e115": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:5a57ad1071": {
   "lot": 5,
@@ -3858,7 +3864,8 @@
   "lot": 4,
   "same_as": "setting:setting-advanced-font-settings-character-spacing",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "percent fits every size of text; pixels do not"
  },
  "log:mac:94f9b68429": {
   "lot": 5,
@@ -4309,7 +4316,8 @@
  "log:mac:ad5eb49384": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a material of macOS"
  },
  "log:mac:ad7da1b2ed": {
   "lot": "skip",
@@ -8034,7 +8042,8 @@
   "lot": 4,
   "same_as": "setting:setting-advanced-font-settings-character-spacing",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "percent fits every size of text; pixels do not"
  },
  "log:windows:359d9d3418": {
   "lot": 4,
@@ -8207,7 +8216,8 @@
   "lot": 4,
   "same_as": "log:mac:3149f9a8e3",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the field takes a number, and has arrows"
  },
  "log:windows:4f289ad478": {
   "lot": "skip",
@@ -9658,12 +9668,12 @@
  "setting:setting-cursor-cursor-shader": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-cursor-cursor-shaders": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-cursor-cursor-style": {
   "lot": 4,
@@ -9723,7 +9733,8 @@
  "setting:setting-experimental-features-terminal-anchoring": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "still an experiment there; text starts at the top, as in every terminal"
  },
  "setting:setting-experimental-features-use-superlogical-networking": {
   "lot": 5,
@@ -10004,7 +10015,8 @@
  "setting:setting-resizing-smooth-terminal-resizing": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server of this computer answers a new size in about 2 ms, and a terminal resized before it can cut its lines in other places"
  },
  "setting:setting-rex-server-compatibility": {
   "lot": 4,

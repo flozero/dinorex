@@ -1,8 +1,9 @@
-//! A cursor that slides from one cell to the next, instead of jumping. Off by default.
+//! A cursor that slides from one cell to the next, instead of jumping. Off by default. The end of its
+//! trail does the same, slower.
 
 use std::time::{Duration, Instant};
 
-const LASTS: Duration = Duration::from_millis(90);
+pub const LASTS: Duration = Duration::from_millis(90);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Place {
@@ -10,14 +11,22 @@ struct Place {
     row: f32,
 }
 
-#[derive(Default)]
 pub struct CursorGlide {
+    lasts: Duration,
     /// Where the cursor is going, and the first line of the view then.
     to: Option<(Place, f64)>,
     from: Option<(Place, Instant)>,
 }
 
 impl CursorGlide {
+    pub fn lasting(lasts: Duration) -> Self {
+        Self {
+            lasts,
+            to: None,
+            from: None,
+        }
+    }
+
     /// How far the cursor is from its cell now, in cells. `top` is the first line of the view.
     pub fn step(&mut self, column: u16, row: u16, top: f64, now: Instant) -> (f32, f32) {
         let to = Place {
@@ -44,7 +53,7 @@ impl CursorGlide {
         let Some((from, start)) = self.from else {
             return to;
         };
-        let time = (now - start).as_secs_f32() / LASTS.as_secs_f32();
+        let time = (now - start).as_secs_f32() / self.lasts.as_secs_f32();
         let left = (1.0 - time).max(0.0).powi(3);
         Place {
             column: to.column + (from.column - to.column) * left,
@@ -54,12 +63,12 @@ impl CursorGlide {
 
     /// Only by the clock: a program can hide the cursor on its way, and nobody asks for its place.
     pub fn is_moving(&self, now: Instant) -> bool {
-        self.from.is_some_and(|(_, start)| now - start < LASTS)
+        self.from.is_some_and(|(_, start)| now - start < self.lasts)
     }
 
     /// The next place is reached at once.
     pub fn stop(&mut self) {
-        *self = Self::default();
+        *self = Self::lasting(self.lasts);
     }
 }
 
@@ -69,7 +78,7 @@ mod tests {
 
     #[test]
     fn it_slides_and_stops() {
-        let (mut glide, start) = (CursorGlide::default(), Instant::now());
+        let (mut glide, start) = (CursorGlide::lasting(LASTS), Instant::now());
         assert_eq!(glide.step(3, 5, 0.0, start), (0.0, 0.0));
         assert_eq!(glide.step(7, 5, 0.0, start), (-4.0, 0.0));
         let half = glide.step(7, 5, 0.0, start + LASTS / 2);
@@ -81,7 +90,7 @@ mod tests {
 
     #[test]
     fn a_cursor_hidden_on_its_way_stops() {
-        let (mut glide, start) = (CursorGlide::default(), Instant::now());
+        let (mut glide, start) = (CursorGlide::lasting(LASTS), Instant::now());
         glide.step(0, 0, 0.0, start);
         glide.step(8, 0, 0.0, start);
         assert!(!glide.is_moving(start + LASTS));
@@ -89,7 +98,7 @@ mod tests {
 
     #[test]
     fn another_move_starts_from_where_it_is() {
-        let (mut glide, start) = (CursorGlide::default(), Instant::now());
+        let (mut glide, start) = (CursorGlide::lasting(LASTS), Instant::now());
         glide.step(0, 0, 0.0, start);
         glide.step(8, 0, 0.0, start);
         let now = start + LASTS / 3;
@@ -100,7 +109,7 @@ mod tests {
 
     #[test]
     fn a_view_that_scrolls_takes_the_cursor_along() {
-        let (mut glide, start) = (CursorGlide::default(), Instant::now());
+        let (mut glide, start) = (CursorGlide::lasting(LASTS), Instant::now());
         glide.step(4, 9, 0.0, start);
         assert_eq!(glide.step(4, 6, 3.0, start), (0.0, 0.0));
         // At the bottom of the screen, a new prompt.

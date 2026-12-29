@@ -1,7 +1,9 @@
 //! Terminal.
 
-use super::{Control, Page, Section, choice, choices, field, number, range, setting, switch};
-use crate::settings::{Access, BoldBright, CursorBlink, CursorStyle, FontStyles, SelectionColor};
+use super::{Control, Page, Section, choices, field, number, range, setting, switch};
+use crate::settings::{
+    Access, BoldBright, CursorBlink, CursorStyle, CursorTrail, FontStyles, SelectionColor,
+};
 
 pub const SECTIONS: &[Section] = &[
     Section {
@@ -124,26 +126,15 @@ pub const SECTIONS: &[Section] = &[
                 .words("cursor glide animation")
                 .feature("cursor-smooth-movement")
                 .ready(field!(cursor_smooth)),
-            switch("terminal.cursor.shaders", "Cursor trail")
-                .words("shader effect")
-                .feature("cursor-cursor-shaders"),
             choices(
-                "terminal.cursor.shader",
-                "Effect of the trail",
-                &[
-                    choice("warp", "Warp"),
-                    choice("sweep", "Sweep"),
-                    choice("comet", "Comet"),
-                    choice("blaze", "Blaze"),
-                    choice("blaze_tapered", "Thin blaze"),
-                    choice("blaze_no_trail", "Blaze without a trail"),
-                    choice("rainbow", "Rainbow"),
-                    choice("gradient", "Gradient"),
-                    choice("frozen", "Frozen"),
-                ],
+                "terminal.cursor.trail",
+                "Trail of the cursor",
+                CursorTrail::CHOICES,
             )
-            .words("cursor shader")
-            .feature("cursor-cursor-shader"),
+            .about("When it jumps by more than a letter.")
+            .words("shader effect animation comet warp")
+            .feature("cursor-cursor-shader")
+            .ready(field!(cursor_trail)),
         ],
         more: None,
     },
@@ -177,15 +168,6 @@ pub const SECTIONS: &[Section] = &[
             .checked("the changelog of the Windows app")
             .ready(field!(wheel_font_size)),
         ],
-        more: None,
-    },
-    Section {
-        page: Page::Terminal,
-        title: "Resizing",
-        settings: &[switch("terminal.resizing.smooth", "Smooth resizing")
-            .words("reflow resize")
-            .feature("resizing-smooth-terminal-resizing")
-            .checked("the changelog of the Mac app, preview 25")],
         more: None,
     },
     Section {
