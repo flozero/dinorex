@@ -221,3 +221,32 @@ fn only_the_user_answers_a_question(cx: &mut TestAppContext) {
     ask(&mut test, "client.tab.new", none, None).unwrap();
     assert_eq!(tabs(&mut test).len(), 2);
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn an_action_goes_on_with_the_pane_it_started_from(cx: &mut TestAppContext) {
+    let init = r#"
+        rex.action{ name = "ask", title = "Ask", run = function(ctx, args)
+            local name = rex.ui.input({ title = "Name?" })
+            rex.client.queue("pane.zoom")
+        end }
+        rex.bind("alt+q", "ask")
+    "#;
+    let mut test = Keyboard::start(init, 1, cx);
+    test.press("alt-d");
+    let started = test.panes().1;
+    test.press("alt-q ctrl-alt-left");
+    assert_ne!(test.panes().1, started);
+    answer(&mut test, Answer::Text("a".into()));
+    assert_eq!(tab(&mut test, 0).zoomed_block, Some(started.clone()));
+
+    // Without its pane, it does nothing.
+    test.press("alt-q");
+    let closing = Closing::Panes(test.session.clone(), vec![started]);
+    test.app
+        .workspace(0, |workspace, _, cx| workspace.close(closing, cx));
+    test.press("alt-d");
+    answer(&mut test, Answer::Text("b".into()));
+    let tab = tab(&mut test, 0);
+    assert_eq!((tab.blocks().count(), tab.zoomed_block), (2, None));
+}
