@@ -281,6 +281,26 @@ fn a_disabled_item_tells_why(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn backspace_edits_the_text_before_it_acts(cx: &mut TestAppContext) {
+    let root = page("root", &NAMES).action("remove", "Remove", "backspace");
+    let mut test = open(root, cx);
+    test.cx.simulate_input("al");
+    test.events();
+    let removed = PickerEvent::Acted {
+        page: "root".into(),
+        item: "alpha".into(),
+        action: "remove".into(),
+    };
+    test.press("backspace backspace");
+    assert_eq!(test.text(), "");
+    // Kept down, it stops at the end of the text.
+    test.repeat("backspace");
+    assert!(!test.events().contains(&removed));
+    test.press("backspace");
+    assert_eq!(test.events(), [removed]);
+}
+
+#[gpui::test]
 fn numbers_choose_and_tab_completes(cx: &mut TestAppContext) {
     let mut root = page("root", &NAMES);
     root.numbered = true;

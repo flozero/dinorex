@@ -301,6 +301,12 @@ impl Picker {
         }
         // A key kept down since another page, or since before the picker, chooses nothing here.
         let (keys, repeats) = (&event.keystroke, event.is_held);
+        let vim = Settings::get(cx).vim_motions_in_lists;
+        let command = keys::command(keys, vim);
+        // The field has it, even when it is also the key of an action.
+        if command == Some(Command::Delete) && !self.current().typed.is_empty() {
+            return false;
+        }
         if let Some(action) = self.action(|wanted| keys::are(keys, wanted)) {
             if !repeats {
                 self.act(action, cx);
@@ -321,8 +327,7 @@ impl Picker {
             }
             return true;
         }
-        let vim = Settings::get(cx).vim_motions_in_lists;
-        match keys::command(keys, vim) {
+        match command {
             // With one row at most, Home and End are more useful in the text.
             Some(Command::Move(Move::First | Move::Last)) if self.current().list.rows.len() < 2 => {
                 return false;
@@ -337,7 +342,7 @@ impl Picker {
             Some(Command::Back) if !repeats => self.back(window, cx),
             Some(Command::Choose | Command::Back) => {}
             Some(Command::Delete) => {
-                if !self.current().typed.is_empty() || self.depth() == 1 {
+                if self.depth() == 1 {
                     return false;
                 }
                 if !repeats {

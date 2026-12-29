@@ -158,7 +158,7 @@ pub struct Action {
     pub id: SharedString,
     pub label: SharedString,
     /// As GPUI writes them, such as `ctrl-enter`. If it ends with `enter`, a click with these
-    /// modifiers does the same.
+    /// modifiers does the same. `backspace` only acts when nothing is typed.
     pub keys: &'static str,
 }
 
