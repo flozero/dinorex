@@ -7,6 +7,7 @@
 mod server;
 
 mod activity;
+mod agents;
 mod arrange;
 mod blocks;
 mod clipboard;
