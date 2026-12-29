@@ -1,5 +1,6 @@
 //! The sidebar: every session with its tabs.
 
+mod drops;
 mod footer;
 mod list;
 mod mouse;
@@ -7,6 +8,7 @@ mod row_view;
 mod rows;
 
 use crate::actions::{Run, shortcut};
+use crate::drag::{drag, zone};
 use crate::reorder::Reorder;
 use crate::window_mover::moves_window;
 use crate::workspace::{Named, Workspace};
@@ -28,6 +30,7 @@ pub struct Sidebar {
 impl Sidebar {
     pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
         cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
+        cx.observe(&drag(cx), |_, _, cx| cx.notify()).detach();
         Self {
             workspace,
             hovered: None,
@@ -129,5 +132,6 @@ impl Render for Sidebar {
             .child(footer::footer(&workspace, width, window, cx))
             .child(self.edge(width, cx))
             .child(self.follow_mouse(cx))
+            .child(zone(&cx.entity()).absolute().inset_0())
     }
 }

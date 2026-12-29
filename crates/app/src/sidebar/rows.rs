@@ -1,5 +1,6 @@
 //! Which rows the sidebar has, and where. Only numbers here.
 
+use crate::drag::{Spot, spot};
 use dinorex_ui::Metrics;
 use gpui::{Pixels, px};
 
@@ -55,6 +56,18 @@ impl Placed {
             self.tabs[tab] = first + step * place as f32;
         }
     }
+}
+
+/// The session at this height, and the place among its tabs. `None` on its name, or when its tabs
+/// are hidden. After the last session, it is the end of it.
+pub fn spot_at(placed: &[Placed], y: Pixels, metrics: &Metrics) -> Option<(usize, Option<Spot>)> {
+    let mut above = placed.iter().enumerate().rev();
+    let (index, placed) = above.find(|(_, placed)| placed.shown && placed.heading <= y)?;
+    let first = placed.first_tab(metrics);
+    let tabs = placed.visible.iter().filter(|visible| **visible).count();
+    let step = metrics.sidebar_row_height + metrics.sidebar_row_gap;
+    let is_on_tabs = y >= first && tabs > 0;
+    Some((index, is_on_tabs.then(|| spot(y - first, step, tabs))))
 }
 
 /// Places every session in this order, and gives the height of the whole list. A filter opens
@@ -159,6 +172,24 @@ mod tests {
         let (placed, _) = place(&[group(1), group(1)], &[1, 0], false, &metrics());
         assert_eq!(placed[1].heading, px(0.));
         assert_eq!(placed[0].heading, px(62.));
+    }
+
+    #[test]
+    fn a_drop_goes_to_the_session_under_it() {
+        let folded = Group {
+            collapsed: true,
+            ..group(2)
+        };
+        let metrics = metrics();
+        let (placed, height) = place(&[group(2), folded, group(1)], &[0, 1, 2], false, &metrics);
+        let at = |y: Pixels| spot_at(&placed, y, &metrics);
+        assert_eq!(at(px(-5.)), None);
+        assert_eq!(at(px(5.)), Some((0, None)));
+        let middle = placed[0].tabs[1] + metrics.sidebar_row_height / 2.;
+        assert_eq!(at(middle).unwrap().1.unwrap().on, Some(1));
+        assert_eq!(at(placed[1].heading + px(5.)), Some((1, None)));
+        let end = Spot { gap: 1, on: None };
+        assert_eq!(at(height + px(300.)), Some((2, Some(end))));
     }
 
     #[test]

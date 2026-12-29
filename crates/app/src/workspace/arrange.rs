@@ -140,7 +140,7 @@ impl Workspace {
 
     /// Sends the current tabs to the next session, or to the one before, and follows them.
     pub fn send_tabs(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some((from, tabs)) = self.current_tabs(cx) else {
+        let Some((from, _)) = self.current_tabs(cx) else {
             return;
         };
         let sessions = self.core.read(cx).state().sessions.clone();
@@ -148,15 +148,7 @@ impl Workspace {
             return;
         };
         let to = sessions[step(place, sessions.len(), forward)].id.clone();
-        if to == from {
-            return;
-        }
-        self.core.update(cx, |core, cx| {
-            for tab in &tabs {
-                core.act(cx, |rex| rex.transfer_window(&from, tab, &to, None, true));
-            }
-        });
-        self.show_session(&to, cx);
+        self.send_tabs_to(&to, cx);
     }
 
     /// Collapses every session but the current one in the sidebar, or opens them all.

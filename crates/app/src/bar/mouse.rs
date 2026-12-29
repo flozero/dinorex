@@ -1,12 +1,14 @@
 //! What the mouse does to the tabs of the bar: show, pick, drag, close, scroll.
 
 use super::TabBar;
-use super::layout::GAP;
+use super::layout::{GAP, INSET};
+use crate::drag::{PULL, Zone, drag, edge_push, spot};
 use crate::reorder::Reorder;
+use crate::window_frame::content_bounds;
 use crate::workspace::{Closing, Named};
 use gpui::{
-    Context, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent, SharedString, Window,
-    canvas, prelude::*,
+    Bounds, Context, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollEvent,
+    SharedString, Size, Window, canvas, point, prelude::*,
 };
 
 impl TabBar {
@@ -32,6 +34,14 @@ impl TabBar {
         };
         let (id, key) = (tab.id.clone(), tab.key.clone());
         let several = event.modifiers.control || event.modifiers.shift;
+        let is_picked = self.workspace.read(cx).is_picked(&id);
+        if is_picked && !several && event.click_count == 1 {
+            // The picked tabs are carried together. They only change places when released.
+            return self.workspace.update(cx, |workspace, cx| {
+                let load = workspace.load_tab(&session, &id, event.position, cx);
+                drag(cx).update(cx, |drag, cx| drag.press(load, window, cx));
+            });
+        }
         self.workspace
             .update(cx, |workspace, cx| match event.click_count {
                 2 if !several => workspace.start_rename(Named::Tab(session, id), window, cx),
@@ -42,16 +52,38 @@ impl TabBar {
         }
     }
 
-    pub(super) fn drag_to(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let (Some(drag), Some(layout)) = (&mut self.drag, self.shown.layout) else {
+    /// The tab changes places in its row. Pulled out of the row, it is lifted.
+    fn drag_to(
+        &mut self,
+        event: &MouseMoveEvent,
+        row: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(reorder), Some(layout)) = (&mut self.drag, self.shown.layout) else {
             return;
         };
-        if !event.dragging() || drag.from >= layout.count {
-            self.drag = None;
-        } else {
-            drag.follow(event.position.x, &vec![layout.tab; layout.count], GAP);
-        }
         cx.notify();
+        if !event.dragging() || reorder.from >= layout.count {
+            self.drag = None;
+            return;
+        }
+        reorder.follow(event.position.x, &vec![layout.tab; layout.count], GAP);
+        let (top, bottom) = (row.top() - PULL, row.bottom() + PULL);
+        let is_out = event.position.y < top
+            || event.position.y > bottom
+            || !content_bounds(window).contains(&event.position);
+        if is_out && let Some(reorder) = self.drag.take() {
+            let tab = self.shown.tabs.iter().find(|tab| tab.key == reorder.key);
+            let (Some(session), Some(tab)) = (&self.shown.session, tab) else {
+                return;
+            };
+            let pressed_at = point(reorder.pressed_at, row.center().y);
+            self.workspace.update(cx, |workspace, cx| {
+                let load = workspace.load_tab(session, &tab.id, pressed_at, cx);
+                drag(cx).update(cx, |drag, cx| drag.lift(load, event.position, window, cx));
+            });
+        }
     }
 
     pub(super) fn drop_tab(&mut self, cx: &mut Context<Self>) {
@@ -114,14 +146,14 @@ impl TabBar {
         let dragging = self.drag.is_some();
         canvas(
             |_, _, _| (),
-            move |_, (), window, _| {
+            move |row, (), window, _| {
                 if !dragging {
                     return;
                 }
                 let up = bar.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                     if phase.bubble() {
-                        bar.update(cx, |bar, cx| bar.drag_to(event, cx));
+                        bar.update(cx, |bar, cx| bar.drag_to(event, row, window, cx));
                     }
                 });
                 window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
@@ -132,6 +164,35 @@ impl TabBar {
             },
         )
         .absolute()
-        .size_0()
+        .inset_0()
+    }
+}
+
+impl Zone for TabBar {
+    fn aim(&mut self, at: Point<Pixels>, _: Size<Pixels>, cx: &mut Context<Self>) {
+        let (Some(layout), Some(session)) = (self.shown.layout, &self.shown.session) else {
+            return;
+        };
+        let x = at.x - self.tabs_x;
+        // After the tabs, the rest of the bar is their end.
+        let x = match x > layout.track {
+            true => Pixels::MAX,
+            false => x + self.scroll,
+        };
+        let spot = spot(x, layout.tab + GAP, layout.count);
+        let tabs: Vec<_> = self.shown.tabs.iter().map(|tab| tab.id.clone()).collect();
+        self.workspace.update(cx, |workspace, cx| {
+            workspace.aim_at_tabs(session, &tabs, spot, cx)
+        });
+    }
+
+    fn scroll_near(&mut self, at: Point<Pixels>, _: Size<Pixels>) -> bool {
+        let Some(layout) = self.shown.layout else {
+            return false;
+        };
+        let push = edge_push(at.x - self.tabs_x, layout.track - INSET * 2.);
+        let before = self.scroll;
+        self.scroll = layout.clamp_scroll(before + push);
+        self.scroll != before
     }
 }

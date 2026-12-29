@@ -2,12 +2,14 @@
 
 use super::Sidebar;
 use super::rows::place;
+use crate::drag::{PULL, drag};
 use crate::reorder::Reorder;
+use crate::window_frame::content_bounds;
 use crate::workspace::{Closing, Named, clamp_sidebar};
 use dinorex_ui::{Metrics, Settings, ToolbarPlacement};
 use gpui::{
     App, Context, CursorStyle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Window, canvas, div, prelude::*, px,
+    Window, canvas, div, point, prelude::*, px,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,6 +37,20 @@ impl Sidebar {
     ) {
         cx.stop_propagation();
         let several = event.modifiers.control || event.modifiers.shift;
+        if let Named::Tab(session, tab) = &named
+            && event.click_count == 1
+            && !several
+        {
+            let workspace = self.workspace.read(cx);
+            // Several tabs only change places when released, and the list is not in its own
+            // order while it is filtered.
+            if workspace.is_picked(tab) || !workspace.filter_text(cx).is_empty() {
+                return self.workspace.update(cx, |workspace, cx| {
+                    let load = workspace.load_tab(session, tab, event.position, cx);
+                    drag(cx).update(cx, |drag, cx| drag.press(load, window, cx));
+                });
+            }
+        }
         let sessions = &self.workspace.read(cx).core().read(cx).state().sessions;
         let index = match &named {
             Named::Session(id) => sessions.iter().position(|session| session.id == *id),
@@ -82,7 +98,11 @@ impl Sidebar {
                 .update(cx, |workspace, cx| workspace.set_sidebar_width(width, cx));
             return;
         }
-        // The list is not in its own order while it is filtered.
+        if !event.dragging() {
+            // The release went to nobody.
+            self.drag = None;
+            return;
+        }
         if !self.workspace.read(cx).filter_text(cx).is_empty() {
             return;
         }
@@ -93,6 +113,39 @@ impl Sidebar {
         {
             drag.follow(event.position.y, &sizes, gap);
             cx.notify();
+        }
+        self.lift_tab(event, &sizes, gap, window, cx);
+    }
+
+    /// A tab pulled out of its session, or out of the sidebar, can go anywhere.
+    fn lift_tab(
+        &mut self,
+        event: &MouseMoveEvent,
+        sizes: &[Pixels],
+        gap: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((Dragged::Tab, reorder)) = &self.drag else {
+            return;
+        };
+        if !reorder.started || reorder.from >= sizes.len() {
+            return;
+        }
+        let (all, list) = (content_bounds(window), self.scroll.bounds());
+        let is_beside =
+            event.position.x < list.left() - PULL || event.position.x > list.right() + PULL;
+        let is_out =
+            is_beside || reorder.past(sizes, gap).abs() > PULL || !all.contains(&event.position);
+        if is_out
+            && let Some((_, reorder)) = self.drag.take()
+            && let Named::Tab(session, tab) = &reorder.key
+        {
+            let pressed_at = point(list.left() + PULL * 2., reorder.pressed_at);
+            self.workspace.update(cx, |workspace, cx| {
+                let load = workspace.load_tab(session, tab, pressed_at, cx);
+                drag(cx).update(cx, |drag, cx| drag.lift(load, event.position, window, cx));
+            });
         }
     }
 

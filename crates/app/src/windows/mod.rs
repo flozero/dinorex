@@ -66,6 +66,26 @@ pub fn open_beside(id: WindowId, cx: &mut App) {
     );
 }
 
+/// Opens a window like this one on a tab.
+pub fn open_on(
+    id: WindowId,
+    session: &rex_client::SessionId,
+    tab: &rex_client::WindowId,
+    cx: &mut App,
+) {
+    let list = &cx.global::<Windows>().list;
+    let memory = list.memory(id).cloned().unwrap_or_default();
+    open(
+        WindowMemory {
+            session: Some(session.to_string()),
+            tab: Some(tab.to_string()),
+            fullscreen: false,
+            ..memory
+        },
+        cx,
+    );
+}
+
 /// The window used last.
 pub fn last(cx: &App) -> Option<AnyWindowHandle> {
     let id = cx.global::<Windows>().list.last()?;

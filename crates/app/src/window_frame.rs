@@ -5,8 +5,9 @@
 
 use dinorex_ui::{Elevation, Theme, hairline};
 use gpui::{
-    App, BoxShadow, Corners, CursorStyle, Decorations, Div, IntoElement, MouseButton,
-    ParentElement, Pixels, ResizeEdge, Size, Styled, Tiling, Window, div, prelude::*, px, size,
+    App, Bounds, BoxShadow, Corners, CursorStyle, Decorations, Div, IntoElement, MouseButton,
+    ParentElement, Pixels, ResizeEdge, Size, Styled, Tiling, Window, div, point, prelude::*, px,
+    size,
 };
 
 /// Room for the shadow around a floating window.
@@ -38,6 +39,13 @@ pub fn content_size(window: &Window) -> Size<Pixels> {
     };
     let viewport = window.viewport_size();
     size(viewport.width - inset * 2., viewport.height - inset * 2.)
+}
+
+/// The same, with its place in the window.
+pub fn content_bounds(window: &Window) -> Bounds<Pixels> {
+    let size = content_size(window);
+    let around = window.viewport_size() - size;
+    Bounds::new(point(around.width / 2., around.height / 2.), size)
 }
 
 fn is_floating(window: &Window) -> bool {

@@ -6,6 +6,7 @@
 //! their own tab.
 
 mod arrange;
+mod carry;
 mod close;
 mod filter;
 mod panes;

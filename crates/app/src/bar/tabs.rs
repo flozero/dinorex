@@ -4,10 +4,12 @@ use super::TabBar;
 use super::layout::{GAP, INSET, TabsLayout};
 use super::tab_view::{TabView, leaving_tab};
 use crate::core::Tab;
+use crate::drag::{self, LIFTED_OPACITY, LINE, Target, drop_area, drop_line};
 use crate::tab_parts::part;
 use dinorex_ui::{Metrics, Motion, Settings, Theme, fading_edges, scaled};
 use gpui::{AnyElement, App, Context, Div, Edges, Pixels, Window, div, prelude::*, px};
 use gpui_base::motion::{Presence, Transition, transition};
+use rex_client::WindowId;
 use std::time::Duration;
 
 /// How far a new tab slides, and how far the tabs of another session come from.
@@ -59,7 +61,8 @@ impl TabBar {
             .relative()
             .size_full()
             .top(SESSION_DROP * (arrive - 1.))
-            .children(self.tab_views(layout, bar, window, cx));
+            .children(self.tab_views(layout, bar, window, cx))
+            .children(self.drop_mark(layout, window, cx));
         let content = div().size_full().px(INSET).child(
             div()
                 .id("tabs-scroll")
@@ -117,6 +120,9 @@ impl TabBar {
                 || bar.hovered.as_ref() == Some(&bar.shown.tabs[index].key)
         };
 
+        let carried = drag::drag(cx).read(cx).carried().cloned();
+        let is_lifted = |id: &WindowId| carried.as_ref().is_some_and(|carried| carried.has_tab(id));
+
         let mut views = Vec::with_capacity(layout.count);
         let mut on_top = None;
         for (place, &index) in order.iter().enumerate() {
@@ -163,6 +169,7 @@ impl TabBar {
                 .left(x - self.scroll + slide)
                 .w(width)
                 .h(metrics.tab_height)
+                .when(is_lifted(&tab.id), |view| view.opacity(LIFTED_OPACITY))
                 .child(scaled(view, 1., entered.clamp(0., 1.)))
                 .into_any_element();
             match dragged {
@@ -172,6 +179,40 @@ impl TabBar {
         }
         views.extend(on_top);
         views
+    }
+
+    /// Where a release would put what the mouse carries.
+    fn drop_mark(&self, layout: TabsLayout, window: &Window, cx: &App) -> Option<Div> {
+        /// Shorter than a tab, as the lines between them.
+        const LENGTH: Pixels = px(20.);
+        let metrics = Metrics::get(cx);
+        let window = window.window_handle().window_id();
+        let tabs = &self.shown.tabs;
+        let place = |id: &WindowId| tabs.iter().position(|tab| tab.id == *id);
+        let x = |index: usize| layout.start(index) - self.scroll;
+        match drag::drag(cx).read(cx).target_in(window)? {
+            Target::Tab(_, tab) => Some(
+                drop_area(cx)
+                    .top((metrics.tab_track_height - metrics.tab_height) / 2.)
+                    .left(x(place(tab)?))
+                    .w(layout.tab)
+                    .h(metrics.tab_height)
+                    .rounded(metrics.tab_height / 2.),
+            ),
+            Target::Gap(session, before) if self.shown.session.as_ref() == Some(session) => {
+                let gap = before.as_ref().and_then(place).unwrap_or(tabs.len());
+                let last = layout.track - INSET * 2. - LINE;
+                let middle = x(gap) - (GAP + LINE) / 2.;
+                Some(
+                    drop_line(cx)
+                        .top((metrics.tab_track_height - LENGTH) / 2.)
+                        .left(middle.min(last).max(px(0.)))
+                        .w(LINE)
+                        .h(LENGTH),
+                )
+            }
+            _ => None,
+        }
     }
 
     /// The tabs of the session shown before, while they fade out.

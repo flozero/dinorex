@@ -152,6 +152,22 @@ impl Core {
         self.created.extend(created.map(|(tab, _)| tab));
     }
 
+    /// Gives a pane a tab of its own. It has a pending id until the server answers.
+    pub fn pane_to_tab(
+        &mut self,
+        from: &SessionId,
+        pane: &BlockId,
+        to: &SessionId,
+        before: Option<&WindowId>,
+        cx: &mut Context<Self>,
+    ) -> Option<WindowId> {
+        let tab = self.act(cx, |rex| rex.carry_block_out(from, pane, to, before, true))?;
+        if tab.is_pending() {
+            self.created.push(tab.clone());
+        }
+        Some(tab)
+    }
+
     /// A shell in the folder of this pane.
     pub fn shell_beside(&self, block: Option<&BlockId>) -> BlockSpec {
         let status = block.and_then(|block| self.state.blocks.get(block));

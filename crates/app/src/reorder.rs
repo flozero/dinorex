@@ -3,12 +3,16 @@
 //! The thing follows the pointer, and the others make room when its middle passes the middle of
 //! a neighbour.
 
-use gpui::{Pixels, px};
+use gpui::{Pixels, Point, px};
 
 /// How far the pointer moves before a press becomes a drag.
 const START: Pixels = px(4.);
 /// How far something can be pulled past the first or the last place.
 const STRETCH: f32 = 60.;
+
+pub fn is_drag(moved: Point<Pixels>) -> bool {
+    moved.x.abs().max(moved.y.abs()) >= START
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reorder<K> {
@@ -18,7 +22,7 @@ pub struct Reorder<K> {
     pub to: usize,
     /// How far the pointer has gone since the press.
     pub moved: Pixels,
-    pressed_at: Pixels,
+    pub pressed_at: Pixels,
     pub started: bool,
 }
 
@@ -46,17 +50,18 @@ impl<K> Reorder<K> {
 
     /// Where to draw the start of the thing. It resists past both ends.
     pub fn position(&self, sizes: &[Pixels], gap: Pixels) -> Pixels {
+        let past = self.past(sizes, gap);
+        let resisting = stretched(past.abs()) * past.signum();
+        starts(sizes, gap)[self.from] + self.moved - past + resisting
+    }
+
+    /// How far it is pulled before the first place, below zero, or after the last one.
+    pub fn past(&self, sizes: &[Pixels], gap: Pixels) -> Pixels {
         let wanted = starts(sizes, gap)[self.from] + self.moved;
         let last = starts(sizes, gap).last().copied().unwrap_or_default()
             + sizes.last().copied().unwrap_or_default()
             - sizes[self.from];
-        if wanted < px(0.) {
-            -stretched(-wanted)
-        } else if wanted > last {
-            last + stretched(wanted - last)
-        } else {
-            wanted
-        }
+        wanted - wanted.min(last).max(px(0.))
     }
 
     /// The order on screen during the drag: the first index of what is at each place.
@@ -149,5 +154,7 @@ mod tests {
         assert_eq!(drag(&[50.]).position(&sizes, GAP), px(151.));
         let past = drag(&[-500.]).position(&sizes, GAP);
         assert!(past < px(-40.) && past > px(-60.), "{past}");
+        assert_eq!(drag(&[-500.]).past(&sizes, GAP), px(-399.));
+        assert_eq!(drag(&[50.]).past(&sizes, GAP), px(0.));
     }
 }

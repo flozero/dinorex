@@ -7,12 +7,13 @@ mod tab_view;
 mod tabs;
 
 use crate::core::Tab;
+use crate::drag::{drag, zone};
 use crate::reorder::Reorder;
 use crate::window_mover::moves_window;
 use crate::workspace::Workspace;
 use dinorex_ui::{Icon, Metrics, Settings, Tooltip, icon_button};
 use gpui::{AnyElement, Context, Div, Entity, Pixels, SharedString, Window, div, prelude::*, px};
-use layout::{SPACE, TabsLayout};
+use layout::{INSET, SPACE, TabsLayout};
 use rex_client::{Session, SessionId, WindowId};
 use std::collections::HashSet;
 
@@ -23,6 +24,8 @@ pub struct TabBar {
     /// The width of the tabs while the mouse closes them.
     frozen: Option<Pixels>,
     scroll: Pixels,
+    /// From the start of the bar to the first tab.
+    tabs_x: Pixels,
     /// The tab that was last scrolled into view.
     revealed: Option<SharedString>,
     shown: Shown,
@@ -51,12 +54,14 @@ struct Leaving {
 impl TabBar {
     pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
         cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
+        cx.observe(&drag(cx), |_, _, cx| cx.notify()).detach();
         Self {
             workspace,
             hovered: None,
             drag: None,
             frozen: None,
             scroll: px(0.),
+            tabs_x: px(0.),
             revealed: None,
             shown: Shown::default(),
         }
@@ -140,6 +145,7 @@ impl TabBar {
             .collect();
 
         let button = session_button::width(&name, window);
+        self.tabs_x = metrics.bar_inset + button + SPACE + INSET;
         let room = layout::room_for_tabs(width, button, &metrics);
         let fill = Settings::get(cx).tabs_fill_space;
         let layout = TabsLayout::new(room, tabs.len(), fill, self.frozen);
@@ -150,6 +156,7 @@ impl TabBar {
         let connected = workspace.read(cx).is_connected(cx);
         let tabs = self.tabs(width, window, cx);
         div()
+            .relative()
             .flex()
             .flex_none()
             .items_center()
@@ -167,6 +174,7 @@ impl TabBar {
                     .children(tabs),
             )
             .child(div().ml(SPACE).child(buttons(connected)))
+            .child(zone(&cx.entity()).absolute().inset_0())
             .into_any_element()
     }
 }

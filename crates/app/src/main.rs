@@ -5,6 +5,7 @@ mod bar;
 mod close_card;
 mod core;
 mod demo;
+mod drag;
 mod failure;
 mod grid;
 mod instance;
@@ -74,6 +75,7 @@ fn start(options: Options, open: impl FnOnce(Memory, &mut App) + 'static) {
 
 fn open(memory: Memory, cx: &mut App) {
     actions::bind_keys(cx);
+    drag::init(cx);
     match Core::start(cx) {
         Ok(core) => windows::restore(core, memory, cx),
         Err(error) => {

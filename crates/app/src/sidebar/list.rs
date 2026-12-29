@@ -5,6 +5,7 @@ use super::mouse::Dragged;
 use super::row_view::RowState;
 use super::rows::{Group, Held, Placed, place};
 use crate::core::Tab;
+use crate::drag::{LIFTED_OPACITY, drag};
 use crate::workspace::matches;
 use dinorex_ui::{Metrics, Motion, Settings};
 use gpui::{AnyElement, App, Context, Pixels, SharedString, Window, div, prelude::*};
@@ -78,6 +79,7 @@ impl Sidebar {
 
         let mut views = Vec::new();
         let mut on_top = Vec::new();
+        let marked = placed.clone();
         for (index, (listed, mut placed)) in listed.iter().zip(placed).enumerate() {
             match &drag {
                 Some((Dragged::Session, drag)) if drag.from == index => {
@@ -104,6 +106,7 @@ impl Sidebar {
             }
         }
         views.extend(on_top);
+        views.extend(self.drop_mark(&listed, &marked, width, window, cx));
         (views, height)
     }
 
@@ -125,6 +128,7 @@ impl Sidebar {
         let dragging = self.drag.as_ref().is_some_and(|(_, drag)| drag.started);
         let all_held = placed.held == Held::All;
 
+        let carried = drag(cx).read(cx).carried().cloned();
         let mut views = Vec::with_capacity(listed.tabs.len() + 1);
         for (index, tab) in listed.tabs.iter().enumerate() {
             let held = all_held || placed.held == Held::Tab(index);
@@ -134,8 +138,14 @@ impl Sidebar {
                 hovered: !dragging && self.hovered.as_ref() == Some(&tab.key),
                 width: row_width,
             };
+            let is_lifted = carried
+                .as_ref()
+                .is_some_and(|carried| carried.has_tab(&tab.id));
             let row = |this: &Self, window: &mut Window, cx: &mut Context<Self>| {
-                this.tab_row(&session.id, tab, state, window, cx)
+                let row = this.tab_row(&session.id, tab, state, window, cx);
+                let row = div().size_full().child(row);
+                let row = row.when(is_lifted, |row| row.opacity(LIFTED_OPACITY));
+                row.into_any_element()
             };
             let slot = Slot {
                 key: &tab.key,

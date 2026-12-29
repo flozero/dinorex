@@ -59,6 +59,7 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
                 Item::Line,
                 item("pane.float", false),
                 item(zoom, several),
+                item("pane.to_new_tab", several),
                 Item::Line,
                 item("pane.close", true),
             ]
@@ -71,6 +72,8 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
             item("tab.move_forward", tabs > 1),
             item("tab.to_previous_session", sessions > 1),
             item("tab.to_next_session", sessions > 1),
+            item("tab.merge", workspace.tabs_to_merge(cx).is_some()),
+            item("tab.to_new_window", true),
             Item::Line,
             item("tab.close", true),
             item("tab.close_others", tabs > 1),

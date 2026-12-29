@@ -5,15 +5,17 @@
 
 mod content;
 mod divider;
+mod drops;
 mod ended;
 mod header;
 mod made;
 mod motion;
-mod places;
+pub mod places;
 mod tab;
 
 pub use places::{Places, even_ratios, split_around};
 
+use crate::drag::{LIFTED_OPACITY, drag, zone};
 use crate::workspace::Workspace;
 use dinorex_ui::{HighlightAnimation, Metrics, Motion, Settings, Theme, hairline};
 use divider::Drag;
@@ -59,6 +61,7 @@ impl PaneArea {
             this.follow(window, cx)
         })
         .detach();
+        cx.observe(&drag(cx), |_, _, cx| cx.notify()).detach();
         let mut this = Self {
             workspace,
             room: Room::default(),
@@ -228,6 +231,11 @@ impl PaneArea {
             )
         });
         let hovered = pane.header.clone();
+        let carried = drag(cx).read(cx).carried();
+        let lifted = match carried.is_some_and(|carried| carried.is_pane(&state.block)) {
+            true => LIFTED_OPACITY,
+            false => 1.,
+        };
         let place = div()
             .id(gpui::SharedString::from(frame.block.to_string()))
             .absolute()
@@ -237,7 +245,7 @@ impl PaneArea {
             .h(bounds.size.height)
             .rounded(metrics.pane_radius)
             .overflow_hidden()
-            .opacity(frame.opacity)
+            .opacity(frame.opacity * lifted)
             .bg(fill)
             .child(
                 div()
@@ -427,9 +435,12 @@ impl Render for PaneArea {
             });
         }
         self.tabs.push(tab);
+        let margin = Metrics::get(cx).pane_margin;
         area.children(views)
             .children(highlight)
             .children(handles)
             .children(self.follow_drag(cx))
+            .children(self.drop_preview(window, cx))
+            .child(zone(&cx.entity()).absolute().inset(-margin))
     }
 }

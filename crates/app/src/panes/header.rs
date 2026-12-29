@@ -2,6 +2,7 @@
 
 use crate::actions::shortcut;
 use crate::core::Title;
+use crate::drag::{Carried, drag};
 use crate::rename_field::rename_field;
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::{
@@ -235,6 +236,19 @@ impl Render for PaneHeader {
                         let place = div().absolute().right_0().size(px(22.));
                         place.child(target.mark())
                     })),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    let carried = Carried::Pane(this.look.session.clone(), this.look.block.clone());
+                    // A name that is being changed takes the mouse.
+                    if event.click_count == 1 && !this.look.renamed {
+                        this.workspace.update(cx, |workspace, cx| {
+                            let load = workspace.load(carried, event.position, cx);
+                            drag(cx).update(cx, |drag, cx| drag.press(load, window, cx));
+                        });
+                    }
+                }),
             )
             .on_mouse_down(
                 MouseButton::Right,

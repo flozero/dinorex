@@ -3,6 +3,7 @@
 use crate::actions::handle_actions;
 use crate::bar::TabBar;
 use crate::core::Core;
+use crate::drag;
 use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
 use crate::server_view::{empty_view, lost_connection};
 use crate::sidebar::Sidebar;
@@ -131,6 +132,7 @@ impl Shares {
 impl Shell {
     fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
+        cx.observe(&drag::drag(cx), |_, _, cx| cx.notify()).detach();
         Self {
             bar: cx.new(|cx| TabBar::new(workspace.clone(), cx)),
             sidebar: cx.new(|cx| Sidebar::new(workspace.clone(), cx)),
@@ -373,7 +375,9 @@ impl Render for Shell {
             )
             .children(side)
             .children(bar)
-            .children(popup);
+            .children(popup)
+            .children(drag::layer(&self.workspace, window, cx))
+            .capture_key_down(drag::on_escape);
         let focus = self.workspace.read(cx).focus_handle().clone();
         let content = self
             .workspace

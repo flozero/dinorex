@@ -251,7 +251,7 @@ impl Workspace {
 }
 
 /// The split that puts something on that side.
-fn side(toward: Toward) -> (Direction, Side) {
+pub(super) fn side(toward: Toward) -> (Direction, Side) {
     match toward {
         Toward::Left => (Direction::Horizontal, Side::Before),
         Toward::Right => (Direction::Horizontal, Side::After),
