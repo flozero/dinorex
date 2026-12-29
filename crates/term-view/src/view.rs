@@ -22,7 +22,8 @@ use crate::row::RowCache;
 use crate::scroll::{Glide, Scrollbar};
 use crate::shape::Shaper;
 
-/// What happens in a terminal, for the app.
+/// What happens in a terminal, for the app. Most come with a drawing: for the title and the end of
+/// a hidden terminal, look at the state of the [`Rex`] client.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TerminalEvent {
     /// The program set another title. It can be empty.
@@ -63,6 +64,7 @@ pub struct TerminalView {
 
     visible: bool,
     pub(crate) inactive: bool,
+    pub(crate) moving: bool,
     pub(crate) padding: Option<Padding>,
     /// Points added to the size of the settings.
     font_change: f32,
@@ -165,6 +167,7 @@ impl TerminalView {
             grid: None,
             visible: true,
             inactive: false,
+            moving: false,
             padding: None,
             font_change: 0.0,
             told_focus: false,
@@ -209,6 +212,19 @@ impl TerminalView {
             self.inactive = inactive;
             cx.notify();
         }
+    }
+
+    /// Say true while the pane is on its way to another place: the scrollbar hides.
+    pub fn set_moving(&mut self, moving: bool, cx: &mut Context<Self>) {
+        if self.moving != moving {
+            self.moving = moving;
+            cx.notify();
+        }
+    }
+
+    /// The server gave its id to a block that was opened with a pending one.
+    pub fn set_block(&mut self, block: &BlockId) {
+        self.block = block.clone();
     }
 
     /// The space around the cells. `None`: the one of the settings.

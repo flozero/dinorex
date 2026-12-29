@@ -23,18 +23,22 @@
 //!   window (size and colors) when it has the focus, and when the user types or points at it.
 //! - [`TerminalView::set_visible`] when its tab hides or comes back. A hidden view costs nothing
 //!   and keeps its size.
-//! - [`TerminalView::set_inactive`] for the look of the panes without the focus.
+//! - [`TerminalView::set_inactive`] for the look of the panes without the focus. Do not fade the view
+//!   from the outside too: transparent colors show the seams of Powerline prompts.
+//! - [`TerminalView::set_moving`] while the pane moves, and [`TerminalView::set_block`] when a
+//!   pending block gets its id.
 //! - [`TerminalView::set_padding`] when the header of the pane is hidden: the view then needs some
 //!   space above the text.
 //!
 //! # Animations of panes
 //!
 //! The size of the view is the size of the terminal: programs redraw when it changes. Give it its
-//! last size from the first frame, in a parent that clips and moves. The text then stays still.
+//! last size from the first frame, in a parent that clips and moves. The text then stays still. The
+//! view can be cached: it asks for a new drawing when it needs one.
 //!
 //! # Keys
 //!
-//! [`actions`] lists the shortcuts that stay here. Every other key goes to the program, except the
+//! `actions.rs` lists the shortcuts that stay here. Every other key goes to the program, except the
 //! ones the app binds itself.
 
 mod actions;

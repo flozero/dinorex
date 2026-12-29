@@ -215,7 +215,7 @@ impl TerminalView {
         cx: &App,
     ) -> Option<(Bounds<Pixels>, Hsla)> {
         let opacity = self.scrollbar.opacity(now);
-        if opacity == 0.0 {
+        if opacity == 0.0 || self.moving {
             return None;
         }
         let thumb = scroll::thumb(pane, self.frame.scroll)?;

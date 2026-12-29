@@ -223,6 +223,15 @@ impl TerminalView {
             return;
         }
         let rows = self.glide.step(Instant::now());
+        let scroll = self.frame.scroll;
+        let at_end = if rows < 0.0 {
+            scroll.top == 0.0
+        } else {
+            scroll.at_bottom()
+        };
+        if at_end {
+            return self.glide.stop();
+        }
         self.terminal.scroll(ScrollTo::Lines(rows));
         cx.on_next_frame(window, Self::glide_frame);
     }
