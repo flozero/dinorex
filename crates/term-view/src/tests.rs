@@ -176,6 +176,25 @@ fn a_link_opens_when_the_pointer_moves_a_little(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_menu_knows_its_link(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["see https://a.example/b", ""], cx);
+    let at = side.cell(6.2, 0.5, cx);
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    rest(cx);
+    let target = address("https://a.example/b");
+    let menu = TerminalEvent::Menu {
+        position: at,
+        link: Some(target.clone()),
+    };
+    assert!(side.events.try_iter().any(|event| event == menu));
+    cx.dispatch_action(crate::CopyLink);
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("https://a.example/b"));
+    cx.dispatch_action(crate::OpenLink);
+    assert_eq!(side.opened(), [target]);
+}
+
+#[gpui::test]
 fn a_link_that_moved_away_does_not_open(cx: &mut TestAppContext) {
     let ([side, _], cx) = open(["https://a.example", ""], cx);
     let ctrl = Modifiers::control();

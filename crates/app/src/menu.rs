@@ -15,16 +15,21 @@ pub enum Item {
     Line,
 }
 
+const fn item(id: &'static str, enabled: bool) -> Item {
+    Item::Action { id, enabled }
+}
+
 /// The first lines of the menu of a terminal.
 pub const EDIT: [Item; 3] = [
-    Item::Action {
-        id: "terminal.copy",
-        enabled: true,
-    },
-    Item::Action {
-        id: "terminal.paste",
-        enabled: true,
-    },
+    item("terminal.copy", true),
+    item("terminal.paste", true),
+    Item::Line,
+];
+
+/// They come before, when the menu opens on a link.
+pub const LINK: [Item; 3] = [
+    item("terminal.open_link", true),
+    item("terminal.copy_link", true),
     Item::Line,
 ];
 
@@ -38,7 +43,6 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
     let sessions = state.sessions.len();
     let place = state.sessions.iter().position(|other| other.id == *session);
     let sidebar = Settings::get(cx).toolbar_placement.is_sidebar();
-    let item = |id, enabled| Item::Action { id, enabled };
     match about {
         Named::Pane(_, block) => {
             let session = state.session(session);

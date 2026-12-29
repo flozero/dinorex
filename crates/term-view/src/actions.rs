@@ -14,6 +14,10 @@ actions!(
         Cut,
         Paste,
         SelectAll,
+        /// Opens the link of the last [`TerminalEvent::Menu`](crate::TerminalEvent::Menu).
+        OpenLink,
+        /// Copies it.
+        CopyLink,
         ScrollPageUp,
         ScrollPageDown,
         ScrollToTop,

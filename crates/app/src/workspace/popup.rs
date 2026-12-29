@@ -68,15 +68,20 @@ impl Workspace {
         self.open_items(items, position, window, cx);
     }
 
-    /// The menu of a pane, opened over its text.
+    /// The menu of a pane, opened over its text, or over a link in it.
     pub fn open_terminal_menu(
         &mut self,
         pane: Named,
+        on_link: bool,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut items = crate::menu::EDIT.to_vec();
+        let mut items = match on_link {
+            true => crate::menu::LINK.to_vec(),
+            false => Vec::new(),
+        };
+        items.extend(crate::menu::EDIT);
         items.extend(crate::menu::items(&pane, self, cx));
         self.target = Some(pane);
         self.open_items(items, position, window, cx);

@@ -32,7 +32,7 @@ pub enum TerminalEvent {
     /// Open this address or file. The user has already agreed if it is not what the text shows.
     Open(dinorex_term::Target),
     /// The right button was pressed here, in the window, and the program does not use it.
-    /// [`TerminalView::copy_link`] copies the link, if there is one.
+    /// If there is a link, the menu can start with [`OpenLink`] and [`CopyLink`].
     Menu {
         position: Point<Pixels>,
         link: Option<dinorex_term::Target>,
@@ -363,6 +363,8 @@ impl Render for TerminalView {
             .on_action(|_: &Cut, _, _| {})
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(|view, _: &SelectAll, _, _| view.terminal.select_all()))
+            .on_action(cx.listener(|view, _: &OpenLink, _, cx| view.open_link(cx)))
+            .on_action(cx.listener(|view, _: &CopyLink, _, cx| view.copy_link(cx)))
             .on_action(cx.listener(Self::scroll_page_up))
             .on_action(cx.listener(Self::scroll_page_down))
             .on_action(cx.listener(Self::scroll_to_top))
