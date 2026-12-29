@@ -30,7 +30,7 @@ use crate::core::{Core, Marks};
 use crate::failure;
 use dinorex_ui::{Icon, Settings};
 use gpui::{App, AppContext, Context, Entity, Global, SharedString, Subscription};
-use rex_client::{Address, Error, Options, Peers, Programs};
+use rex_client::{Address, BlockId, Error, Options, Peers, Programs, SessionId};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -147,6 +147,30 @@ pub fn split(key: &str) -> (HostId, &str) {
 
 pub fn name_of(id: &HostId, cx: &App) -> SharedString {
     get(id, cx).map(Host::name).unwrap_or_default()
+}
+
+/// Where the programs of this block run, when that is another computer. The window does not say it:
+/// a session of this computer can have panes on others.
+pub fn elsewhere(
+    core: &Core,
+    session: &SessionId,
+    block: &BlockId,
+    cx: &App,
+) -> Option<SharedString> {
+    if !core.is_same_computer() {
+        return Some(name_of(core.host(), cx));
+    }
+    if core.rex().shares_files_with(session, block) {
+        return None;
+    }
+    let state = core.state();
+    let found = state.session(session);
+    let host_id = found.and_then(|session| session.block(block)?.host_id.as_ref());
+    // Others can claim its id.
+    let is_it = |saved: &SavedHost| saved.vouched == Some(true) && Some(&saved.host_id) == host_id;
+    let mut hosts = list(cx).iter();
+    let host = hosts.find(|host| host.saved.as_ref().is_some_and(is_it));
+    Some(host.map_or("another computer".into(), Host::name))
 }
 
 /// The name of a host, when there is more than one to tell apart.
@@ -280,7 +304,7 @@ impl Hosts {
         };
         let options = Options {
             expects: Some(saved.host_id.clone()),
-            vouched: saved.vouched,
+            vouched: saved.vouched == Some(true),
             ..options
         };
         let marks = self.marks.get(&saved.id).cloned().unwrap_or_default();
@@ -400,7 +424,7 @@ impl Hosts {
             label: label.trim().to_owned(),
             address: address.trim().to_owned(),
             host_id: String::new(),
-            vouched: false,
+            vouched: None,
             color: color.to_owned(),
             disconnected: false,
         };
@@ -435,7 +459,7 @@ impl Hosts {
         saved.address = address.to_owned();
         saved.color = color.to_owned();
         if has_moved {
-            saved.vouched = false;
+            saved.vouched = None;
             self.want(id);
             self.leave(index, cx);
             self.follow(index, cx);

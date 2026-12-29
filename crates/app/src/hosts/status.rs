@@ -37,7 +37,10 @@ impl HostStatus {
     }
 
     pub fn is_connected(&self) -> bool {
-        *self == Self::Connected
+        match self {
+            Self::Doubt(doubt) => doubt.is_connected,
+            status => *status == Self::Connected,
+        }
     }
 
     /// Whether the user has something to do.

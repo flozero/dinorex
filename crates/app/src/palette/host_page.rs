@@ -13,6 +13,7 @@ const PAGE: &str = "host:";
 const YES: &str = "yes";
 const NO: &str = "no";
 const ACCEPT: &str = "accept";
+const GO_AROUND: &str = "go-around";
 const OPEN: &str = "open";
 const COPY: &str = "copy";
 const RETRY: &str = "retry";
@@ -60,15 +61,22 @@ impl HostPage {
                 QuestionKind::Confirm => vec![Item::new(NO, "No"), Item::new(YES, "Yes")],
             },
             HostStatus::Doubt(doubt) => {
-                let accept = match doubt.twin {
-                    Some(_) => "It Is the Same Server: Connect",
-                    None => "It Is the Right Server: Connect",
+                let no = match doubt.is_connected {
+                    true => disconnect,
+                    false => Item::new(DISCONNECT, "Do Not Connect").icon(Icon::Close),
                 };
-                vec![
-                    Item::new(DISCONNECT, "Do Not Connect").icon(Icon::Close),
-                    Item::new(ACCEPT, accept).icon(Icon::Check),
-                    edit,
-                ]
+                let accept = |label: &'static str| Item::new(ACCEPT, label).icon(Icon::Check);
+                if let Some(other) = &doubt.named_by {
+                    let around = format!("Keep Going Through {other}");
+                    let around = Item::new(GO_AROUND, around).icon(Icon::Server);
+                    let accept = accept("It Is the Right Server: Go Straight There");
+                    return vec![around, accept, edit, no];
+                }
+                let accept = match doubt.twin {
+                    Some(_) => accept("It Is the Same Server: Connect"),
+                    None => accept("It Is the Right Server: Connect"),
+                };
+                vec![no, accept, edit]
             }
             HostStatus::Waits(said) => {
                 let link = the_link(said).map(|link| {
@@ -158,6 +166,12 @@ impl Content for HostPage {
                     hosts.update(cx, |hosts, cx| hosts.accept(&host, doubt, cx));
                 }
             }
+            GO_AROUND => {
+                if let HostStatus::Doubt(doubt) = &self.status {
+                    let hosts = hosts::shared(cx).clone();
+                    hosts.update(cx, |hosts, cx| hosts.go_around(&host, doubt, cx));
+                }
+            }
             RETRY => hosts::shared(cx)
                 .clone()
                 .update(cx, |hosts, cx| hosts.retry(&host, cx)),
@@ -206,31 +220,27 @@ impl Workspace {
 }
 
 fn about_doubt(name: &str, doubt: &Doubt) -> String {
+    if let Some(other) = &doubt.named_by {
+        return format!(
+            "{other} has terminals on another server, and this one says that it is that server. \
+             They go through {other} now, and can stay so.\n\nIf you go straight there, what you \
+             type in them goes to {name}. Do it only if {name} is where they run: another server \
+             could lie."
+        );
+    }
     let who = match &doubt.twin {
-        Some(twin) => Some(format!(
+        Some(twin) => format!(
             "The server at this address says that it is {twin}, which you have already. That is \
              right when {twin} has two addresses. If it has only one, this server lies: do not \
              connect."
-        )),
-        None if doubt.is_new => Some(format!(
+        ),
+        None => format!(
             "The server at this address is not the one that {name} was until now. That is right \
              when you have installed Rex again there, or given the address to another computer. \
              If you have not, do not connect."
-        )),
-        None => None,
+        ),
     };
-    let terminals = doubt.named_by.as_ref().map(|other| {
-        format!(
-            "{other} has terminals on another server, and this one says that it is that server. \
-             If you agree, what you type in them goes straight to {name}. If {name} is not where \
-             they run, this server lies: do not connect.\n\nUntil you agree, they go through {other}."
-        )
-    });
-    let nothing = who
-        .is_some()
-        .then(|| "Nothing that you type goes to it before you agree.".to_owned());
-    let texts: Vec<_> = [who, terminals, nothing].into_iter().flatten().collect();
-    texts.join("\n\n")
+    format!("{who}\n\nNothing that you type goes to it before you agree.")
 }
 
 /// The only `https` address of this text. With several, the user reads and chooses himself.

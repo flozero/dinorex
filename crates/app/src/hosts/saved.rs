@@ -19,10 +19,10 @@ pub struct SavedHost {
     /// Which server it is, as the server said the first time. Empty: not known yet.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub host_id: String,
-    /// The user agrees that it is the server that others name with this `host_id`: see
-    /// [`rex_client::Rex::vouch`].
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub vouched: bool,
+    /// Whether the user agrees that it is the server that others name with this `host_id`: see
+    /// [`rex_client::Rex::vouch`]. `None`: not asked yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vouched: Option<bool>,
     /// The name of a [`HighlightColor`], for its icon. Empty: the one of the text.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub color: String,
@@ -132,7 +132,7 @@ mod tests {
             label: label.into(),
             address: address.into(),
             host_id: String::new(),
-            vouched: false,
+            vouched: None,
             color: String::new(),
             disconnected: false,
         }

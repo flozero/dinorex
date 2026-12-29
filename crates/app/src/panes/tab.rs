@@ -7,6 +7,7 @@ use super::layers::Layers;
 use super::made::new_ids;
 use super::motion::{PaneMotion, Target};
 use super::surface::Row;
+use crate::hosts;
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::Metrics;
 use gpui::{App, AppContext, Entity, FocusHandle, Window};
@@ -111,6 +112,7 @@ impl TabPanes {
                 focused,
                 moving: self.moving,
                 visible: self.is_seen(block),
+                host: hosts::elsewhere(core, session, block, cx),
             };
             match self.panes.get(block) {
                 Some(pane) => {

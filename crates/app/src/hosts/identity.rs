@@ -18,8 +18,10 @@ pub struct Doubt {
     /// It is not the one that this host was until now.
     pub is_new: bool,
     /// The host that has terminals on this server, as it says. They go straight there once the user
-    /// agrees.
+    /// agrees. It is asked last, when the rest is sure.
     pub named_by: Option<String>,
+    /// The host is connected, and stays so whatever the answer is.
+    pub is_connected: bool,
 }
 
 /// The server that answers in place of the one that the client expects.
@@ -56,7 +58,7 @@ impl Hosts {
     fn doubt(&self, host: &Host, claimed: &str, cx: &App) -> Option<Doubt> {
         let saved = host.saved.as_ref()?;
         let is_known = saved.host_id == claimed;
-        if is_known && (saved.vouched || claimed.is_empty()) {
+        if is_known && (saved.vouched.is_some() || claimed.is_empty()) {
             return None;
         }
         let is_twin = |other: &&Host| {
@@ -67,14 +69,16 @@ impl Hosts {
             !is_known && other.id != host.id && !claimed.is_empty() && id == claimed
         };
         let twin = self.list.iter().find(is_twin);
-        let mut others = self.list.iter().filter(|other| other.id != host.id);
-        let named_by = others.find(|other| names(other, claimed, cx));
         let is_new = !is_known && !saved.host_id.is_empty();
-        (is_new || twin.is_some() || named_by.is_some()).then(|| Doubt {
+        let is_sure = !is_new && twin.is_none();
+        let mut others = self.list.iter().filter(|other| other.id != host.id);
+        let named_by = others.find(|other| is_sure && names(other, claimed, cx));
+        (!is_sure || named_by.is_some()).then(|| Doubt {
             claimed: claimed.to_owned(),
             is_new,
             twin: twin.map(|twin| twin.name().into()),
             named_by: named_by.map(|other| other.name().into()),
+            is_connected: is_known,
         })
     }
 
@@ -96,19 +100,41 @@ impl Hosts {
 
     /// The user agrees that this is the server of the host.
     pub fn accept(&mut self, id: &HostId, doubt: &Doubt, cx: &mut Context<Self>) {
+        let vouched = doubt.named_by.as_ref().map(|_| true);
+        self.answer(id, doubt, vouched, cx);
+    }
+
+    /// The host can be used, but the terminals of the other one keep going through it.
+    pub fn go_around(&mut self, id: &HostId, doubt: &Doubt, cx: &mut Context<Self>) {
+        self.answer(id, doubt, Some(false), cx);
+    }
+
+    fn answer(
+        &mut self,
+        id: &HostId,
+        doubt: &Doubt,
+        vouched: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
         self.want(id);
         if let Some(index) = self.position(id) {
-            self.know(index, doubt.claimed.clone(), doubt.named_by.is_some(), cx);
+            self.know(index, doubt.claimed.clone(), vouched, cx);
         }
     }
 
-    fn know(&mut self, index: usize, host_id: String, vouched: bool, cx: &mut Context<Self>) {
+    fn know(
+        &mut self,
+        index: usize,
+        host_id: String,
+        vouched: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
         let host = &mut self.list[index];
         if let (Some(saved), Some(core)) = (&mut host.saved, &host.core) {
             saved.host_id.clone_from(&host_id);
             saved.vouched = vouched;
             let rex = core.read(cx).rex();
-            rex.vouch(vouched);
+            rex.vouch(vouched == Some(true));
             rex.expect(host_id);
             self.save(cx);
         }
@@ -140,7 +166,7 @@ impl Hosts {
             let claimed = claimed.map(str::to_owned);
             let claimed = claimed.filter(|claimed| self.doubt(host, claimed, cx).is_none());
             if let Some(claimed) = claimed {
-                self.know(index, claimed, false, cx);
+                self.know(index, claimed, None, cx);
             }
             if let (Some(address), Some(saved)) = (address, &mut self.list[index].saved) {
                 saved.address = address.to_string();

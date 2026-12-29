@@ -156,7 +156,7 @@ impl Sidebar {
         let connecting = connecting.then(|| working(part(&host.id, "way"), None, color));
         let tooltip = (!is_well).then(|| Tooltip::new(status.text()).build());
         let (click, menu) = (host.id.clone(), host.id.clone());
-        let needs_user = !is_well;
+        let needs_user = !is_well && !status.is_connected();
         heading_row(part(&host.id, "host"), cx)
             .text_color(color)
             .child(icon)
@@ -176,19 +176,19 @@ impl Sidebar {
 
     /// What stands for the sessions of a host that has none to show.
     fn instead(&self, id: &HostId, status: &HostStatus, cx: &Context<Self>) -> Div {
+        let is_connected = status.is_connected();
         let button = match status {
+            _ if is_connected => Some("New Session"),
             HostStatus::Connecting => None,
             HostStatus::Asks(_) | HostStatus::Doubt(_) => Some("Answer"),
             HostStatus::Waits(_) => Some("Show"),
-            HostStatus::Connected => Some("New Session"),
             _ => Some("Try Again"),
         };
-        let text = match status {
-            HostStatus::Connected => "No sessions".to_owned(),
-            status => status.text(),
+        let text = match is_connected {
+            true => "No sessions".to_owned(),
+            false => status.text(),
         };
         let retries = status.can_retry();
-        let is_connected = status.is_connected();
         let host = id.clone();
         let button = button.map(|label| {
             pill_button(part(id, "help"), label, PillKind::Quiet, cx).on_click(cx.listener(

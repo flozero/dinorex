@@ -1,6 +1,7 @@
 //! What must not go from a host to another: keys, sessions, actions.
 
 use super::hosts::ask;
+use super::keys::Keyboard;
 use super::*;
 use crate::core::ServerStart;
 use crate::drag::{Carried, Target};
@@ -8,6 +9,7 @@ use crate::hosts::{self, Doubt, HERE, HostId, HostStatus, actions};
 use crate::palette::{self, For};
 use crate::quick_terminal;
 use crate::request::Request;
+use dinorex_ui::Access;
 use serde_json::json;
 use std::os::unix::fs::symlink;
 
@@ -97,25 +99,41 @@ fn a_host_in_use_stays_when_another_says_the_same(cx: &mut TestAppContext) {
     assert_eq!(app.place(), (host, Some(lab.theirs.clone())));
 }
 
-impl Lab {
-    /// Opens a tab in the session of Studio, with a terminal that runs on this other server.
-    fn tab_on(&self, other: &Server) {
-        let address = format!("unix://{}", other.socket().display());
-        let host = json!({"host": {"label": "other", "endpoints": [address]}});
-        let host = self.rex_far.call("hosts.put", host).wait().unwrap();
-        let block = json!({
-            "flavor": "com.superlogical.terminal.shell",
-            "host": host["host"]["id"],
-            "options": {"command": ["cat"]},
-        });
-        let tab = json!({"session_id": self.theirs, "layout": {"block": block}});
-        let end = Instant::now() + PATIENCE;
-        // The server takes a moment to reach the host.
-        while let Err(error) = self.rex_far.call("session.new_window", tab.clone()).wait() {
-            assert!(Instant::now() < end, "{error}");
-            std::thread::sleep(Duration::from_millis(50));
-        }
+/// Opens a tab in a session, with a terminal that runs on this other server.
+fn tab_on(rex: &Rex, session: &SessionId, other: &Server, command: &[&str]) {
+    let address = format!("unix://{}", other.socket().display());
+    let host = json!({"host": {"label": "other", "endpoints": [address]}});
+    let host = rex.call("hosts.put", host).wait().unwrap();
+    let block = json!({
+        "flavor": "com.superlogical.terminal.shell",
+        "host": host["host"]["id"],
+        "options": {"command": command},
+    });
+    let tab = json!({"session_id": session, "layout": {"block": block}});
+    let end = Instant::now() + PATIENCE;
+    // The server takes a moment to reach the host.
+    while let Err(error) = rex.call("session.new_window", tab.clone()).wait() {
+        assert!(Instant::now() < end, "{error}");
+        std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+impl Lab {
+    /// A tab of Studio with a terminal that runs on this other server.
+    fn tab_on(&self, other: &Server) {
+        tab_on(&self.rex_far, &self.theirs, other, &["cat"]);
+    }
+}
+
+/// The page that is open: its message, and its items.
+fn page(app: &mut TestApp) -> (String, Vec<String>) {
+    app.workspace(0, |workspace, _, cx| {
+        let (picker, _) = workspace.picker().expect("a page");
+        let page = picker.read(cx).page();
+        let items = page.sections.iter().flat_map(|section| &section.items);
+        let labels = items.map(|item| item.title.to_string()).collect();
+        (page.message.clone().unwrap_or_default().to_string(), labels)
+    })
 }
 
 /// The question about the terminals of Studio.
@@ -165,21 +183,130 @@ fn a_known_host_does_not_take_the_terminals_of_another(cx: &mut TestAppContext) 
     let before = proxy.connections();
 
     lab.tab_on(&other);
-    let doubt = asked_for_studio(&mut app, &attic);
+    asked_for_studio(&mut app, &attic);
     app.enter(&host);
     app.run(0, "client.tab.next");
     app.rest();
     app.types(&lab.rex_far, &lab.theirs, "secret");
     assert_eq!(proxy.connections(), before, "the keys went to the attic");
 
-    app.change_hosts(|hosts, cx| hosts.accept(&attic, &doubt, cx));
-    app.wait_host(&attic, "the answer", HostStatus::is_connected);
+    // It can still be used.
+    assert!(app.status(&attic).is_connected());
+    let sessions = TestApp::other(&other).state().sessions.len();
+    app.workspace(0, |workspace, window, cx| {
+        assert!(For::NewSession.takes(hosts::get(&attic, cx).unwrap(), cx));
+        actions::act(For::NewSession, &attic, workspace, window, cx)
+    });
+    app.rest();
+    assert_eq!(app.place().0, attic);
+    assert_eq!(TestApp::other(&other).state().sessions.len(), sessions + 1);
+
+    // The first answer changes nothing, and is kept.
+    app.cx.update(|cx| hosts::show(&attic, cx));
+    app.rest();
+    let (_, items) = page(&mut app);
+    assert_eq!(items[0], "Keep Going Through Studio");
+    let used = proxy.connections();
+    app.rest_for(Duration::from_secs(1));
+    app.key(0, "enter");
+    app.rest();
+    assert_eq!(app.status(&attic), HostStatus::Connected);
+    app.enter(&host);
+    app.types(&lab.rex_far, &lab.theirs, "again");
+    assert_eq!(proxy.connections(), used, "the keys went to the attic");
+    app.change_hosts(|hosts, cx| hosts.disconnect(&attic, cx));
+    app.change_hosts(|hosts, cx| hosts.connect(&attic, cx));
+    app.wait_host(&attic, "the way back", HostStatus::is_connected);
+    app.rest();
+    assert_eq!(app.status(&attic), HostStatus::Connected);
     // Another address: nothing says that the same server is there.
     let address = lab.here.folder.join("attic.sock");
     symlink(other.socket(), &address).unwrap();
     let address = address.display().to_string();
     app.change_hosts(|hosts, cx| hosts.edit(&attic, "Attic", &address, "", cx).unwrap());
-    asked_for_studio(&mut app, &attic);
+    let doubt = asked_for_studio(&mut app, &attic);
+    app.change_hosts(|hosts, cx| hosts.accept(&attic, &doubt, cx));
+    app.rest();
+    assert_eq!(app.status(&attic), HostStatus::Connected);
+}
+
+/// "Always" is for the programs of this computer.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_program_of_another_host_asks_for_the_clipboard(cx: &mut TestAppContext) {
+    let (here, other) = (Server::start(), Server::start());
+    let rex = TestApp::other(&here);
+    let (session, _) = session(&rex, 1);
+    let mut app = TestApp::open(&here.socket(), vec![showing(&session)], cx);
+    app.change_settings(|settings| settings.clipboard_access = Access::Always);
+    let secret = gpui::ClipboardItem::new_string("secret".into());
+    app.cx.update(|cx| cx.write_to_clipboard(secret));
+    let window = app.windows[0];
+    let _ = window.update(app.cx, |_, window, _| window.activate_window());
+    // The program of the last tab asks when it gets a key.
+    let ask = |app: &mut TestApp, file: &std::path::Path| {
+        app.rest();
+        let last = TestApp::server_tabs(&rex, &session).unwrap().pop();
+        while app.tab(0) != last {
+            app.run(0, "client.tab.next");
+            app.rest();
+        }
+        app.key(0, "enter");
+        app.rest_for(Duration::from_secs(2));
+        std::fs::read_to_string(file).unwrap_or_default()
+    };
+    let script = |file: &std::path::Path| {
+        let ask = r"stty raw -echo; head -c 1 > /dev/null; printf '\033]52;c;?\007'";
+        format!("{ask}; exec cat > {}", file.display())
+    };
+    let answers = [&here, &other].map(|server| server.folder.join("answer"));
+    let near = BlockSpec::command(&["sh", "-c", &script(&answers[0])]);
+    let answer = "\x1b]52;c;c2VjcmV0\x1b\\";
+    rex.new_window(&session, &near, false).unwrap();
+    let written = ask(&mut app, &answers[0]);
+    assert!(written.ends_with(answer), "{written:?}");
+    tab_on(&rex, &session, &other, &["sh", "-c", &script(&answers[1])]);
+    let written = ask(&mut app, &answers[1]);
+    assert!(!written.contains("52;c"), "nobody was asked: {written:?}");
+    app.key(0, "enter");
+    app.rest();
+    let written = std::fs::read_to_string(&answers[1]).unwrap_or_default();
+    assert!(written.ends_with(answer), "{written:?}");
+
+    // Its name is the one of a host only when the user knows that it is there.
+    let place = |app: &mut TestApp| {
+        app.workspace(0, |workspace, _, cx| {
+            let (session, block) = workspace.current_pane(cx).unwrap();
+            hosts::elsewhere(workspace.core().read(cx), &session, &block, cx)
+        })
+    };
+    assert_eq!(place(&mut app).unwrap(), "another computer");
+    let attic = app.add_host("Attic", &other.socket());
+    app.wait_host(&attic, "the question", HostStatus::needs_user);
+    assert_eq!(place(&mut app).unwrap(), "another computer");
+    let HostStatus::Doubt(doubt) = app.status(&attic) else {
+        panic!("{:?}", app.status(&attic));
+    };
+    app.change_hosts(|hosts, cx| hosts.accept(&attic, &doubt, cx));
+    app.rest();
+    assert_eq!(place(&mut app).unwrap(), "Attic");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn stopping_the_server_of_another_computer_names_it(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    let name = test.app.cx.update(|cx| hosts::name_of(&HERE, cx));
+    for action in ["dinorex.server.stop", "dinorex.server.restart"] {
+        test.app.run(0, action);
+        test.app.rest();
+        let detail = test.app.workspace(0, |workspace, _, cx| {
+            let notice = workspace.notices().read(cx).front().cloned();
+            notice.unwrap().detail.unwrap()
+        });
+        assert!(detail.contains(&*name), "{action}: {detail}");
+        assert!(!detail.contains("this computer"), "{action}: {detail}");
+    }
 }
 
 #[gpui::test]

@@ -12,15 +12,14 @@
 
 use crate::core::{Core, kinds};
 use crate::files::{self, Place, open_app_link};
-use crate::hosts;
 use crate::server_view::message;
 use crate::welcome::Welcome;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::{Target, TerminalEvent, TerminalView};
 use dinorex_ui::{Icon, Notice, NoticeKind, Settings};
 use gpui::{
-    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Hsla, Pixels, Point, Subscription,
-    Window, div, prelude::*,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Hsla, Pixels, Point, SharedString,
+    Subscription, Window, div, prelude::*,
 };
 use rex_client::{BlockId, Needs, SessionId, Update};
 
@@ -35,6 +34,8 @@ pub struct PaneState {
     pub moving: bool,
     /// Its tab is the one on screen.
     pub visible: bool,
+    /// The other computer where its programs run: see [`crate::hosts::elsewhere`].
+    pub host: Option<SharedString>,
 }
 
 pub struct PaneContent {
@@ -189,10 +190,8 @@ impl PaneContent {
         let Some(terminal) = self.terminal() else {
             return;
         };
-        let core = self.workspace.read(cx).core().read(cx);
-        let host = (!core.is_same_computer()).then(|| hosts::name_of(core.host(), cx));
         terminal.update(cx, |terminal, cx| {
-            terminal.set_host(host);
+            terminal.set_host(self.state.host.clone());
             terminal.set_block(&self.state.block, cx);
             terminal.set_inactive(!self.state.focused, cx);
             terminal.set_moving(self.state.moving, cx);

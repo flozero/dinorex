@@ -4,7 +4,7 @@ use super::rules::sentence;
 use crate::core::{Core, News, What};
 use crate::hosts;
 use crate::untrusted::{clean, without_icons};
-use gpui::App;
+use gpui::{App, SharedString};
 use rex_client::{Block, Session, Window};
 
 const NAME: usize = 80;
@@ -15,7 +15,8 @@ const PLACE: usize = 40;
 pub fn texts(news: &News, core: &Core, cx: &App) -> Option<(String, String)> {
     let session = core.state().session(&news.session)?;
     let block = session.block(&news.block)?;
-    let place = place(core, session, session.window(&news.tab)?, cx);
+    let host = hosts::elsewhere(core, &news.session, &news.block, cx);
+    let place = place(core, session, session.window(&news.tab)?, host);
     let (title, words) = match &news.what {
         What::Status(report) | What::Message(report) => {
             let words = report.message.as_deref().unwrap_or_default();
@@ -42,14 +43,11 @@ fn name(core: &Core, block: &Block) -> String {
 }
 
 /// The tab, the session, and the host when it is another computer.
-fn place(core: &Core, session: &Session, tab: &Window, cx: &App) -> String {
+fn place(core: &Core, session: &Session, tab: &Window, host: Option<SharedString>) -> String {
     let tab = clean(&without_icons(&core.tab(tab).title.plain()), PLACE);
     let place = format!("{tab} · {}", clean(&without_icons(&session.label), PLACE));
-    match *core.host() == hosts::HERE {
-        true => place,
-        false => format!(
-            "{place} · {}",
-            clean(&without_icons(&hosts::name_of(core.host(), cx)), PLACE)
-        ),
+    match host {
+        Some(host) => format!("{place} · {}", clean(&without_icons(&host), PLACE)),
+        None => place,
     }
 }
