@@ -8,9 +8,12 @@ mod sign;
 
 pub use card::MicrophoneCard;
 pub use sign::signs;
+#[cfg(test)]
+pub use sign::texts;
 
 use crate::actions::Args;
 use crate::failure;
+use crate::hosts;
 use crate::workspace::{Popup, Workspace};
 use futures::future::{Either, select};
 use gpui::{App, AppContext, Context, Entity, Global, Task, Window};
@@ -170,7 +173,8 @@ pub fn ask_microphone(w: &mut Workspace, _: &Args, _: &mut Window, cx: &mut Cont
     let Some(session) = w.session(cx) else { return };
     let workspace = cx.entity();
     let name = session.label.clone();
-    let card = cx.new(|cx| MicrophoneCard::new(workspace, session.id.clone(), name, cx));
+    let host = hosts::name_of(w.host(cx), cx);
+    let card = cx.new(|cx| MicrophoneCard::new(workspace, session.id.clone(), name, host, cx));
     w.open_popup(Popup::Microphone(card), cx);
 }
 

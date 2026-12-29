@@ -1,6 +1,7 @@
 //! What says that the microphone or the speaker is open, in every window. A click closes it.
 
 use crate::core::Core;
+use crate::hosts;
 use dinorex_ui::{Elevation, Icon, TextRole, Theme, Tooltip, Typography, popup};
 use gpui::{AnyElement, App, Pixels, SharedString, Window, div, prelude::*, px};
 use rex_client::SessionId;
@@ -13,12 +14,23 @@ struct Sign {
     text: SharedString,
 }
 
+/// Of every host: a window that shows another one must say it too.
+fn found(cx: &App) -> Vec<Sign> {
+    let cores = hosts::cores(cx);
+    cores.flat_map(|core| of_host(core.read(cx), cx)).collect()
+}
+
 /// From what the client really has open, not from what was asked for.
-fn found(core: &Core) -> Vec<Sign> {
+fn of_host(core: &Core, cx: &App) -> Vec<Sign> {
     let state = core.state();
+    let host = hosts::has_remote(cx).then(|| hosts::name_of(core.host(), cx));
     let name = |session: &SessionId| {
         let session = state.session(session);
         let name = session.map_or("A session", |session| &session.label);
+        let name = match &host {
+            Some(host) => format!("{name} on {host}"),
+            None => name.to_owned(),
+        };
         name.replace(char::is_control, " ")
     };
     let sound = &state.sound;
@@ -33,9 +45,14 @@ fn found(core: &Core) -> Vec<Sign> {
     microphone.into_iter().chain(speaker).collect()
 }
 
+#[cfg(test)]
+pub fn texts(cx: &App) -> Vec<SharedString> {
+    found(cx).into_iter().map(|sign| sign.text).collect()
+}
+
 /// `None` when nothing is open.
-pub fn signs(core: &Core, window: &Window, cx: &App) -> Option<AnyElement> {
-    let signs = found(core);
+pub fn signs(window: &Window, cx: &App) -> Option<AnyElement> {
+    let signs = found(cx);
     if signs.is_empty() {
         return None;
     }

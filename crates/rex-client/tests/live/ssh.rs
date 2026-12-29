@@ -134,6 +134,14 @@ impl Host {
         assert!(done.unwrap().status.success());
     }
 
+    /// The processes that serve the connections.
+    fn sessions(&self) -> Vec<String> {
+        let parent = self.sshd.as_ref().unwrap().id();
+        let children = format!("/proc/{parent}/task/{parent}/children");
+        let children = std::fs::read_to_string(children).unwrap();
+        children.split_whitespace().map(str::to_owned).collect()
+    }
+
     fn options(&self, address: &str) -> Options {
         Options {
             address: Address::read(address).unwrap(),
@@ -341,4 +349,44 @@ fn the_path_that_the_other_computer_gives_reads_nothing_here() {
     });
     sleep(Duration::from_millis(500));
     assert!(told.accept().is_err(), "the value left this computer");
+}
+
+#[test]
+#[ignore = "needs rex and sshd"]
+fn closing_leaves_no_ssh_behind_when_the_host_hangs() {
+    let host = Host::start(Some(REX));
+    let folder = host.folder().display().to_string();
+    // The one that stays keeps its number: the others only talk to it.
+    host.program(
+        "ssh",
+        &format!(
+            "case \"$*\" in *ControlMaster=yes*) echo $$ >{folder}/pid;; esac\n\
+             exec /usr/bin/ssh -F {folder}/ssh_config \"$@\""
+        ),
+    );
+    let client = Client::start(host.options("ssh://studio"));
+    let_in(&client);
+    client.wait("the connection", State::is_connected);
+    let pid = std::fs::read_to_string(host.folder().join("pid")).unwrap();
+    let process = Path::new("/proc").join(pid.trim());
+    assert!(process.exists());
+
+    let sshd = host.sessions();
+    signal(&sshd, "-STOP");
+    let start = Instant::now();
+    client.rex.close();
+    let took = start.elapsed();
+    let end = Instant::now() + Duration::from_secs(1);
+    while process.exists() && Instant::now() < end {
+        sleep(Duration::from_millis(10));
+    }
+    let is_left = process.exists();
+    signal(&sshd, "-CONT");
+    assert!(took < Duration::from_secs(1), "{took:?}");
+    assert!(!is_left, "ssh is still there");
+}
+
+fn signal(processes: &[String], name: &str) {
+    let done = Command::new("kill").arg(name).args(processes).status();
+    assert!(done.unwrap().success());
 }

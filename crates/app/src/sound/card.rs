@@ -18,6 +18,7 @@ pub struct MicrophoneCard {
     workspace: Entity<Workspace>,
     session: SessionId,
     name: SharedString,
+    host: SharedString,
     focus: FocusHandle,
     calm: Calm,
     /// From 0 to 1 while it opens, set by the window.
@@ -29,12 +30,14 @@ impl MicrophoneCard {
         workspace: Entity<Workspace>,
         session: SessionId,
         name: String,
+        host: SharedString,
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
             workspace,
             session,
             name: name.replace(char::is_control, " ").into(),
+            host,
             focus: cx.focus_handle(),
             calm: Calm::default(),
             shown: 0.,
@@ -108,8 +111,8 @@ impl Render for MicrophoneCard {
                 text(
                     TextRole::CardText,
                     format!(
-                        "Programs of the session “{}” can hear you until you close it.",
-                        self.name
+                        "Programs of the session “{}” on {} can hear you until you close it.",
+                        self.name, self.host
                     )
                     .into(),
                 )

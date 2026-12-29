@@ -3,6 +3,7 @@
 use super::keys::Keyboard;
 use super::*;
 use crate::actions::{Call, NotDone};
+use crate::hosts::HostStatus;
 use dinorex_ui::CALM;
 use gpui::{KeyDownEvent, Keystroke, PlatformInput};
 use std::process::{Command, Stdio};
@@ -177,6 +178,30 @@ fn the_microphone_opens_after_a_yes_and_closes_at_once(cx: &mut TestAppContext) 
     assert!(!lab.here.is_used());
     // It was closed here: there is nothing to say.
     assert_eq!(lab.test.app.notice(0), None);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_window_on_another_host_says_that_the_microphone_is_open(cx: &mut TestAppContext) {
+    let far = Server::start();
+    session(&TestApp::other(&far), 1);
+    let mut lab = Lab::start(cx);
+    let host = lab.test.app.add_host("Studio", &far.socket());
+    let is_connected = HostStatus::is_connected;
+    lab.test
+        .app
+        .wait_host(&host, "the connection", is_connected);
+    lab.test.app.key(0, "escape");
+    lab.test.perform(Call::from(OPEN));
+    lab.test.app.animate(0);
+    lab.test.app.rest_for(CALM + Duration::from_millis(100));
+    lab.test.press("enter");
+    lab.wait_for("the microphone", |sound| sound.microphone.is_some());
+    lab.test.app.enter(&host);
+    let texts = lab.test.app.cx.update(|cx| crate::sound::texts(cx));
+    assert_eq!(texts.len(), 1);
+    assert!(texts[0].ends_with("hears you"), "{texts:?}");
+    assert!(lab.here.is_used());
 }
 
 #[gpui::test]

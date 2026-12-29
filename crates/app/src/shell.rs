@@ -290,7 +290,7 @@ impl Shell {
                 .child(lost)
         });
         // In the middle of the line of the titles, where there is most often nothing.
-        let signs = signs(self.workspace.read(cx).core().read(cx), window, cx).map(|signs| {
+        let signs = signs(window, cx).map(|signs| {
             let place = div().absolute().left_0().right_0().top(margins.top);
             place
                 .h(metrics.pane_header)
