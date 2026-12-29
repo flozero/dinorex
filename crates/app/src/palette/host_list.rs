@@ -110,7 +110,7 @@ impl Content for AddHost {
 /// Adds a host with this address. One that is there already is connected again.
 pub fn add(address: &str, cx: &mut App) -> Then {
     match added(address, cx) {
-        Ok(host) => Then::act(move |w, window, cx| w.enter_host(&host, window, cx)),
+        Ok(host) => Then::act(move |w, window, cx| w.go_to_host(&host, window, cx)),
         Err(why) => Then::Refuse(why),
     }
 }
@@ -118,9 +118,11 @@ pub fn add(address: &str, cx: &mut App) -> Then {
 fn added(address: &str, cx: &mut App) -> Result<HostId, SharedString> {
     let address = address.trim();
     let mut hosts = hosts::list(cx).iter();
+    // An address that has answered with HTTPS is saved with it.
+    let with_https = format!("https://{address}");
     let known = hosts.find(|host| {
         let saved = host.saved.as_ref();
-        saved.is_some_and(|saved| saved.address == address)
+        saved.is_some_and(|saved| saved.address == address || saved.address == with_https)
     });
     let known = known.map(|host| (host.id.clone(), host.core.is_none()));
     let hosts = hosts::shared(cx).clone();

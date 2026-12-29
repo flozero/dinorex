@@ -107,7 +107,7 @@ pub struct Workspace {
     asking: Option<Task<()>>,
     notices: Entity<NoticeArea>,
     /// What the notice with the Undo button is about. See `Core::last_close`.
-    undoable: Option<Instant>,
+    undoable: Option<(Entity<Core>, Instant)>,
     floating: floating::Floating,
     filter: Filter,
     collapsed: BTreeSet<String>,

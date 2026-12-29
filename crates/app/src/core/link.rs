@@ -26,8 +26,8 @@ impl Core {
     pub(super) fn follow_link(&mut self, cx: &mut Context<Self>) {
         match &self.state.connection {
             ConnectionState::Connected => self.link = Link::Up,
-            // Trying again will not help.
-            ConnectionState::Failed(_) => self.link = Link::Down,
+            // Nothing will try again.
+            ConnectionState::Failed(_) | ConnectionState::Closed => self.link = Link::Down,
             _ if self.link == Link::Up => self.cut(cx),
             _ => {}
         }

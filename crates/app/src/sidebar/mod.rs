@@ -61,7 +61,7 @@ impl Sidebar {
 
     fn enter_host(&self, host: &HostId, window: &mut Window, cx: &mut Context<Self>) {
         self.workspace
-            .update(cx, |workspace, cx| workspace.enter_host(host, window, cx));
+            .update(cx, |workspace, cx| workspace.go_to_host(host, window, cx));
     }
 
     fn tabs(&mut self, width: Pixels, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

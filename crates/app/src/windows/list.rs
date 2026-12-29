@@ -77,6 +77,17 @@ impl<Id: Copy + PartialEq> WindowList<Id> {
         found.map(|(id, _)| *id)
     }
 
+    /// The window used last that shows this host, or the Quick Terminal when only it does.
+    pub fn last_on(&self, host: &str) -> Option<Id> {
+        let mut newest_first = self.normal().rev();
+        let found = newest_first.find(|(_, memory)| memory.is_on(host));
+        let id = found.map(|(id, _)| *id);
+        id.or_else(|| {
+            self.quick()
+                .filter(|id| self.memory(*id).is_some_and(|it| it.is_on(host)))
+        })
+    }
+
     /// Where a tab of this session belongs, when it is not in any window with tabs: the window
     /// made for it, or the panel of the Quick Terminal.
     pub fn home(&self, host: &str, session: &str, tab: Option<&str>) -> Option<Id> {
@@ -134,6 +145,10 @@ impl<Id: Copy + PartialEq> WindowList<Id> {
 
     pub fn count(&self) -> usize {
         self.normal().count()
+    }
+
+    pub fn shows_host(&self, host: &str) -> bool {
+        self.open.iter().any(|(_, memory)| memory.is_on(host))
     }
 
     /// Whether a window shows this tab.

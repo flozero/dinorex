@@ -156,10 +156,13 @@ fn activity(workspace: &Workspace, cx: &App) -> Vec<Section> {
             Some(message) => format!("{} · {message}", entry.session_name),
             None => entry.session_name.to_string(),
         };
-        let item = Item::new(format!("{PANE}{}", entry.pane), entry.title.plain())
-            .program(entry.tile)
-            .subtitle(subtitle)
-            .marked(entry.badge.is_some());
+        let item = Item::new(
+            format!("{PANE}{}", core.unique(&entry.pane)),
+            entry.title.plain(),
+        )
+        .program(entry.tile)
+        .subtitle(subtitle)
+        .marked(entry.badge.is_some());
         match core.says(&entry.pane) {
             Some(state) => item.detail(state.text),
             None => item,
@@ -301,6 +304,20 @@ fn find(item: &str, cx: &App) -> Option<Found> {
     })
 }
 
+/// The items of the activity, for the tests.
+#[cfg(test)]
+pub fn activity_items(workspace: &Workspace, cx: &App) -> Vec<String> {
+    let items = activity(workspace, cx)
+        .into_iter()
+        .flat_map(|section| section.items);
+    items.map(|item| item.id.to_string()).collect()
+}
+
+#[cfg(test)]
+pub fn can_go(item: &str, cx: &App) -> bool {
+    find(item, cx).is_some()
+}
+
 pub fn go(item: &str, cx: &App) -> Then {
     let Some(Found {
         host,
@@ -311,12 +328,11 @@ pub fn go(item: &str, cx: &App) -> Then {
         return Then::Refuse("It has just closed.".into());
     };
     Then::act(move |w, window, cx| {
-        w.enter_host(&host, window, cx);
-        match what {
+        w.on_host(&host, window, cx, move |w, _, cx| match what {
             What::Session => w.show_session(&session, cx),
             What::Tab(tab) => w.go_to(&session, &tab, cx),
             What::Pane(pane) => w.go_to_pane(&session, &pane, cx),
-        }
+        });
     })
 }
 
@@ -331,17 +347,18 @@ pub fn open_in_window(item: &str) -> Then {
         if let What::Session = found.what {
             return cx.defer(move |cx| windows::open_session(&host, &session, cx));
         }
-        w.enter_host(&host, window, cx);
-        let tab = match found.what {
-            What::Tab(tab) => Some(tab),
-            What::Pane(pane) => {
-                let found = w.find(&session, cx);
-                found.and_then(|found| Some(found.window_of(&pane)?.id.clone()))
+        w.on_host(&host, window, cx, move |w, _, cx| {
+            let tab = match found.what {
+                What::Tab(tab) => Some(tab),
+                What::Pane(pane) => {
+                    let found = w.find(&session, cx);
+                    found.and_then(|found| Some(found.window_of(&pane)?.id.clone()))
+                }
+                What::Session => None,
+            };
+            if let Some(tab) = tab {
+                w.tab_to_new_window(session, tab, cx);
             }
-            What::Session => None,
-        };
-        if let Some(tab) = tab {
-            w.tab_to_new_window(session, tab, cx);
-        }
+        });
     })
 }

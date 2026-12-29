@@ -21,6 +21,7 @@ pub use marks::{LINE, drop_area, drop_line};
 pub use zone::{Zone, zone};
 pub use zones::{PaneSpot, Spot, before_gap, edge_push, pane_spot, preview, spot};
 
+use crate::hosts::HostId;
 use crate::reorder;
 use crate::workspace::Workspace;
 use dinorex_ui::Tile;
@@ -85,6 +86,8 @@ pub struct Load {
     pub chip: Chip,
     pub pressed_at: Point<Pixels>,
     pub workspace: WeakEntity<Workspace>,
+    /// Its ids are the ones of this host: they can be other things on another one.
+    pub host: HostId,
     /// The tab to show if this was only a click.
     pub click: Option<(SessionId, WindowId)>,
 }
@@ -179,6 +182,12 @@ impl Drag {
     pub fn carried(&self) -> Option<&Carried> {
         let held = self.held.as_ref()?;
         matches!(held.phase, Phase::Carried).then_some(&held.load.carried)
+    }
+
+    /// Whether what is held comes from this host.
+    pub fn is_from(&self, host: &HostId) -> bool {
+        let held = self.held.as_ref();
+        held.is_some_and(|held| held.load.host == *host)
     }
 
     /// The same, when a chip stands for it.

@@ -41,11 +41,8 @@ fn choose(purpose: For, w: &mut Workspace, args: &Args, window: &mut Window, cx:
 pub fn act(purpose: For, host: &HostId, w: &mut Workspace, window: &mut Window, cx: Cx) {
     let hosts = shared(cx).clone();
     match purpose {
-        For::Switch => w.enter_host(host, window, cx),
-        For::NewSession => {
-            w.enter_host(host, window, cx);
-            w.new_session(None, cx);
-        }
+        For::Switch => w.go_to_host(host, window, cx),
+        For::NewSession => w.on_host(host, window, cx, |w, _, cx| w.new_session(None, cx)),
         For::Connect => hosts.update(cx, |hosts, cx| hosts.connect(host, cx)),
         For::Disconnect => hosts.update(cx, |hosts, cx| hosts.disconnect(host, cx)),
         For::Remove => ask_remove(host, w, cx),
@@ -155,6 +152,6 @@ pub fn install_rex(host: &HostId, w: &mut Workspace, window: &mut Window, cx: Cx
         return;
     };
     let command = ["rex", "server", "install", &address.without_socket()];
-    w.enter_host(&HERE, window, cx);
-    w.open_in_tab(BlockSpec::command(&command), cx);
+    let command = BlockSpec::command(&command);
+    w.on_host(&HERE, window, cx, |w, _, cx| w.open_in_tab(command, cx));
 }

@@ -26,6 +26,7 @@ mod remote;
 mod settings;
 mod sound;
 mod tunnels;
+mod two_hosts;
 mod welcome;
 
 use crate::actions;

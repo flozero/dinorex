@@ -16,6 +16,9 @@ pub struct SavedHost {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
     pub address: String,
+    /// Which server it is, as the server said the first time. Empty: not known yet.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub host_id: String,
     /// The name of a [`HighlightColor`], for its icon. Empty: the one of the text.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub color: String,
@@ -47,10 +50,14 @@ pub struct File {
     path: Option<PathBuf>,
     /// The text that cannot be read. It is not written over.
     pub problem: Option<String>,
+    /// The `host_id` of the server of this computer: no other host can be it.
+    pub this_computer: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 struct Written {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    this_computer: String,
     hosts: Vec<SavedHost>,
 }
 
@@ -62,7 +69,7 @@ impl File {
     pub fn at(path: Option<PathBuf>) -> Self {
         Self {
             path,
-            problem: None,
+            ..Self::default()
         }
     }
 
@@ -73,7 +80,9 @@ impl File {
         let text = files::read(path).map_err(|error| error.to_string());
         let hosts = text.and_then(|text| parse(text.as_deref().unwrap_or_default()));
         self.problem = hosts.as_ref().err().cloned();
-        hosts.unwrap_or_default()
+        let written = hosts.unwrap_or_default();
+        self.this_computer = written.this_computer;
+        written.hosts
     }
 
     /// Fails when the file cannot be written, or when it has a mistake of the user to correct.
@@ -84,26 +93,29 @@ impl File {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        let text = serde_json::to_string_pretty(&Written { hosts });
+        let text = serde_json::to_string_pretty(&Written {
+            this_computer: self.this_computer.clone(),
+            hosts,
+        });
         let mut text = text.map_err(|error| error.to_string())?;
         text.push('\n');
         files::write_safely(path, &text).map_err(|error| error.to_string())
     }
 }
 
-fn parse(text: &str) -> Result<Vec<SavedHost>, String> {
+fn parse(text: &str) -> Result<Written, String> {
     if text.trim().is_empty() {
-        return Ok(Vec::new());
+        return Ok(Written::default());
     }
-    let written: Written = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let mut written: Written = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let mut hosts: Vec<SavedHost> = Vec::new();
-    for host in written.hosts {
+    for host in std::mem::take(&mut written.hosts) {
         // Two hosts with one id would be mistaken for each other.
         if hosts.iter().all(|other| other.id != host.id) {
             hosts.push(host);
         }
     }
-    Ok(hosts)
+    Ok(Written { hosts, ..written })
 }
 
 #[cfg(test)]
@@ -115,6 +127,7 @@ mod tests {
             id: id.into(),
             label: label.into(),
             address: address.into(),
+            host_id: String::new(),
             color: String::new(),
             disconnected: false,
         }
@@ -133,9 +146,12 @@ mod tests {
         let path = folder.join("hosts.json");
         let mut file = File::at(Some(path.clone()));
         assert_eq!(file.read(), []);
+        file.this_computer = "mine".into();
         let hosts = vec![host("b", "", "ssh://b"), host("a", "A", "https://a")];
         file.write(hosts.clone()).unwrap();
+        file.this_computer.clear();
         assert_eq!(file.read(), hosts);
+        assert_eq!(file.this_computer, "mine");
 
         std::fs::write(&path, "{ oops").unwrap();
         assert_eq!(file.read(), []);
@@ -147,7 +163,7 @@ mod tests {
     #[test]
     fn two_hosts_never_have_the_same_id() {
         let text = r#"{"hosts":[{"id":"a","address":"one"},{"id":"a","address":"two"}]}"#;
-        let hosts = parse(text).unwrap();
+        let hosts = parse(text).unwrap().hosts;
         assert_eq!(hosts.len(), 1);
         assert_eq!(hosts[0].address, "one");
     }

@@ -25,7 +25,9 @@ pub fn open_pane(
         let host: HostId = core.read(cx).host().clone();
         let _ = shell.update(cx, |shell, window, cx| {
             shell.workspace.update(cx, |workspace, cx| {
-                workspace.enter_host(&host, window, cx);
+                if !workspace.enter_host(&host, window, cx) {
+                    return;
+                }
                 match workspace.has_pane(&session, &pane, cx) {
                     true => workspace.go_to_pane(&session, &pane, cx),
                     false => workspace.show_session(&session, cx),
@@ -37,7 +39,7 @@ pub fn open_pane(
 
 pub fn open_activity(token: Option<String>, cx: &mut App) {
     cx.defer(move |cx| {
-        let Some(shell) = window_with_tabs(cx) else {
+        let Some(shell) = windows::with_tabs(cx) else {
             return;
         };
         bring_in_front(shell, token, cx);
@@ -63,23 +65,12 @@ fn window_of(
     if found
         .as_ref()
         .is_some_and(|found| found.label == quick_terminal::LABEL)
-        && quick_terminal::core(cx) == *core
+        && quick_terminal::host(cx).as_ref() == Some(&host)
         && !windows::shows_session(&host, session, cx)
     {
         quick_terminal::toggle(cx);
     }
-    windows::home(&host, session, tab.map(|tab| &tab.id), cx).or_else(|| window_with_tabs(cx))
-}
-
-fn window_with_tabs(cx: &mut App) -> Option<WindowHandle<Shell>> {
-    // The app may be hidden.
-    if windows::count(cx) == 0 {
-        windows::show(cx);
-    }
-    if windows::last_with_tabs(cx).is_none() {
-        windows::open_one(cx);
-    }
-    windows::last_with_tabs(cx)
+    windows::home(&host, session, tab.map(|tab| &tab.id), cx).or_else(|| windows::with_tabs(cx))
 }
 
 fn bring_in_front(shell: WindowHandle<Shell>, token: Option<String>, cx: &mut App) {

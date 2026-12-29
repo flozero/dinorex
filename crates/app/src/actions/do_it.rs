@@ -34,7 +34,7 @@ pub fn toggle_palette(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) 
 pub fn restart_server(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
     let core = hosts::here(cx).unwrap_or(w.core()).clone();
     if !core.read(cx).state().is_connected() {
-        w.enter_host(&HERE, window, cx);
+        w.go_to_host(&HERE, window, cx);
         return core.update(cx, |core, cx| core.ask_restart(true, cx));
     }
     let restart = move |_: &mut Window, cx: &mut App| core.update(cx, Core::restart_server);
@@ -61,7 +61,10 @@ pub fn no_address(args: &Args, _: &Workspace, _: &App) -> WhyNot {
 pub fn open_url(w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx) {
     let url = args.text("url").unwrap_or_default();
     match RexLink::read(url) {
-        Some(link) => w.open_rex_link(link, window, cx),
+        // It is a place of this computer.
+        Some(link) => w.on_host(&HERE, window, cx, |w, window, cx| {
+            w.open_rex_link(link, window, cx)
+        }),
         None => cx.open_url(url),
     }
 }

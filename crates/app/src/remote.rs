@@ -6,8 +6,9 @@
 //!
 //! The questions of `init.lua` to the user are in `prompts.rs`.
 
-use crate::actions::{self, Call, NotDone};
+use crate::actions::{self, Action, Call, NotDone};
 use crate::core::Core;
+use crate::hosts::HERE;
 use crate::keymap::{self, Binding, Key, ServerAction};
 use crate::palette::Arguments;
 use crate::shell::Shell;
@@ -37,7 +38,7 @@ pub fn start(core: &Entity<Core>, cx: &mut App) {
     cx.subscribe(core, answer).detach();
 }
 
-/// Performs an action for someone else, in the window used last.
+/// Performs an action for a program of this computer, in the window used last that shows it.
 fn perform(asked: &Perform, cx: &mut App) -> Result<(), Refusal> {
     let refused = |why: &str| Err(Refusal::new("refused", why));
     if !Settings::get(cx).allow_remote_control {
@@ -60,7 +61,19 @@ fn perform(asked: &Perform, cx: &mut App) -> Result<(), Refusal> {
             Some(block) => Named::Pane(session, block),
             None => Named::Session(session),
         });
-    let window = windows::last(cx).and_then(|window| window.downcast::<Shell>());
+    // The window can show another computer, where this must not happen.
+    let window = windows::last_on(&HERE, cx);
+    let is_free = actions::find(&asked.action).is_some_and(Action::is_about_the_app);
+    let (window, about) = match window {
+        None if is_free => (
+            windows::last(cx).and_then(|it| it.downcast::<Shell>()),
+            None,
+        ),
+        None if windows::last(cx).is_some() => {
+            return refused("No window of dinorex shows this computer.");
+        }
+        window => (window, about),
+    };
     let done = window.and_then(|window| {
         let perform = |shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
             shell.workspace.clone().update(cx, |workspace, cx| {
@@ -85,7 +98,12 @@ pub fn why_not(name: &str, workspace: &Workspace, cx: &App) -> Option<&'static s
     if !workspace.core().read(cx).state().is_connected() {
         return Some("The Rex server is not connected.");
     }
-    let block_type = action.block_type()?;
+    let Some(block_type) = action.block_type() else {
+        // `init.lua` is the one of this computer.
+        let is_here = *workspace.host(cx) == HERE;
+        return (!is_here)
+            .then_some("It is an action of this computer, and the window shows another.");
+    };
     match workspace.current_block(cx) {
         Some(block) if block.creator != block_type => Some("The pane is of another type."),
         Some(block) if block.availability.is_some() => Some("The block does not work now."),
@@ -154,6 +172,10 @@ pub fn run(
             };
             let about = about.clone();
             let _ = workspace.update_in(cx, |workspace, window, cx| {
+                // The user can have gone to another computer meanwhile.
+                if *workspace.host(cx) != HERE {
+                    return;
+                }
                 if let Err(why) = workspace.perform_about(about, origin, &call, window, cx) {
                     eprintln!("dinorex: {} did not run: {why:?}", call.name);
                 }

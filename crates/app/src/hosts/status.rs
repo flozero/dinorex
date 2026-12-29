@@ -1,5 +1,6 @@
 //! How a host is doing, as the user sees it.
 
+use super::Doubt;
 use crate::core::Core;
 use crate::failure::sentence;
 use rex_client::{ConnectionState, Error, Question, State};
@@ -13,6 +14,8 @@ pub enum HostStatus {
     Connecting,
     /// `ssh` asks something.
     Asks(Question),
+    /// The server is not the one that the user knows.
+    Doubt(Doubt),
     /// The other side waits for something that the user does elsewhere. This is what it printed.
     Waits(String),
     Connected,
@@ -39,7 +42,10 @@ impl HostStatus {
 
     /// Whether the user has something to do.
     pub fn needs_user(&self) -> bool {
-        matches!(self, Self::Asks(_) | Self::Waits(_) | Self::Failed(_))
+        matches!(
+            self,
+            Self::Asks(_) | Self::Doubt(_) | Self::Waits(_) | Self::Failed(_)
+        )
     }
 
     /// Whether the user can ask for another attempt.
@@ -54,6 +60,10 @@ impl HostStatus {
             Self::SameAs(name) => format!("Same server as {name}"),
             Self::Connecting => "Connecting…".into(),
             Self::Asks(_) => "Waiting for your answer".into(),
+            Self::Doubt(Doubt {
+                twin: Some(twin), ..
+            }) => format!("The same server as {twin}?"),
+            Self::Doubt(_) => "Another server answers".into(),
             Self::Waits(_) => "Waiting for you".into(),
             Self::Connected => "Connected".into(),
             Self::Offline(error) | Self::Failed(error) => trouble(error),

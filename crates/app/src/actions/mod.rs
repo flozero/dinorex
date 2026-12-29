@@ -144,6 +144,15 @@ impl Action {
         args::check(self.params, args)
     }
 
+    /// Whether it is about the app alone: any window will do, whatever computer it shows.
+    pub fn is_about_the_app(&self) -> bool {
+        let is_about = matches!(
+            self.category,
+            Category::App | Category::Settings | Category::View
+        );
+        is_about && self.needs.is_empty()
+    }
+
     fn why_not(&self, args: &Args, workspace: &Workspace, cx: &App) -> Option<&'static str> {
         let missing = self.missing(workspace, cx);
         missing.or_else(|| self.refuse?(args, workspace, cx))

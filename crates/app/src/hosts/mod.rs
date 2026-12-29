@@ -3,6 +3,7 @@
 //! - Each host that is connected has its own [`Core`], with threads of its own. So a host that is
 //!   slow or dead costs nothing to the others, nor to the start.
 //! - `saved.rs` has their file, `status.rs` says how each one is doing.
+//! - `identity.rs` knows which server each host is.
 //! - `news.rs` tells the user when a host needs him, `actions.rs` has the actions about hosts.
 //! - [`shared`] is what views observe. Change the list only with the functions of [`Hosts`].
 //!
@@ -14,10 +15,12 @@
 
 pub mod actions;
 mod agent;
+mod identity;
 mod news;
 mod saved;
 mod status;
 
+pub use identity::Doubt;
 pub use news::open as show;
 pub use saved::{File, LONGEST_NAME, SavedHost};
 pub use status::HostStatus;
@@ -43,7 +46,7 @@ pub struct Host {
     pub core: Option<Entity<Core>>,
     /// For the main one, that the user has not named.
     main_name: SharedString,
-    /// The host before it in the list that leads to the same server.
+    /// The host that leads to the same server, and is the one that is connected.
     same_as: Option<HostId>,
     /// The user has just asked for it: what it needs is asked at once.
     is_wanted: bool,
@@ -158,13 +161,35 @@ pub fn named<'a>(text: &str, cx: &'a App) -> Option<&'a Host> {
 
 pub fn status(host: &Host, cx: &App) -> HostStatus {
     if let Some(core) = &host.core {
-        return HostStatus::of(core.read(cx));
+        return shared(cx).read(cx).status_with(host, core, cx);
     }
     let same = host.same_as.as_ref().and_then(|id| get(id, cx));
     match same {
         Some(same) => HostStatus::SameAs(same.name().into()),
         None => HostStatus::Disconnected,
     }
+}
+
+/// The same for the host of a window. `None`: the user has removed it.
+pub fn status_of(core: &Core, cx: &App) -> Option<HostStatus> {
+    get(core.host(), cx).map(|host| status(host, cx))
+}
+
+/// The client of this host. One that is not connected has a client that never connects: it stands
+/// for the host in a window. `None`: there is no such host.
+pub fn core_to_show(id: &HostId, cx: &mut App) -> Option<Entity<Core>> {
+    let host = get(id, cx)?;
+    if let Some(core) = &host.core {
+        return Some(core.clone());
+    }
+    let address = host.saved.as_ref()?.address.clone();
+    let options = Options {
+        same_computer: false,
+        connects: false,
+        ..options(&address, cx).unwrap_or_default()
+    };
+    let core = Core::start_host(options, id.clone(), Marks::default(), cx);
+    core.inspect_err(|error| failure::tell(error, cx)).ok()
 }
 
 /// Why a host cannot be saved.
@@ -226,7 +251,8 @@ impl Hosts {
 
     fn observe(core: &Entity<Core>, cx: &mut Context<Self>) -> Subscription {
         cx.observe(core, |this, _, cx| {
-            this.part_from_doubles(cx);
+            this.learn(cx);
+            this.part_from_twins(cx);
             cx.notify();
         })
     }
@@ -242,6 +268,10 @@ impl Hosts {
         }
         let Some(options) = options(&saved.address, cx) else {
             return;
+        };
+        let options = Options {
+            expects: Some(saved.host_id.clone()),
+            ..options
         };
         let marks = self.marks.get(&saved.id).cloned().unwrap_or_default();
         match Core::start_host(options, host.id.clone(), marks, cx) {
@@ -266,42 +296,8 @@ impl Hosts {
             self.marks.insert(host.id.to_string(), marks);
             close_client(&core, cx);
         }
-        let id = self.list[index].id.clone();
-        self.free_doubles(&id, cx);
+        self.free_twins(cx);
         cx.notify();
-    }
-
-    /// Two addresses can lead to one server: it is connected once, by the first of the list.
-    fn part_from_doubles(&mut self, cx: &mut Context<Self>) {
-        let run_of = |host: &Host| {
-            let state = host.core.as_ref()?.read(cx).state();
-            let server = state.server.as_ref().filter(|_| state.is_connected())?;
-            Some((server.host_id.clone(), server.instance_id.clone()))
-        };
-        let runs: Vec<_> = self.list.iter().map(run_of).collect();
-        let double = |index: usize| {
-            let run = runs[index].as_ref()?;
-            let first = runs[..index]
-                .iter()
-                .position(|other| other.as_ref() == Some(run))?;
-            Some((index, first))
-        };
-        let Some((index, first)) = (1..runs.len()).find_map(double) else {
-            return;
-        };
-        let first = self.list[first].id.clone();
-        self.leave(index, cx);
-        self.list[index].same_as = Some(first);
-    }
-
-    /// The host that these waited for is gone.
-    fn free_doubles(&mut self, id: &HostId, cx: &mut Context<Self>) {
-        for index in 1..self.list.len() {
-            if self.list[index].same_as.as_ref() == Some(id) {
-                self.list[index].same_as = None;
-                self.follow(index, cx);
-            }
-        }
     }
 
     pub fn connect(&mut self, id: &HostId, cx: &mut Context<Self>) {
@@ -312,7 +308,8 @@ impl Hosts {
     /// Asks for another attempt.
     pub fn retry(&mut self, id: &HostId, cx: &mut Context<Self>) {
         self.want(id);
-        if let Some(core) = get(id, cx).and_then(|host| host.core.as_ref()) {
+        let host = self.list.iter().find(|host| host.id == *id);
+        if let Some(core) = host.and_then(|host| host.core.as_ref()) {
             core.read(cx).rex().retry_now();
         }
         cx.notify();
@@ -382,6 +379,7 @@ impl Hosts {
             id: self.new_id(),
             label: label.trim().to_owned(),
             address: address.trim().to_owned(),
+            host_id: String::new(),
             color: color.to_owned(),
             disconnected: false,
         };
@@ -479,7 +477,12 @@ fn options(address: &str, cx: &App) -> Option<Options> {
 
 /// A client that no window shows, to see if this address works.
 pub fn try_address(address: &str, cx: &mut App) -> Option<Entity<Core>> {
-    let core = Core::start_host(options(address, cx)?, "test".into(), Marks::default(), cx);
+    let options = Options {
+        // It ends once the server has said which one it is.
+        expects: Some(String::new()),
+        ..options(address, cx)?
+    };
+    let core = Core::start_host(options, "test".into(), Marks::default(), cx);
     core.inspect_err(|error| failure::tell(error, cx)).ok()
 }
 

@@ -6,6 +6,7 @@ use super::rows::{place, place_hosts};
 use crate::core::Core;
 use crate::hosts::{self, Host, HostId, HostStatus};
 use crate::tab_parts::part;
+use crate::workspace::Workspace;
 use dinorex_ui::{
     Icon, Metrics, Motion, PillKind, Settings, TextRole, Theme, Tooltip, Typography, fading_text,
     pill_button, working,
@@ -151,7 +152,7 @@ impl Sidebar {
                     true => hosts::show(&click, cx),
                     false => this
                         .workspace
-                        .update(cx, |workspace, cx| workspace.enter_host(&click, window, cx)),
+                        .update(cx, |workspace, cx| workspace.go_to_host(&click, window, cx)),
                 }
             }))
             .on_mouse_down(MouseButton::Right, self.open_host_menu(menu))
@@ -178,8 +179,10 @@ impl Sidebar {
                 move |this, _, window, cx| {
                     if is_connected {
                         this.workspace.update(cx, |workspace, cx| {
-                            workspace.enter_host(&host, window, cx);
-                            workspace.new_session(None, cx);
+                            let run = |w: &mut Workspace, _: &mut Window, cx: &mut Context<_>| {
+                                w.new_session(None, cx)
+                            };
+                            workspace.on_host(&host, window, cx, run);
                         });
                     } else if retries {
                         let hosts = hosts::shared(cx).clone();

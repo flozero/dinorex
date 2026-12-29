@@ -64,6 +64,7 @@ impl Workspace {
             carried,
             pressed_at,
             workspace: cx.weak_entity(),
+            host: self.host(cx).clone(),
             click: None,
         }
     }
@@ -134,7 +135,9 @@ impl Workspace {
             return;
         };
         let mut targets = targets.into_iter();
-        let target = targets.find(|target| self.takes(&carried, target, cx));
+        // The server of one host has nothing of another one.
+        let is_ours = drag.read(cx).is_from(self.host(cx));
+        let target = targets.find(|target| is_ours && self.takes(&carried, target, cx));
         let over = over.filter(|(_, tab)| !carried.has_tab(tab));
         let this = cx.entity();
         drag.update(cx, |drag, cx| drag.aim(target, over, &this, cx));
@@ -187,6 +190,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if load.host != *self.host(cx) {
+            return;
+        }
         let carried = self.whole(load.carried, cx);
         let source = load.workspace.upgrade();
         let is_here = source.as_ref() == Some(&cx.entity());
@@ -308,6 +314,13 @@ impl Workspace {
         let tab = found.and_then(|session| session.active_window.clone());
         if let (Some(()), Some(tab)) = (done, tab) {
             self.go_to(to, &tab, cx);
+        }
+    }
+
+    /// What a drag has released where no window of ours is.
+    pub fn land_outside(&mut self, load: Load, cx: &mut Context<Self>) {
+        if load.host == *self.host(cx) {
+            self.tear_off(load.carried, cx);
         }
     }
 

@@ -13,8 +13,8 @@ use crate::shell::Shell;
 use crate::workspace::Workspace;
 use dinorex_ui::Settings;
 use gpui::{
-    AnyWindowHandle, App, BorrowAppContext, Entity, Global, QuitMode, Window, WindowHandle,
-    WindowId,
+    AnyWindowHandle, App, BorrowAppContext, Context, Entity, Global, QuitMode, Window,
+    WindowHandle, WindowId,
 };
 use list::WindowList;
 use memory::Saver;
@@ -96,9 +96,9 @@ pub fn core(cx: &App) -> Entity<Core> {
 
 fn open(memory: WindowMemory, cx: &mut App) {
     let host = memory.host.clone().map(HostId::from);
-    let host = host.and_then(|host| hosts::get(&host, cx)?.core.clone());
+    let host = host.and_then(|host| hosts::core_to_show(&host, cx));
     let memory = match (&host, &memory.host) {
-        // It is not connected any more: its ids mean nothing here.
+        // The user has removed it: its ids mean nothing here.
         (None, Some(_)) => WindowMemory {
             host: None,
             session: None,
@@ -218,6 +218,45 @@ pub fn last_with_tabs(cx: &App) -> Option<WindowHandle<Shell>> {
     handle(id, cx)?.downcast::<Shell>()
 }
 
+/// The same. Opens one if there is none.
+pub fn with_tabs(cx: &mut App) -> Option<WindowHandle<Shell>> {
+    // The app may be hidden.
+    if count(cx) == 0 {
+        show(cx);
+    }
+    if last_with_tabs(cx).is_none() {
+        open_one(cx);
+    }
+    last_with_tabs(cx)
+}
+
+/// Does this in a window that shows the host, and brings it in front. The user asked for it.
+pub fn on_host(
+    host: HostId,
+    cx: &mut App,
+    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+) {
+    // That window may be in the middle of an update.
+    cx.defer(move |cx| {
+        let Some(shell) = with_tabs(cx) else { return };
+        // It fails only when the window has just closed.
+        let _ = shell.update(cx, |shell, window, cx| {
+            window.activate_window();
+            shell.workspace.update(cx, |workspace, cx| {
+                if workspace.enter_host(&host, window, cx) {
+                    run(workspace, window, cx);
+                }
+            })
+        });
+    });
+}
+
+/// See [`WindowList::last_on`].
+pub fn last_on(host: &HostId, cx: &App) -> Option<WindowHandle<Shell>> {
+    let id = cx.global::<Windows>().list.last_on(host)?;
+    handle(id, cx)?.downcast::<Shell>()
+}
+
 /// See [`WindowList::home`].
 pub fn home(
     host: &HostId,
@@ -272,6 +311,12 @@ pub fn leads(id: WindowId, host: &HostId, session: &rex_client::SessionId, cx: &
     cx.global::<Windows>()
         .list
         .leads(id, host, session.as_str())
+}
+
+/// Whether a window, or the Quick Terminal, shows this host.
+pub fn use_host(host: &HostId, cx: &App) -> bool {
+    let windows = cx.try_global::<Windows>();
+    windows.is_some_and(|windows| windows.list.shows_host(host))
 }
 
 /// Whether a window shows this tab.

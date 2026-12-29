@@ -261,8 +261,10 @@ impl Sidebar {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.workspace.update(cx, |workspace, cx| {
-                            if let Some(host) = &plus {
-                                workspace.enter_host(host, window, cx);
+                            if let Some(host) = &plus
+                                && !workspace.enter_host(host, window, cx)
+                            {
+                                return;
                             }
                             workspace.set_collapsed(&id, false, cx);
                             workspace.new_tab(&id, cx);

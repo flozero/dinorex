@@ -2,7 +2,7 @@
 //! after an error.
 
 use super::{Choice, Content, Then};
-use crate::hosts::{self, HostId, HostStatus};
+use crate::hosts::{self, Doubt, HostId, HostStatus};
 use crate::workspace::Workspace;
 use dinorex_ui::Icon;
 use dinorex_ui::picker::{Item, Mode, Page, Section};
@@ -12,6 +12,7 @@ use rex_client::{Error, Question, QuestionKind, Secret};
 const PAGE: &str = "host:";
 const YES: &str = "yes";
 const NO: &str = "no";
+const ACCEPT: &str = "accept";
 const OPEN: &str = "open";
 const COPY: &str = "copy";
 const RETRY: &str = "retry";
@@ -56,8 +57,19 @@ impl HostPage {
                     Item::new(NO, "Do Not Connect"),
                     Item::new(YES, "Trust This Host and Connect"),
                 ],
-                QuestionKind::Confirm => vec![Item::new(YES, "Yes"), Item::new(NO, "No")],
+                QuestionKind::Confirm => vec![Item::new(NO, "No"), Item::new(YES, "Yes")],
             },
+            HostStatus::Doubt(doubt) => {
+                let accept = match doubt.twin {
+                    Some(_) => "It Is the Same Server: Connect",
+                    None => "It Is the Right Server: Connect",
+                };
+                vec![
+                    Item::new(DISCONNECT, "Do Not Connect").icon(Icon::Close),
+                    Item::new(ACCEPT, accept).icon(Icon::Check),
+                    edit,
+                ]
+            }
             HostStatus::Waits(said) => {
                 let link = the_link(said).map(|link| {
                     let item = Item::new(OPEN, "Open the Link").icon(Icon::Link);
@@ -93,6 +105,7 @@ impl Content for HostPage {
                 format!("That was not accepted.\n{}", question.text).into()
             }
             HostStatus::Asks(question) => question.text.clone().into(),
+            HostStatus::Doubt(doubt) => about_doubt(&self.name, doubt).into(),
             HostStatus::Waits(said) => said.clone().into(),
             _ => match details {
                 Some(details) => format!("{text}\n\n{details}").into(),
@@ -138,6 +151,12 @@ impl Content for HostPage {
                 let text = self.status.details().unwrap_or_default();
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
             }
+            ACCEPT => {
+                if let HostStatus::Doubt(doubt) = &self.status {
+                    let hosts = hosts::shared(cx).clone();
+                    hosts.update(cx, |hosts, cx| hosts.accept(&host, doubt, cx));
+                }
+            }
             RETRY => hosts::shared(cx)
                 .clone()
                 .update(cx, |hosts, cx| hosts.retry(&host, cx)),
@@ -182,6 +201,21 @@ impl Workspace {
         for id in shown.iter().filter(|id| !open.contains(&id.to_string())) {
             self.remove_page(id, window, cx);
         }
+    }
+}
+
+fn about_doubt(name: &str, doubt: &Doubt) -> String {
+    match &doubt.twin {
+        Some(twin) => format!(
+            "The server at this address says that it is {twin}, which you have already. That is \
+             right when {twin} has two addresses. If it has only one, this server lies: do not \
+             connect.\n\nNothing that you type goes to it before you agree."
+        ),
+        None => format!(
+            "The server at this address is not the one that {name} was until now. That is right \
+             when you have installed Rex again there, or given the address to another computer. \
+             If you have not, do not connect.\n\nNothing that you type goes to it before you agree."
+        ),
     }
 }
 

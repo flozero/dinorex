@@ -2,6 +2,7 @@
 //! released in it.
 
 use super::{Drag, Phase, chip, drag};
+use crate::hosts::{self, HostId};
 use crate::window_frame::content_bounds;
 use crate::workspace::Workspace;
 use dinorex_ui::{Metrics, Motion, Settings};
@@ -25,7 +26,8 @@ pub fn layer(
 ) -> Option<AnyElement> {
     let state = drag(cx);
     state.read(cx).held.as_ref()?;
-    let chip = chip_view(&state, window, cx);
+    let host = workspace.read(cx).host(cx).clone();
+    let chip = chip_view(&state, &host, window, cx);
     let is_carried = state.read(cx).carried().is_some();
     let workspace = workspace.clone();
     let cover = canvas(
@@ -137,7 +139,7 @@ fn release(workspace: &Entity<Workspace>, at: Point<Pixels>, window: &mut Window
         Some(target) => workspace.update(cx, |workspace, cx| {
             workspace.land(load, target, window, cx);
         }),
-        None => workspace.update(cx, |workspace, cx| workspace.tear_off(load.carried, cx)),
+        None => workspace.update(cx, |workspace, cx| workspace.land_outside(load, cx)),
     }
 }
 
@@ -160,17 +162,26 @@ fn end_outside(workspace: Entity<Workspace>, cx: &mut App) {
             }
             let released = state.update(cx, |drag, cx| drag.release(cx));
             if let Some((load, _)) = released {
-                workspace.update(cx, |workspace, cx| workspace.tear_off(load.carried, cx));
+                workspace.update(cx, |workspace, cx| workspace.land_outside(load, cx));
             }
         });
     })
     .detach();
 }
 
-fn chip_view(state: &Entity<Drag>, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+/// `host`: the one that the window shows.
+fn chip_view(
+    state: &Entity<Drag>,
+    host: &HostId,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
     let id = window.window_handle().window_id();
     let held = state.read(cx).held.as_ref()?;
-    let (chip, count) = (held.load.chip.clone(), state.read(cx).count);
+    let (mut chip, count) = (held.load.chip.clone(), state.read(cx).count);
+    if held.load.host != *host {
+        chip.title = format!("Stays on {}", hosts::name_of(&held.load.host, cx)).into();
+    }
     let room = content_bounds(window);
     let size = chip::size_of(&chip, window, cx);
     let (bounds, opacity) = match held.phase {

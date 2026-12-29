@@ -35,6 +35,8 @@ pub use arguments::Arguments;
 pub use commands::{BlockActions, Commands};
 pub use folder_page::GoToFolder;
 pub use go_to::{GoTo, Scope};
+#[cfg(test)]
+pub use go_to::{activity_items, can_go};
 pub use host_list::{AddHost, For, HostList};
 pub use host_page::HostPage;
 pub use insert_path::InsertPath;

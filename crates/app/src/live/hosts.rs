@@ -12,7 +12,7 @@ use std::os::unix::net::UnixListener;
 use std::sync::mpsc::channel;
 
 impl TestApp<'_> {
-    fn add_host(&mut self, name: &str, socket: &Path) -> HostId {
+    pub fn add_host(&mut self, name: &str, socket: &Path) -> HostId {
         let address = socket.display().to_string();
         self.cx.update(|cx| {
             let hosts = hosts::shared(cx).clone();
@@ -20,18 +20,21 @@ impl TestApp<'_> {
         })
     }
 
-    fn change_hosts(&mut self, change: impl FnOnce(&mut hosts::Hosts, &mut Context<hosts::Hosts>)) {
+    pub fn change_hosts(
+        &mut self,
+        change: impl FnOnce(&mut hosts::Hosts, &mut Context<hosts::Hosts>),
+    ) {
         self.cx
             .update(|cx| hosts::shared(cx).clone().update(cx, change));
     }
 
-    fn status(&mut self, host: &HostId) -> HostStatus {
+    pub fn status(&mut self, host: &HostId) -> HostStatus {
         let status = |cx: &mut App| hosts::status(hosts::get(host, cx).unwrap(), cx);
         self.cx.update(status)
     }
 
     #[track_caller]
-    fn wait_host(&mut self, host: &HostId, what: &str, done: impl Fn(&HostStatus) -> bool) {
+    pub fn wait_host(&mut self, host: &HostId, what: &str, done: impl Fn(&HostStatus) -> bool) {
         let end = Instant::now() + PATIENCE;
         loop {
             let status = self.status(host);
@@ -43,16 +46,29 @@ impl TestApp<'_> {
         }
     }
 
-    fn enter(&mut self, host: &HostId) {
+    /// Waits for the question about the server of this host, and says that it is the right one.
+    #[track_caller]
+    fn agree(&mut self, host: &HostId, twin: Option<&str>) {
+        self.wait_host(host, "the question", |status| {
+            matches!(status, HostStatus::Doubt(_))
+        });
+        let HostStatus::Doubt(doubt) = self.status(host) else {
+            unreachable!();
+        };
+        assert_eq!(doubt.twin.as_deref(), twin);
+        self.change_hosts(|hosts, cx| hosts.accept(host, &doubt, cx));
+    }
+
+    pub fn enter(&mut self, host: &HostId) {
         self.workspace(0, |workspace, window, cx| {
-            workspace.enter_host(host, window, cx)
+            workspace.go_to_host(host, window, cx)
         });
         self.rest();
     }
 
     /// Types in the terminal on screen, and waits for its program to answer.
     #[track_caller]
-    fn types(&mut self, rex: &Rex, session: &SessionId, text: &str) {
+    pub fn types(&mut self, rex: &Rex, session: &SessionId, text: &str) {
         let end = Instant::now() + PATIENCE;
         let window = self.windows[0];
         let pane = self.workspace(0, |workspace, _, cx| workspace.current_pane(cx).unwrap().1);
@@ -71,7 +87,7 @@ impl TestApp<'_> {
     }
 
     /// The host and the session on screen.
-    fn place(&mut self) -> (HostId, Option<SessionId>) {
+    pub fn place(&mut self) -> (HostId, Option<SessionId>) {
         self.workspace(0, |workspace, _, cx| {
             let session = workspace.session_id().cloned();
             (workspace.host(cx).clone(), session)
@@ -80,7 +96,7 @@ impl TestApp<'_> {
 }
 
 /// A program of the server asks the app, as `rex open` does.
-fn ask(
+pub fn ask(
     app: &mut TestApp,
     host: &HostId,
     rex: &Rex,
@@ -132,7 +148,7 @@ fn the_window_goes_from_a_host_to_another(cx: &mut TestAppContext) {
     app.change_hosts(|hosts, cx| hosts.disconnect(&host, cx));
     app.rest();
     assert_eq!(app.status(&host), HostStatus::Disconnected);
-    assert_eq!(app.place().0, HERE, "the window does not stay on nothing");
+    assert_eq!(app.place().0, host, "the window stays, and says so");
     let tabs = TestApp::server_tabs(&rex_far, &far_session);
     assert_eq!(tabs.unwrap().len(), 2, "the sessions go on");
 }
@@ -157,6 +173,8 @@ fn hosts_that_do_not_answer_slow_nobody(cx: &mut TestAppContext) {
     });
     assert!(!app.status(&stalled).is_connected());
     // The page that says what is wrong with the dead one.
+    // No key counts on a page that has just opened by itself.
+    app.rest_for(2 * dinorex_ui::CALM);
     app.key(0, "escape");
     app.run(0, "client.tab.new");
     app.wait("the tab", |state| {
@@ -176,6 +194,7 @@ fn two_addresses_of_one_server_connect_once(cx: &mut TestAppContext) {
     let first = app.add_host("First", &far.socket());
     app.wait_host(&first, "the connection", HostStatus::is_connected);
     let second = app.add_host("Second", &proxy.socket);
+    app.agree(&second, Some("First"));
     let same = HostStatus::SameAs("First".into());
     app.wait_host(&second, "the other one", |status| *status == same);
     assert!(app.status(&first).is_connected());
@@ -187,8 +206,35 @@ fn two_addresses_of_one_server_connect_once(cx: &mut TestAppContext) {
         std::os::unix::fs::symlink(here.socket(), &folder).unwrap();
         folder
     });
+    app.agree(&own, Some("This Computer"));
     let same = HostStatus::SameAs("This Computer".into());
     app.wait_host(&own, "this computer", |status| *status == same);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn another_server_at_the_address_asks_first(cx: &mut TestAppContext) {
+    let (here, far, other) = (Server::start(), Server::start(), Server::start());
+    let (known, _) = session(&TestApp::other(&far), 1);
+    let (new, _) = session(&TestApp::other(&other), 1);
+    let address = here.folder.join("studio.sock");
+    std::os::unix::fs::symlink(far.socket(), &address).unwrap();
+    let mut app = TestApp::open(&here.socket(), vec![WindowMemory::default()], cx);
+    let host = app.add_host("Studio", &address);
+    app.wait_host(&host, "the connection", HostStatus::is_connected);
+    app.key(0, "escape");
+    app.enter(&host);
+
+    std::fs::remove_file(&address).unwrap();
+    std::os::unix::fs::symlink(other.socket(), &address).unwrap();
+    drop(far);
+    app.wait_host(&host, "the question", HostStatus::needs_user);
+    app.rest();
+    assert_eq!(app.place(), (host.clone(), Some(known)));
+    app.agree(&host, None);
+    app.wait_host(&host, "the new one", HostStatus::is_connected);
+    app.rest();
+    assert_eq!(app.place(), (host, Some(new)));
 }
 
 #[gpui::test]

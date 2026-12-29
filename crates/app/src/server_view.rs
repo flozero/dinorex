@@ -2,13 +2,14 @@
 
 use crate::core::{Core, ServerStart};
 use crate::failure::sentence;
-use crate::hosts::{self, HostStatus};
+use crate::hosts::{self, HERE, HostId, HostStatus, Hosts};
 use crate::workspace::Workspace;
 use dinorex_ui::{
     Elevation, Icon, PillKind, TextRole, Theme, Typography, pill_button, popup, working,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Div, Entity, SharedString, Stateful, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Div, Entity, SharedString, Stateful, Window, div,
+    prelude::*, px,
 };
 use rex_client::{ConnectionState, Error, State};
 
@@ -87,7 +88,7 @@ pub fn empty_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
         return div().into_any_element();
     }
     if !state.is_connected() && *core.read(cx).host() != hosts::HERE {
-        return remote_view(core, cx);
+        return remote_view(workspace, cx);
     }
     let Some(trouble) = trouble(state, core.read(cx).server_start()) else {
         let workspace = workspace.read(cx);
@@ -167,40 +168,72 @@ pub fn empty_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The buttons of a remote host that is not connected, and whether it needs one of them.
-fn remote_buttons(core: &Entity<Core>, status: &HostStatus, cx: &App) -> Vec<Stateful<Div>> {
-    let host = core.read(cx).host().clone();
-    let label = match status {
-        HostStatus::Asks(_) => Some("Answer…"),
-        status if status.needs_user() || status.can_retry() => Some("Details…"),
-        _ => None,
-    };
-    let shown = host.clone();
-    let show = label.map(|label| {
-        button(label, PillKind::Quiet, cx).on_click(move |_, _, cx| hosts::show(&shown, cx))
-    });
-    let retry = status.can_retry().then(|| {
-        button("Try Again", PillKind::Main, cx).on_click(move |_, _, cx| {
+/// What can be done about the remote host of this window while it is not connected. Going to
+/// another computer is one of these: the window never does it by itself.
+fn remote_buttons(
+    workspace: &Entity<Workspace>,
+    status: Option<&HostStatus>,
+    cx: &App,
+) -> Vec<Stateful<Div>> {
+    let host = workspace.read(cx).host(cx).clone();
+    let change = |label, change: fn(&mut Hosts, &HostId, &mut Context<Hosts>)| {
+        let host = host.clone();
+        button(label, PillKind::Main, cx).on_click(move |_, _, cx| {
             let hosts = hosts::shared(cx).clone();
-            hosts.update(cx, |hosts, cx| hosts.retry(&host, cx));
+            hosts.update(cx, |hosts, cx| change(hosts, &host, cx));
         })
-    });
-    retry.into_iter().chain(show).collect()
+    };
+    let show = |label| {
+        let host = host.clone();
+        button(label, PillKind::Quiet, cx).on_click(move |_, _, cx| hosts::show(&host, cx))
+    };
+    let mut buttons = match status {
+        Some(HostStatus::Disconnected) => vec![change("Connect", Hosts::connect)],
+        Some(status) if status.can_retry() => {
+            vec![change("Try Again", Hosts::retry), show("Details…")]
+        }
+        Some(HostStatus::Asks(_) | HostStatus::Doubt(_)) => vec![show("Answer…")],
+        Some(HostStatus::Waits(_)) => vec![show("Details…")],
+        _ => vec![],
+    };
+    let is_off = matches!(
+        status,
+        None | Some(HostStatus::Disconnected | HostStatus::SameAs(_))
+    );
+    if is_off && workspace.read(cx).can_change_host() {
+        let workspace = workspace.clone();
+        let label = format!("Show {}", hosts::name_of(&HERE, cx));
+        buttons.push(
+            pill_button("show-here", label, PillKind::Quiet, cx).on_click(move |_, window, cx| {
+                workspace.update(cx, |workspace, cx| workspace.go_to_host(&HERE, window, cx))
+            }),
+        );
+    }
+    buttons
 }
 
-/// In place of the panes of a remote host that is not connected yet.
-fn remote_view(core: &Entity<Core>, cx: &App) -> AnyElement {
-    let name = hosts::name_of(core.read(cx).host(), cx);
-    let status = HostStatus::of(core.read(cx));
-    let view = match status {
-        HostStatus::Connecting | HostStatus::Connected => {
+/// In place of the panes of a remote host that is not connected.
+fn remote_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
+    let core = workspace.read(cx).core().read(cx);
+    let status = hosts::status_of(core, cx);
+    let name = hosts::name_of(core.host(), cx);
+    let view = match &status {
+        Some(HostStatus::Connecting | HostStatus::Connected) => {
             waiting(format!("Connecting to {name}…"), cx)
         }
-        _ => message(Icon::Alert, name, status.text().into(), cx),
+        Some(status) => message(
+            Icon::Alert,
+            name,
+            format!("{}.", status.text().trim_end_matches('.')).into(),
+            cx,
+        ),
+        None => message(Icon::Alert, "Host Removed", REMOVED.into(), cx),
     };
-    view.child(buttons().children(remote_buttons(core, &status, cx)))
+    view.child(buttons().children(remote_buttons(workspace, status.as_ref(), cx)))
         .into_any_element()
 }
+
+const REMOVED: &str = "This host is not in your list any more.";
 
 /// Over the panes, when the connection is lost: they stay as they were. `None` when all is well,
 /// or when the connection was cut only a moment ago.
@@ -214,16 +247,17 @@ pub fn lost_connection(
         return None;
     }
     if *core.read(cx).host() != hosts::HERE {
-        let status = HostStatus::of(core.read(cx));
+        let status = hosts::status_of(core.read(cx), cx);
         let name = hosts::name_of(core.read(cx).host(), cx);
-        let text = match status {
-            HostStatus::Connected => return None,
-            HostStatus::Connecting => format!("Reconnecting to {name}…"),
-            _ => format!("{name}: {}", status.text()),
+        let text = match &status {
+            Some(HostStatus::Connected) => return None,
+            Some(HostStatus::Connecting) => format!("Reconnecting to {name}…"),
+            Some(status) => format!("{name}: {}", status.text()),
+            None => REMOVED.to_owned(),
         };
         let icon = Icon::Alert.view(px(14.));
         let icon = icon.text_color(Theme::get(cx).palette.warning);
-        let buttons = remote_buttons(core, &status, cx);
+        let buttons = remote_buttons(workspace, status.as_ref(), cx);
         return Some(capsule(icon, text, buttons, window, cx).into_any_element());
     }
     let trouble = trouble(core.read(cx).state(), core.read(cx).server_start())?;

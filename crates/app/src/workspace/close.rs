@@ -250,15 +250,23 @@ impl Workspace {
             return;
         }
         core.update(cx, |core, cx| core.note_closed(&session.id, closed, cx));
-        self.undoable = core.read(cx).last_close();
-        let workspace = cx.weak_entity();
+        let at = core.read(cx).last_close();
+        self.undoable = at.map(|at| (core.clone(), at));
+        let (workspace, host) = (cx.weak_entity(), self.host(cx).clone());
         let notice = Notice::new(NoticeKind::Info, format!("{name} Closed"))
             .about(CLOSED)
             .button("Undo", move |window, cx| {
                 // It fails only when the window has closed.
                 let _ = workspace.update(cx, |workspace, cx| {
                     workspace.take_focus(window, cx);
-                    workspace.undo_close(cx);
+                    let undo = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                        // Something newer may have closed there since.
+                        if this.core.read(cx).last_close() == at {
+                            this.undo_close(cx);
+                        }
+                    };
+                    // The window can show another host by now.
+                    workspace.on_host(&host, window, cx, undo);
                 });
             });
         self.notify(notice, cx);
@@ -266,7 +274,8 @@ impl Workspace {
 
     /// Undo brings back the last thing closed in any window. An older notice must not offer it.
     pub(super) fn drop_old_undo(&mut self, cx: &mut Context<Self>) {
-        if self.undoable.is_some() && self.undoable != self.core.read(cx).last_close() {
+        let undoable = self.undoable.as_ref();
+        if undoable.is_some_and(|(core, at)| core.read(cx).last_close() != Some(*at)) {
             self.undoable = None;
             self.notices
                 .update(cx, |notices, cx| notices.dismiss_topic(CLOSED, cx));

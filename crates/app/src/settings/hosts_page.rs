@@ -13,6 +13,7 @@ use gpui::{
     Pixels, Render, SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*, px,
 };
 use gpui_base::input::{InputEvent, InputState};
+use rex_client::Error;
 
 const FIELD: Pixels = px(300.);
 
@@ -173,6 +174,10 @@ impl HostsPage {
         let status = HostStatus::of(core.read(cx));
         let result = match &status {
             HostStatus::Connecting => return cx.notify(),
+            // It said which one it is, and the test wants no more.
+            HostStatus::Failed(Error::OtherServer { .. }) => {
+                (true, "It works. A Rex server answers.".to_owned())
+            }
             HostStatus::Connected => match core.read(cx).state().sessions.len() {
                 1 => (true, "It works. There is 1 session.".to_owned()),
                 count => (true, format!("It works. There are {count} sessions.")),
@@ -248,6 +253,11 @@ impl HostsPage {
             button(name("retry"), "Retry", PillKind::Quiet)
                 .on_click(move |_, _, cx| change(cx, |hosts, cx| hosts.retry(&retries, cx)))
         });
+        let asks = id.clone();
+        let answer = (status.needs_user() && !status.can_retry()).then(|| {
+            button(name("answer"), "Answer…", PillKind::Quiet)
+                .on_click(move |_, _, cx| hosts::show(&asks, cx))
+        });
         let sample = color.map(|color| div().flex_none().size(px(9.)).rounded_full().bg(color));
         let controls = div()
             .flex()
@@ -255,6 +265,7 @@ impl HostsPage {
             .gap(px(8.))
             .children(sample)
             .children(retry)
+            .children(answer)
             .child(moves)
             .child(edit)
             .child(connected);

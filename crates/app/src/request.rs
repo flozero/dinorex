@@ -46,23 +46,15 @@ impl Request {
 }
 
 fn open_folder(folder: PathBuf, cx: &mut App) {
-    let window = windows::last_normal(cx).and_then(|window| window.downcast::<Shell>());
-    let opened = window.map(|window| {
-        window.update(cx, |shell, window, cx| {
-            let workspace = &shell.workspace;
-            workspace.update(cx, |workspace, cx| {
-                // It is a folder of this computer.
-                workspace.enter_host(&HERE, window, cx);
-                workspace.open_folder(folder.clone(), cx)
-            })
-        })
-    });
-    if !matches!(opened, Some(Ok(()))) {
-        // The next window opens it.
-        let core = windows::core(cx);
-        core.update(cx, |core, _| core.folder_to_open = Some(folder));
+    let core = windows::core(cx);
+    if core.read(cx).state().is_connected() {
+        return windows::on_host(HERE, cx, |workspace, _, cx| {
+            workspace.open_folder(folder, cx)
+        });
     }
-    windows::show(cx);
+    // The first window that shows this computer opens it.
+    core.update(cx, |core, _| core.folder_to_open = Some(folder));
+    windows::on_host(HERE, cx, |_, _, _| {});
 }
 
 /// Beside the window used last. Without one, the first window is the new one.
@@ -75,6 +67,11 @@ fn new_window(cx: &mut App) {
 
 /// A tab or a session is one of this computer: the link does not say which host has it.
 fn open_link(link: RexLink, cx: &mut App) {
+    if !matches!(link, RexLink::Settings(_)) {
+        return windows::on_host(HERE, cx, |workspace, window, cx| {
+            workspace.open_rex_link(link, window, cx)
+        });
+    }
     windows::show(cx);
     let window = windows::last_normal(cx).and_then(|window| window.downcast::<Shell>());
     if let Some(window) = window {
@@ -82,9 +79,6 @@ fn open_link(link: RexLink, cx: &mut App) {
         let _ = window.update(cx, |shell, window, cx| {
             let workspace = &shell.workspace;
             workspace.update(cx, |workspace, cx| {
-                if !matches!(link, RexLink::Settings(_)) {
-                    workspace.enter_host(&HERE, window, cx);
-                }
                 workspace.open_rex_link(link, window, cx)
             })
         });

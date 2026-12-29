@@ -11,11 +11,11 @@
 //! beside it. When the panel must stay open, there is neither.
 
 use crate::core::Core;
-use crate::hosts;
+use crate::hosts::{self, HERE, HostId};
 use crate::shell::Shell;
 use crate::window_frame::{FLOATING_INSET, floating_frame};
 use crate::windows::{self, WindowMemory};
-use dinorex_ui::{Motion, QuickEdge, QuickScreen, QuickTerminal, Settings};
+use dinorex_ui::{Motion, Notice, NoticeKind, QuickEdge, QuickScreen, QuickTerminal, Settings};
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
 use gpui::{
     AnyElement, App, Bounds, Context, DisplayId, Entity, IntoElement, MouseDownEvent, Pixels,
@@ -117,6 +117,9 @@ fn keyboard(settings: &QuickTerminal) -> KeyboardInteractivity {
 }
 
 fn open_panel(cx: &mut App) {
+    let Some(core) = core(cx) else {
+        return tell_no_host(cx);
+    };
     let settings = Settings::get(cx).quick_terminal;
     let display = match settings.screen {
         QuickScreen::Current => None,
@@ -127,7 +130,6 @@ fn open_panel(cx: &mut App) {
         ..window_options(display)
     };
     let backdrop = settings.close_unfocused.then(|| open_backdrop(display, cx));
-    let core = core(cx);
     let memory = WindowMemory {
         quick: true,
         host: windows::remembered(core.read(cx).host()),
@@ -143,12 +145,32 @@ fn open_panel(cx: &mut App) {
     crate::shell::open_window(core, memory, Some(panel), options, cx);
 }
 
-/// The server of its session: this computer, unless the settings name a host that is connected.
-pub fn core(cx: &App) -> Entity<Core> {
-    let name = &Settings::get(cx).quick_terminal_host;
-    let host = hosts::named(name.trim(), cx);
-    let chosen = host.and_then(|host| host.core.clone());
-    chosen.unwrap_or_else(|| windows::core(cx))
+/// The host of its session: this computer, unless the settings name another one. `None`: there is
+/// no host with this name.
+pub fn host(cx: &App) -> Option<HostId> {
+    match Settings::get(cx).quick_terminal_host.trim() {
+        "" => Some(HERE),
+        name => hosts::named(name, cx).map(|host| host.id.clone()),
+    }
+}
+
+/// A host that is not connected gets a client too: the panel says so, and never shows another
+/// computer in its place.
+fn core(cx: &mut App) -> Option<Entity<Core>> {
+    host(cx).and_then(|host| hosts::core_to_show(&host, cx))
+}
+
+/// Says why the panel does not open.
+fn tell_no_host(cx: &mut App) {
+    let name = Settings::get(cx).quick_terminal_host.clone();
+    let title = "The Quick Terminal Has No Host";
+    let notice = Notice::new(NoticeKind::Error, title)
+        .detail(format!(
+            "No host is named {name}. Choose one in the settings."
+        ))
+        .about("quick-terminal");
+    windows::show(cx);
+    crate::shell::notify(notice, cx);
 }
 
 /// Between the four edges, the margins say where the panel is.

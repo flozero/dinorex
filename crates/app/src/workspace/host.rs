@@ -5,6 +5,7 @@ use super::floating::Floating;
 use super::{Selection, Workspace};
 use crate::core::Core;
 use crate::hosts::{self, HostId};
+use crate::windows;
 use gpui::{App, Context, Entity, Window};
 use rex_client::{SessionId, WindowId};
 
@@ -22,15 +23,47 @@ impl Workspace {
         self.core.read(cx).host()
     }
 
+    /// Whether the window can show another host. One that was made for a tab stays on it.
+    pub fn can_change_host(&self) -> bool {
+        !self.only_tab && self.quick.is_none()
+    }
+
     /// Shows the sessions of this host. Without session, the one that was on screen the last time.
-    pub fn enter_host(&mut self, host: &HostId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.only_tab || self.quick.is_some() {
-            return;
+    /// False when the window stays on another host: what comes next must not happen here.
+    #[must_use]
+    pub fn enter_host(
+        &mut self,
+        host: &HostId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.host(cx) == host {
+            return true;
         }
         let core = hosts::get(host, cx).and_then(|host| host.core.clone());
-        if let Some(core) = core.filter(|core| *core != self.core) {
-            self.change_core(core, window, cx);
+        let Some(core) = core.filter(|_| self.can_change_host()) else {
+            return false;
+        };
+        self.change_core(core, window, cx);
+        true
+    }
+
+    /// Does this on a host: here if the window can show it, else in one that can.
+    pub fn on_host(
+        &mut self,
+        host: &HostId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        match self.enter_host(host, window, cx) {
+            true => run(self, window, cx),
+            false => windows::on_host(host.clone(), cx, run),
         }
+    }
+
+    pub fn go_to_host(&mut self, host: &HostId, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_host(host, window, cx, |_, _, _| {});
     }
 
     fn change_core(&mut self, core: Entity<Core>, window: &mut Window, cx: &mut Context<Self>) {
@@ -60,7 +93,6 @@ impl Workspace {
         self.target = None;
         self.asked = None;
         self.asking = None;
-        self.undoable = None;
         self.visited = Vec::new();
         self.linked = None;
         self.follow(window, cx);
@@ -74,22 +106,15 @@ impl Workspace {
         cx.observe_in(core, window, |this, _, window, cx| this.follow(window, cx))
     }
 
-    /// The host on screen can be disconnected, removed, or connected again.
+    /// The host on screen can be disconnected or removed: the window stays on it, and says so.
+    /// What the user types next must never go to another computer. When the host is connected
+    /// again, it has another client.
     pub(super) fn follow_hosts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.follow_host_pages(window, cx);
-        let host = self.host(cx).clone();
-        let core = hosts::get(&host, cx).and_then(|host| host.core.clone());
-        match core.or_else(|| hosts::here(cx).cloned()) {
-            // It was made for that host.
-            Some(core)
-                if core != self.core
-                    && (self.only_tab || self.quick.is_some())
-                    && *core.read(cx).host() != host =>
-            {
-                window.remove_window()
-            }
-            Some(core) if core != self.core => self.change_core(core, window, cx),
-            _ => {
+        let core = hosts::get(self.host(cx), cx).and_then(|host| host.core.clone());
+        match core.filter(|core| *core != self.core) {
+            Some(core) => self.change_core(core, window, cx),
+            None => {
                 self.follow_palette(window, cx);
                 cx.notify();
             }
