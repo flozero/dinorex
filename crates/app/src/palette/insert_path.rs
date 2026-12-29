@@ -123,9 +123,9 @@ impl Content for InsertPath {
                 };
                 recent_paths::add(whole, cx);
                 let (terminal, started) = (self.terminal.clone(), self.started.clone());
-                Then::act(move |_, _, cx| {
+                Then::act(move |_, window, cx| {
                     terminal.update(cx, |terminal, cx| {
-                        terminal.insert_path(&started, &written, cx)
+                        terminal.insert_path(&started, &written, window, cx)
                     });
                 })
             }
