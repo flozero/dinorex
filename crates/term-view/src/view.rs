@@ -77,6 +77,8 @@ pub struct TerminalView {
     pub(crate) scrollbar_timer: Option<Task<()>>,
     pub(crate) mouse: Mouse,
     pub(crate) links: Links,
+    /// The keys that the program saw go down, by evdev code.
+    pub(crate) pressed_keys: Vec<u32>,
     /// What an input method shows before it sends it.
     pub(crate) preedit: String,
     pub(crate) prompt: Option<Prompt>,
@@ -133,6 +135,7 @@ impl TerminalView {
             }),
             cx.on_blur(&focus, window, |view, window, cx| {
                 view.preedit.clear();
+                view.pressed_keys.clear();
                 view.tell_focus(window);
                 cx.notify();
             }),
@@ -172,6 +175,7 @@ impl TerminalView {
             scrollbar_timer: None,
             mouse: Mouse::default(),
             links: Links::default(),
+            pressed_keys: Vec::new(),
             preedit: String::new(),
             prompt: None,
             copied: None,

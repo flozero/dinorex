@@ -1,5 +1,6 @@
 //! Links under the pointer.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use dinorex_term::{Frame, Link, Position, Target};
@@ -106,11 +107,7 @@ impl TerminalView {
         done: impl FnOnce(&mut Self, Option<Link>, &mut Context<Self>) + 'static,
     ) {
         let spot = self.terminal.spot(at);
-        let folder = self
-            .frame
-            .folder
-            .clone()
-            .filter(|_| !self.shows_elsewhere());
+        let folder = self.folder();
         let search = cx.background_spawn(async move { spot.await?.link(folder.as_deref()) });
         cx.spawn(async move |view, cx| {
             let link = search.await;
@@ -119,14 +116,20 @@ impl TerminalView {
         .detach();
     }
 
-    /// True when file names on screen are not the ones of this machine.
-    fn shows_elsewhere(&self) -> bool {
+    /// Where the names of files start. `None` when they are not on this machine.
+    fn folder(&self) -> Option<Arc<Path>> {
         let state = self.rex.state();
-        let process = state
-            .blocks
-            .get(&self.block)
-            .and_then(|status| status.process.as_ref());
-        process.is_some_and(|process| ELSEWHERE.contains(&process.name.as_str()))
+        let status = state.blocks.get(&self.block);
+        let process = status.and_then(|status| status.process.as_ref());
+        if process.is_some_and(|process| ELSEWHERE.contains(&process.name.as_str())) {
+            return None;
+        }
+        // Not every shell says its folder, but the server knows the one of the program.
+        let of_process = || process.and_then(|process| process.cwd.as_deref());
+        self.frame
+            .folder
+            .clone()
+            .or_else(|| of_process().map(|folder| Path::new(folder).into()))
     }
 
     pub(crate) fn release_link(&mut self, cx: &mut Context<Self>) {

@@ -41,13 +41,60 @@ fn release(images: HashMap<u64, Arc<RenderImage>>, window: &mut Window) {
     }
 }
 
+/// How many pixels a texture has around its image. The window mixes neighbor pixels: without
+/// them, the edges would take the color of another texture.
+pub const BORDER: u32 = 1;
+
 fn texture(pixels: &Pixels) -> Arc<RenderImage> {
-    let mut bytes = pixels.rgba.clone();
+    let mut bytes = with_border(pixels);
     // The window wants blue first.
     for pixel in bytes.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
-    let buffer = image::RgbaImage::from_raw(pixels.width, pixels.height, bytes);
+    let (width, height) = (pixels.width + 2 * BORDER, pixels.height + 2 * BORDER);
+    let buffer = image::RgbaImage::from_raw(width, height, bytes);
     let frame = image::Frame::new(buffer.unwrap_or_default());
     Arc::new(RenderImage::new(vec![frame]))
+}
+
+/// Repeats the pixels of the edges once around the image.
+fn with_border(pixels: &Pixels) -> Vec<u8> {
+    let stride = pixels.width as usize * 4;
+    if stride == 0 || pixels.height == 0 {
+        return Vec::new();
+    }
+    let rows: Vec<&[u8]> = pixels.rgba.chunks_exact(stride).collect();
+    let mut bytes = Vec::with_capacity((stride + 8) * (rows.len() + 2));
+    let mut add = |row: &[u8]| {
+        bytes.extend_from_slice(&row[..4]);
+        bytes.extend_from_slice(row);
+        bytes.extend_from_slice(&row[stride - 4..]);
+    };
+    add(rows[0]);
+    for row in &rows {
+        add(row);
+    }
+    add(rows[rows.len() - 1]);
+    bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_border_repeats_the_edges() {
+        let (a, b) = ([1, 1, 1, 1], [2, 2, 2, 2]);
+        let pixels = Pixels {
+            generation: 1,
+            width: 2,
+            height: 1,
+            rgba: [a, b].concat(),
+        };
+        let row = [a, a, b, b].concat();
+        assert_eq!(
+            with_border(&pixels),
+            [row.clone(), row.clone(), row].concat()
+        );
+    }
 }

@@ -30,13 +30,13 @@ impl TerminalView {
         };
         let keystroke = &event.keystroke;
         let input = match (gpui::raw_key(), &keystroke.key_char) {
-            (Some(raw), _) => Input::Key(keys::key(
-                raw,
-                Some(keystroke),
-                window.modifiers(),
-                window.capslock(),
-                action,
-            )),
+            (Some(raw), _) => {
+                if !event.is_held {
+                    self.pressed_keys.push(raw.code);
+                }
+                let (modifiers, capslock) = (window.modifiers(), window.capslock());
+                Input::Key(keys::key(raw, Some(keystroke), modifiers, capslock, action))
+            }
             // From an input method.
             (None, Some(text)) => Input::Text(text.clone()),
             (None, None) => return,
@@ -52,7 +52,8 @@ impl TerminalView {
         self.terminal.input(&input);
     }
 
-    /// Some programs ask for releases too. The server knows which ones.
+    /// Some programs ask for releases too: the server knows which ones. They only hear of the
+    /// keys that they saw go down, not of the ones of shortcuts.
     pub(crate) fn key_up(
         &mut self,
         event: &KeyUpEvent,
@@ -60,13 +61,15 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        if self.prompt.is_some() {
+        let Some(raw) = gpui::raw_key() else {
             return;
-        }
-        if let Some(raw) = gpui::raw_key() {
+        };
+        let count = self.pressed_keys.len();
+        self.pressed_keys.retain(|code| *code != raw.code);
+        if self.pressed_keys.len() < count {
             let (modifiers, capslock) = (window.modifiers(), window.capslock());
-            let mut key = keys::key(raw, None, modifiers, capslock, KeyAction::Release);
-            key.text = event.keystroke.key_char.clone().unwrap_or_default();
+            let keystroke = Some(&event.keystroke);
+            let key = keys::key(raw, keystroke, modifiers, capslock, KeyAction::Release);
             self.terminal.input(&Input::Key(key));
         }
     }
@@ -78,7 +81,8 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.link_key_changed(event.modifiers, window, cx);
-        if let Some(raw) = gpui::raw_key()
+        let raw = gpui::raw_key().filter(|raw| keys::is_modifier(*raw));
+        if let Some(raw) = raw
             && self.prompt.is_none()
         {
             let action = if raw.pressed {

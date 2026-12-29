@@ -14,7 +14,7 @@ use gpui::{
 use crate::grid::{Grid, Padding};
 use crate::mouse;
 use crate::paint::{Preedit, Scene, SceneCursor};
-use crate::row::color;
+use crate::row::{self, Dim};
 use crate::scroll;
 use crate::shape::Shaper;
 use crate::view::TerminalView;
@@ -29,7 +29,6 @@ pub struct Prepared {
     hitbox: Hitbox,
     pointer: CursorStyle,
     scrollbar: Option<(Bounds<Pixels>, Hsla)>,
-    opacity: Option<f32>,
 }
 
 impl TerminalView {
@@ -53,10 +52,8 @@ impl TerminalView {
         if self.scrollbar.is_fading(now) || scene.flash.is_some() {
             window.request_animation_frame();
         }
-        let settings = Settings::get(cx);
         Prepared {
             scrollbar: self.scrollbar(bounds, now, cx),
-            opacity: self.inactive.then_some(settings.inactive_content_opacity),
             pointer: self.pointer(),
             hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
             scene,
@@ -92,6 +89,9 @@ impl TerminalView {
     fn scene(&mut self, frame: Arc<Frame>, now: Instant, window: &mut Window, cx: &App) -> Scene {
         let colors = Theme::get(cx).terminal;
         let text = window.text_system().clone();
+        let dim = self.inactive.then(|| dim(cx));
+        let color = |value: Hsla| dim.map_or(value, |dim| dim.apply(value));
+        self.rows.set_dim(dim);
         let mut rows = Vec::with_capacity(frame.lines.len());
         if let Some(shaper) = &mut self.shaper {
             for line in &frame.lines {
@@ -100,21 +100,27 @@ impl TerminalView {
         }
         self.rows.keep(&frame);
         let grid = self.grid.unwrap_or_default().scrolled(frame.scroll);
-        let background = color(frame.colors.background);
+        let background = row::color(frame.colors.background);
         let changed = !frame.lines.is_empty() && background != hue(colors.background);
         Scene {
             rows,
             grid,
             images: self.images.textures(&frame, window),
-            background: changed.then_some(background),
-            selection: hue(colors.selection),
-            selection_text: hue(colors.selection_text),
+            background: changed.then_some(color(background)),
+            selection: color(hue(colors.selection)),
+            selection_text: color(hue(colors.selection_text)),
             flash: self.flash(now),
-            cursor: self.cursor(&frame, &colors, window),
+            cursor: self
+                .cursor(&frame, &colors, window)
+                .map(|cursor| SceneCursor {
+                    color: color(cursor.color),
+                    ..cursor
+                }),
             blink_on: self.blink.is_on(),
             link: self.links.underlined(),
             preedit: self.preedit(&frame, window, cx),
-            foreground: color(frame.colors.foreground),
+            foreground: color(row::color(frame.colors.foreground)),
+            opacity: dim.map(|dim| dim.opacity),
             frame,
         }
     }
@@ -130,11 +136,15 @@ impl TerminalView {
         if focused && cursor.blinking && !self.blink.is_on() {
             return None;
         }
-        let own = frame.colors.cursor.map(color).unwrap_or(hue(colors.cursor));
+        let own = frame
+            .colors
+            .cursor
+            .map(row::color)
+            .unwrap_or(hue(colors.cursor));
         let text = if own == hue(colors.cursor) {
             hue(colors.cursor_text)
         } else {
-            color(frame.colors.background)
+            row::color(frame.colors.background)
         };
         Some(SceneCursor {
             column: cursor.column,
@@ -155,7 +165,7 @@ impl TerminalView {
             return None;
         }
         let Cursor { column, row, .. } = frame.cursor?;
-        let foreground = color(frame.colors.foreground);
+        let foreground = row::color(frame.colors.foreground);
         let run = TextRun {
             len: self.preedit.len(),
             font: font(Settings::get(cx).terminal_font.clone()),
@@ -233,9 +243,7 @@ impl Prepared {
         cx: &mut App,
     ) {
         window.set_cursor_style(self.pointer, &self.hitbox);
-        window.with_element_opacity(self.opacity, |window| {
-            self.scene.paint(bounds, window, cx);
-        });
+        self.scene.paint(bounds, window, cx);
         if let Some((thumb, color)) = self.scrollbar {
             let radius = thumb.size.width / 2.0;
             window.paint_layer(|window| {
@@ -250,6 +258,15 @@ impl Prepared {
 
 fn hue(value: u32) -> Hsla {
     rgb(value).into()
+}
+
+/// The look of a pane without the focus.
+fn dim(cx: &App) -> Dim {
+    let surfaces = &Theme::get(cx).surfaces;
+    Dim {
+        behind: surfaces.window.blend(surfaces.pane_inactive),
+        opacity: Settings::get(cx).inactive_content_opacity,
+    }
 }
 
 /// The header of a pane already leaves some space above the text.

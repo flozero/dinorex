@@ -5,8 +5,67 @@ use std::borrow::Cow;
 use gpui::{Capslock, Keystroke, Modifiers, RawKey};
 use rex_client::{Key, KeyAction, Mods};
 
+/// The name of a key. It comes from its place, except when the layout puts something else there:
+/// Escape on Caps Lock, or the made-up keys of programs that type for the user.
+fn name(raw: RawKey, keystroke: Option<&Keystroke>) -> Cow<'static, str> {
+    let place = place_name(raw.code);
+    let Some(keystroke) = keystroke else {
+        return place.into();
+    };
+    if place.starts_with("numpad_") {
+        return place.into();
+    }
+    if let Some(name) = function_name(&keystroke.key) {
+        return name;
+    }
+    match raw.unshifted {
+        Some(_) if types_text(place) => place.into(),
+        Some(letter @ 'a'..='z') => format!("key_{letter}").into(),
+        Some(digit @ '0'..='9') => format!("digit_{digit}").into(),
+        Some(_) => UNIDENTIFIED.into(),
+        None if types_text(place) => UNIDENTIFIED.into(),
+        None => place.into(),
+    }
+}
+
+/// The keys that do the same on every layout.
+fn function_name(key: &str) -> Option<Cow<'static, str>> {
+    Some(match key {
+        "enter" | "escape" | "tab" | "backspace" | "delete" | "insert" | "home" | "end"
+        | "space" => key.to_string().into(),
+        "left" | "right" | "up" | "down" => format!("arrow_{key}").into(),
+        "pageup" => "page_up".into(),
+        "pagedown" => "page_down".into(),
+        _ => {
+            let number: u8 = key.strip_prefix('f')?.parse().ok()?;
+            (1..=24).contains(&number).then(|| key.to_string().into())?
+        }
+    })
+}
+
+fn types_text(place: &str) -> bool {
+    const SIGNS: [&str; 13] = [
+        "minus",
+        "equal",
+        "bracket_left",
+        "bracket_right",
+        "semicolon",
+        "quote",
+        "backquote",
+        "backslash",
+        "comma",
+        "period",
+        "slash",
+        "intl_backslash",
+        "intl_ro",
+    ];
+    place.starts_with("key_") || place.starts_with("digit_") || SIGNS.contains(&place)
+}
+
+const UNIDENTIFIED: &str = "unidentified";
+
 /// The names of the keys, by evdev code. They say where a key is, whatever its letter.
-fn name(code: u32) -> &'static str {
+fn place_name(code: u32) -> &'static str {
     const FROM_1: [&str; 88] = [
         "escape",
         "digit_1",
@@ -138,7 +197,13 @@ fn name(code: u32) -> &'static str {
     }
 }
 
-/// What the keyboard says about a key, for the server.
+pub fn is_modifier(raw: RawKey) -> bool {
+    const SIDES: [&str; 4] = ["shift_", "control_", "alt_", "meta_"];
+    let place = place_name(raw.code);
+    place.ends_with("_lock") || SIDES.iter().any(|side| place.starts_with(side))
+}
+
+/// What the keyboard says about a key, for the server. A modifier has no keystroke.
 pub fn key(
     raw: RawKey,
     keystroke: Option<&Keystroke>,
@@ -147,19 +212,33 @@ pub fn key(
     action: KeyAction,
 ) -> Key {
     Key {
-        key: Cow::Borrowed(name(raw.code)),
+        key: name(raw, keystroke),
         mods: Mods {
             caps_lock: capslock.on,
             num_lock: raw.num_lock,
             ..mods(modifiers)
         },
         consumed_mods: mods(raw.consumed),
-        text: keystroke
-            .and_then(|keystroke| keystroke.key_char.clone())
-            .unwrap_or_default(),
+        text: keystroke.map(text).unwrap_or_default(),
         unshifted_codepoint: raw.unshifted.map_or(0, u32::from),
         composing: false,
         action,
+    }
+}
+
+/// What the key typed. With Control it types nothing, but the server needs its character: without
+/// the Kitty protocol, it would send nothing for some, such as Ctrl+/ and Ctrl+Shift+P.
+fn text(keystroke: &Keystroke) -> String {
+    if let Some(text) = &keystroke.key_char {
+        return text.clone();
+    }
+    let modifiers = keystroke.modifiers;
+    if !modifiers.control || keystroke.key.chars().count() != 1 {
+        String::new()
+    } else if modifiers.shift {
+        keystroke.key.to_uppercase()
+    } else {
+        keystroke.key.clone()
     }
 }
 
@@ -202,8 +281,36 @@ mod tests {
             (500, "unidentified"),
         ];
         for (code, expected) in expected {
-            assert_eq!(name(code), expected, "code {code}");
+            assert_eq!(place_name(code), expected, "code {code}");
         }
+    }
+
+    #[test]
+    fn the_layout_can_move_keys() {
+        let named = |code, key: &str, unshifted| {
+            let raw = RawKey {
+                code,
+                pressed: true,
+                unshifted,
+                consumed: Modifiers::default(),
+                num_lock: false,
+            };
+            let keystroke = Keystroke {
+                key: key.into(),
+                ..Default::default()
+            };
+            name(raw, Some(&keystroke))
+        };
+        // A French keyboard types "a" where others type "q": the place wins.
+        assert_eq!(named(16, "a", Some('a')), "key_q");
+        // Escape on Caps Lock.
+        assert_eq!(named(58, "escape", None), "escape");
+        // A program that types gives any code to any character.
+        assert_eq!(named(1, "c", Some('c')), "key_c");
+        assert_eq!(named(1, "é", Some('é')), "unidentified");
+        assert_eq!(named(9, "enter", None), "enter");
+        assert_eq!(named(96, "enter", None), "numpad_enter");
+        assert_eq!(named(3, "f12", None), "f12");
     }
 
     #[test]

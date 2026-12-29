@@ -50,9 +50,27 @@ pub enum TextLineKind {
     Through,
 }
 
+/// The look of a pane without the focus: colors go toward the ones behind it. With transparent
+/// colors, everything that overlaps would show.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dim {
+    /// An opaque color.
+    pub behind: Hsla,
+    /// What is left of the content, from 0 to 1.
+    pub opacity: f32,
+}
+
+impl Dim {
+    pub fn apply(&self, color: Hsla) -> Hsla {
+        let mixed = self.behind.blend(color.alpha(self.opacity));
+        mixed.alpha(color.a)
+    }
+}
+
 /// The drawings of the rows on screen, by [`Row::key`].
 #[derive(Default)]
 pub struct RowCache {
+    dim: Option<Dim>,
     rows: HashMap<u64, Rc<RowDrawing>>,
 }
 
@@ -65,8 +83,15 @@ impl RowCache {
     ) -> Rc<RowDrawing> {
         self.rows
             .entry(row.key)
-            .or_insert_with(|| Rc::new(draw(row, shaper, text)))
+            .or_insert_with(|| Rc::new(draw(row, self.dim, shaper, text)))
             .clone()
+    }
+
+    pub fn set_dim(&mut self, dim: Option<Dim>) {
+        if self.dim != dim {
+            self.dim = dim;
+            self.clear();
+        }
     }
 
     /// Forgets the rows that left the screen.
@@ -88,7 +113,11 @@ pub fn color(color: Rgb) -> Hsla {
     rgb(value).into()
 }
 
-fn draw(row: &Row, shaper: &mut Shaper, text: &WindowTextSystem) -> RowDrawing {
+fn draw(row: &Row, dim: Option<Dim>, shaper: &mut Shaper, text: &WindowTextSystem) -> RowDrawing {
+    let color = |value: Rgb| match dim {
+        Some(dim) => dim.apply(color(value)),
+        None => color(value),
+    };
     let mut drawing = RowDrawing::default();
     for run in &row.runs {
         if let Some(background) = run.style.background {
@@ -122,7 +151,8 @@ fn draw(row: &Row, shaper: &mut Shaper, text: &WindowTextSystem) -> RowDrawing {
             }
         }
         add_text(&mut drawing, row, start..end, run, ink, shaper, text);
-        add_lines(&mut drawing, run, ink);
+        let line_color = run.style.underline_color.map_or(ink, color);
+        add_lines(&mut drawing, run, ink, line_color);
     }
     drawing
 }
@@ -151,7 +181,7 @@ fn add_text(
     }
 }
 
-fn add_lines(drawing: &mut RowDrawing, run: &Run, ink: Hsla) {
+fn add_lines(drawing: &mut RowDrawing, run: &Run, ink: Hsla, under: Hsla) {
     let style = &run.style;
     let mut add = |kind, color| {
         drawing.lines.push(TextLine {
@@ -161,8 +191,7 @@ fn add_lines(drawing: &mut RowDrawing, run: &Run, ink: Hsla) {
         });
     };
     if style.underline != Underline::None {
-        let line_color = style.underline_color.map_or(ink, color);
-        add(TextLineKind::Under(style.underline), line_color);
+        add(TextLineKind::Under(style.underline), under);
     }
     if style.overline {
         add(TextLineKind::Over, ink);

@@ -11,6 +11,7 @@ use gpui::{
 };
 
 use crate::grid::Grid;
+use crate::images::BORDER;
 use crate::row::{self, PlacedGlyph, PlacedSprite, RowDrawing, TextLine, TextLineKind};
 use crate::sprite::Shape;
 
@@ -36,6 +37,8 @@ pub struct Scene {
     /// What an input method shows before it sends it.
     pub preedit: Option<Preedit>,
     pub foreground: Hsla,
+    /// For what has its own colors: images and emoji. The others are already mixed.
+    pub opacity: Option<f32>,
 }
 
 pub struct Preedit {
@@ -143,7 +146,9 @@ impl Scene {
         let place = point(metrics.px(glyph.x), metrics.px(metrics.baseline + glyph.y));
         let origin = self.grid.cell(placed.column, row) + place;
         let result = if glyph.emoji {
-            window.paint_emoji_with_color(origin, glyph.font, glyph.id, glyph.size, color)
+            window.with_element_opacity(self.opacity, |window| {
+                window.paint_emoji_with_color(origin, glyph.font, glyph.id, glyph.size, color)
+            })
         } else {
             window.paint_glyph(origin, glyph.font, glyph.id, glyph.size, color)
         };
@@ -237,14 +242,17 @@ impl Scene {
         // The whole image, so large that its part falls on the cells.
         let across = shown.size.width / source.width as f32;
         let down = shown.size.height / source.height as f32;
+        let border = BORDER as f32;
+        let (left, top) = (source.x as f32 + border, source.y as f32 + border);
+        let width = image.pixels.width as f32 + border * 2.0;
+        let height = image.pixels.height as f32 + border * 2.0;
         let whole = Bounds {
-            origin: shown.origin - point(across * source.x as f32, down * source.y as f32),
-            size: size(
-                across * image.pixels.width as f32,
-                down * image.pixels.height as f32,
-            ),
+            origin: shown.origin - point(across * left, down * top),
+            size: size(across * width, down * height),
         };
-        let result = window.paint_image(shown, whole, Default::default(), pixels, 0, false);
+        let result = window.with_element_opacity(self.opacity, |window| {
+            window.paint_image(shown, whole, Default::default(), pixels, 0, false)
+        });
         if let Err(error) = result {
             log::debug!("an image was not painted: {error}");
         }
