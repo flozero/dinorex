@@ -143,6 +143,10 @@ impl Dialer {
         lock(&self.way).clone()
     }
 
+    pub fn is_plain_http(&self) -> bool {
+        matches!(&*lock(&self.way), Some(Way::Web(site)) if !site.secure)
+    }
+
     /// Stops what the way needs, such as `ssh`.
     pub async fn hang_up(&self) {
         match &self.road {

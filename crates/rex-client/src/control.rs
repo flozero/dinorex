@@ -152,6 +152,11 @@ pub(crate) async fn connect(
 
 async fn greet(shared: &Arc<Shared>, hello: &Hello) -> Result<(Socket, Welcome)> {
     let mut socket = shared.dialer.open_control(shared).await?;
+    let mut hello = hello.clone();
+    if shared.dialer.is_plain_http() {
+        // Another computer can have the address now: nothing proves that it is the same server.
+        hello.token = None;
+    }
     socket
         .send(Message::text(hello.to_text()))
         .await
