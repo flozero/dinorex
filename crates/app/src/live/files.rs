@@ -102,7 +102,7 @@ impl Keyboard<'_> {
             .workspace(0, |workspace, _, cx| workspace.terminal(cx).unwrap())
     }
 
-    /// The files that the desktop carries for the app.
+    /// The files that the desktop has carried for the app, in all its drags.
     fn carried(&mut self) -> Vec<PathBuf> {
         let files = self.app.workspace(0, |_, window, _| window.dragged_files());
         files.into_iter().map(|(path, _)| path).collect()
@@ -294,6 +294,60 @@ fn a_file_dragged_from_another_computer_is_copied_first(cx: &mut TestAppContext)
     test.drop_files(&carried);
     let text = test.text();
     assert_eq!(text.trim(), format!("{home}/apple.txt"));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn each_drag_gives_the_file_of_now(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    let home = test.home();
+    test.open_type(BROWSER, "tab", json!({ "working_dir": home }));
+    test.shows("apple.txt");
+    let mut drag = |text: &str| {
+        std::fs::write(Path::new(&home).join("apple.txt"), text).unwrap();
+        test.press_line("apple.txt");
+        test.move_away();
+        test.app.rest();
+        let copy = test.carried().pop().unwrap();
+        test.release();
+        (std::fs::read_to_string(&copy).unwrap(), copy)
+    };
+    let (first, copy) = drag("one");
+    // Someone writes in the first copy.
+    std::fs::write(&copy, "mine").unwrap();
+    let (second, _) = drag("two");
+    assert_eq!((first.as_str(), second.as_str()), ("one", "two"));
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "mine");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_drag_ends_with_its_window(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    let home = test.home();
+    test.open_type(BROWSER, "tab", json!({ "working_dir": home }));
+    test.shows("apple.txt");
+    let screen = test.screen();
+    let row = |name: &str| screen.lines().position(|line| line.contains(name)).unwrap();
+    let rows = [row("apple.txt"), row("banana.txt")];
+    test.app.workspace(0, |workspace, window, cx| {
+        let place = crate::files::Place::current(workspace, cx).unwrap();
+        let rex = workspace.core().read(cx).rex().clone();
+        let under = |row: usize| {
+            let (x, y) = (4, row as u16);
+            rex.drag(&place.session, &place.block, Cell { x, y })
+        };
+        let items = rows.map(|row| under(row).wait().unwrap()).concat();
+        assert_eq!(items.len(), 2);
+        workspace.drag_out(place, items, window, cx);
+        window.remove_window();
+    });
+    test.app.rest();
+    let copies = test.app.cx.update(|cx| crate::files::copies(cx).clone());
+    let is_copying = copies.read_with(test.app.cx, |copies, _| !copies.running().is_empty());
+    assert!(!is_copying);
+    let drags = std::fs::read_dir(test.folder().join("copies/drags")).unwrap();
+    assert_eq!(drags.count(), 0);
 }
 
 fn look_at_links(same_computer: bool, cx: &mut TestAppContext) {

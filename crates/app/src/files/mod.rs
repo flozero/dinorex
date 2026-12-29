@@ -3,12 +3,13 @@
 //! - `copies.rs`: the copies on their way, how far they are, and how to stop them.
 //! - `bring.rs`: from the server to this computer.
 //! - `send.rs`: from this computer to a folder of the server.
-//! - `drag.rs`: out of a file browser.
+//! - `drag.rs`: out of a file browser. `drag_cache.rs`: the copies that this leaves.
 //! - `page.rs`: Open File, and Download File.
 
 mod bring;
 mod copies;
 mod drag;
+mod drag_cache;
 mod page;
 mod places;
 mod send;
