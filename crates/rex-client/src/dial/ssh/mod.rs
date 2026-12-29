@@ -241,7 +241,11 @@ impl Running {
                         end = last_end.min(end + SILENCE);
                         continue;
                     }
-                    return Err(Error::Unreachable("no answer in time".into()));
+                    let said = clean(&lock(&self.said));
+                    return Err(match !is_in && has_link(&said) {
+                        true => Error::NotSignedIn { said },
+                        false => Error::Unreachable("no answer in time".into()),
+                    });
                 }
             }
         }
@@ -275,6 +279,9 @@ impl Running {
         if !is_in && code == Some(255) && (asked || is_refusal(&said)) {
             return Error::Denied { said };
         }
+        if !is_in && has_link(&said) {
+            return Error::NotSignedIn { said };
+        }
         Error::Program {
             program: "ssh",
             said,
@@ -302,6 +309,11 @@ fn is_refusal(said: &str) -> bool {
     ]
     .iter()
     .any(|refusal| said.contains(refusal))
+}
+
+/// Whether the other side asked the user to sign in with a browser.
+pub(super) fn has_link(said: &str) -> bool {
+    said.contains("https://")
 }
 
 /// Keeps what `ssh` prints, and shows it while the user waits.

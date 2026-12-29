@@ -15,7 +15,7 @@ use tokio::time::{Instant, sleep, timeout};
 use super::Programs;
 use super::folder::PrivateFolder;
 use super::lines::Lines;
-use super::ssh::{clean, script::socket, tell};
+use super::ssh::{clean, has_link, script::socket, tell};
 use crate::address::PluginAddress;
 use crate::shared::Shared;
 use crate::{Error, Result};
@@ -142,10 +142,16 @@ impl Plugin {
         let output = process.stdout.take().ok_or(Error::Closed)?;
         let all = async { tokio::join!(listen(errors, shared), read(output), process.wait()) };
         let all = timeout(LONGEST_WAIT, all).await;
-        let (said, answer, status) =
-            all.map_err(|_| Error::Unreachable("no answer in time".into()))?;
+        let Ok((said, answer, status)) = all else {
+            let said = shared.model().state().way.said.clone();
+            return Err(match has_link(&said) {
+                true => Error::NotSignedIn { said },
+                false => Error::Unreachable("no answer in time".into()),
+            });
+        };
         match status?.success() {
             true => Ok(answer?),
+            false if has_link(&said) => Err(Error::NotSignedIn { said }),
             false => Err(failure(said)),
         }
     }

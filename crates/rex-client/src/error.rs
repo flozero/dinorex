@@ -20,6 +20,10 @@ pub enum Error {
     /// the user.
     #[error("ssh did not let you in")]
     Denied { said: String },
+    /// `ssh`, or the `rex` command, showed a link to sign in, and the user did not. Another attempt
+    /// would open another page: it waits for them.
+    #[error("you did not sign in")]
+    NotSignedIn { said: String },
     /// Not the server that the app expects. Nothing was sent to it, and nothing is before
     /// [`crate::Rex::expect`] says that it is the right one.
     #[error("another server answers at this address")]
@@ -97,7 +101,9 @@ impl Error {
     /// What another program said, for people.
     pub fn said(&self) -> Option<&str> {
         match self {
-            Error::Program { said, .. } | Error::Denied { said } => Some(said),
+            Error::Program { said, .. } | Error::Denied { said } | Error::NotSignedIn { said } => {
+                Some(said)
+            }
             _ => None,
         }
     }
@@ -111,6 +117,7 @@ impl Error {
                 | Error::Certificate(_)
                 | Error::HttpStatus(401 | 403)
                 | Error::Denied { .. }
+                | Error::NotSignedIn { .. }
                 | Error::OtherServer { .. }
                 | Error::NoRex
                 | Error::NoAutostart
@@ -128,6 +135,7 @@ impl Error {
                 | Error::Certificate(_)
                 | Error::Program { .. }
                 | Error::Denied { .. }
+                | Error::NotSignedIn { .. }
                 | Error::NoRex
                 | Error::NoAutostart
                 | Error::NotConnected

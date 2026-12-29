@@ -53,8 +53,8 @@ fn stuck(said: &str) -> Running {
     }
 }
 
-/// How long a connection waits for this `ssh`.
-async fn wait_of(said: &str) -> Duration {
+/// How long a connection waits for this `ssh`, and why it ends.
+async fn wait_of(said: &str) -> (u64, Error) {
     let mut running = stuck(said);
     let mut asking = Questions::listen(&running.folder.path().join("ask")).unwrap();
     let (place, _listener) = Place::new("ssh");
@@ -62,13 +62,24 @@ async fn wait_of(said: &str) -> Duration {
     let start = Instant::now();
     let longest = Duration::from_secs(3600);
     let end = timeout(longest, running.enter(&mut asking, &shared)).await;
-    assert!(matches!(end, Ok(Err(Error::Unreachable(_)))), "{end:?}");
-    start.elapsed()
+    let Ok(Err(error)) = end else {
+        panic!("{end:?}");
+    };
+    (start.elapsed().as_secs(), error)
 }
 
 #[tokio::test(start_paused = true)]
 async fn an_ssh_that_only_talks_has_an_end() {
-    assert_eq!(wait_of("").await.as_secs(), SILENCE.as_secs());
-    let told = wait_of("To sign in, visit https://login.example/a").await;
-    assert_eq!(told.as_secs(), PATIENCE.as_secs());
+    let (wait, error) = wait_of("").await;
+    assert_eq!(wait, SILENCE.as_secs());
+    assert!(!error.needs_user(), "{error:?}");
+    let (wait, error) = wait_of("Welcome").await;
+    assert_eq!(wait, PATIENCE.as_secs());
+    assert!(!error.needs_user(), "{error:?}");
+    let link = "To sign in, visit https://login.example/a";
+    let (wait, error) = wait_of(link).await;
+    assert_eq!(wait, PATIENCE.as_secs());
+    // Each attempt would show another link.
+    assert_eq!(error, Error::NotSignedIn { said: link.into() });
+    assert!(error.needs_user());
 }

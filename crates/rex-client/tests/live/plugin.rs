@@ -49,3 +49,28 @@ fn the_command_carries_the_address_of_a_plugin() {
     });
     assert!(!refused.rex.state().is_connected());
 }
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_sign_in_left_undone_waits_for_the_user() {
+    let far = Server::start();
+    let script = "#!/bin/sh\necho x >> tries\necho 'visit https://login.example/a' >&2\nexit 1\n";
+    let script = script.replace("tries", &far.folder.join("tries").display().to_string());
+    far.program("rex-without-user", &script);
+    let client = Client::start(Options {
+        address: Address::read("foo://studio").unwrap(),
+        programs: Programs {
+            rex: far.folder.join("rex-without-user"),
+            ..Programs::default()
+        },
+        same_computer: false,
+        ..Options::default()
+    });
+    client.wait("the end", |state| {
+        matches!(&state.connection, ConnectionState::Failed(Error::NotSignedIn { said })
+            if said.contains("login.example"))
+    });
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let tries = std::fs::read_to_string(far.folder.join("tries")).unwrap();
+    assert_eq!(tries.lines().count(), 1);
+}
