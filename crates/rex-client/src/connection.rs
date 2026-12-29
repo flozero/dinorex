@@ -24,9 +24,9 @@ use crate::{Error, Result};
 pub(crate) async fn run(shared: Arc<Shared>, options: Options, mut closing: watch::Receiver<bool>) {
     let mut session = Serving {
         shared: shared.clone(),
-        options,
         token: None,
-        backoff: Backoff::default(),
+        backoff: Backoff::new(options.waits),
+        options,
         owned: Vec::new(),
     };
     while !*closing.borrow_and_update() {
@@ -108,7 +108,8 @@ impl Serving {
                 Error::Closed
             }
         };
-        self.backoff.connected_for(start.elapsed());
+        let is_here = self.options.same_computer;
+        self.backoff.connected_for(start.elapsed(), is_here);
         end
     }
 

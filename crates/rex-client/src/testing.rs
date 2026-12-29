@@ -13,9 +13,10 @@ use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
 use tokio_tungstenite::tungstenite::http::header::SEC_WEBSOCKET_PROTOCOL;
 
 use crate::control;
-use crate::dial::{Dialer, Programs, Stream};
+use crate::dial::Stream;
 use crate::hello::Hello;
 use crate::outbox::Task;
+use crate::rex::Options;
 use crate::shared::{Link, Shared, Update};
 use crate::socket::Socket;
 
@@ -71,10 +72,10 @@ pub fn parts(place: &Place) -> Parts {
     let (outbox, tasks) = mpsc::unbounded_channel();
     let shared = Shared::new(
         Handle::current(),
-        Dialer::new(place.0.clone().into(), Programs::default()),
-        true,
-        Default::default(),
-        None,
+        &Options {
+            address: place.0.clone().into(),
+            ..Options::default()
+        },
         update_sender,
         outbox,
     );

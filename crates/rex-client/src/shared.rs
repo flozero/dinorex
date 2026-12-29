@@ -10,6 +10,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
+use crate::backoff::Waits;
 use crate::chain;
 use crate::control::{Answer, Control};
 use crate::dial::Dialer;
@@ -20,6 +21,7 @@ use crate::model::{Model, OpId};
 use crate::outbox::{Latest, Op, Task};
 use crate::peers::Peers;
 use crate::requests::{Perform, Prompt};
+use crate::rex::Options;
 use crate::socket::Socket;
 use crate::sound::Sounds;
 use crate::spec::{TermSize, Theme};
@@ -71,6 +73,7 @@ pub(crate) struct Shared {
     pub dialer: Dialer,
     /// The server and this client see the same files.
     pub same_computer: bool,
+    pub waits: Waits,
     pub peers: Peers,
     /// See [`crate::Options::expects`].
     pub expects: Mutex<Option<String>>,
@@ -116,20 +119,18 @@ pub(crate) struct Wish {
 impl Shared {
     pub fn new(
         runtime: Handle,
-        dialer: Dialer,
-        same_computer: bool,
-        peers: Peers,
-        expects: Option<String>,
+        options: &Options,
         updates: mpsc::UnboundedSender<Update>,
         outbox: mpsc::UnboundedSender<Task>,
     ) -> Self {
         Shared {
             runtime,
-            dialer,
-            same_computer,
-            peers,
-            expects: expects.into(),
-            vouched: AtomicBool::default(),
+            dialer: Dialer::new(options.address.clone(), options.programs.clone()),
+            same_computer: options.same_computer,
+            waits: options.waits,
+            peers: options.peers.clone(),
+            expects: options.expects.clone().into(),
+            vouched: options.vouched.into(),
             model: Mutex::default(),
             updates,
             change_queued: Arc::default(),

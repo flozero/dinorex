@@ -35,8 +35,14 @@ impl Client {
         })
     }
 
+    /// Many tests cut the connection many times: it comes back sooner than for a user.
     fn with(options: Options) -> Self {
-        let client = Self::start(options);
+        let waits = Waits {
+            first: Duration::from_millis(50),
+            longest: Duration::from_millis(250),
+            ..Waits::default()
+        };
+        let client = Self::start(Options { waits, ..options });
         client.wait("the connection", State::is_connected);
         client
     }

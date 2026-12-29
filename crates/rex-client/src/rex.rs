@@ -12,8 +12,9 @@ use tokio::runtime::Runtime;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::address::Address;
+use crate::backoff::Waits;
 use crate::chain::Step;
-use crate::dial::{Dialer, Programs, Way};
+use crate::dial::{Programs, Way};
 use crate::outbox::Task;
 use crate::peers::Peers;
 use crate::shared::{Shared, Update};
@@ -47,6 +48,7 @@ pub struct Options {
     pub vouched: bool,
     /// False for a client that never connects: it only stands for a server that is not connected.
     pub connects: bool,
+    pub waits: Waits,
     /// The newest revision to use. Lower it only to test what an older server gives.
     pub api_revision: u32,
 }
@@ -63,6 +65,7 @@ impl Default for Options {
             expects: None,
             vouched: false,
             connects: true,
+            waits: Waits::default(),
             api_revision: API_REVISION,
         }
     }
@@ -96,14 +99,10 @@ impl Rex {
         let (outbox, ops) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared::new(
             runtime.handle().clone(),
-            Dialer::new(options.address.clone(), options.programs.clone()),
-            options.same_computer,
-            options.peers.clone(),
-            options.expects.clone(),
+            &options,
             update_sender,
             outbox,
         ));
-        shared.vouched.store(options.vouched, Ordering::Relaxed);
         shared.peers.join(&shared);
         let (end, ended) = std::sync::mpsc::channel();
         runtime.spawn(outbox::run(shared.clone(), ops));

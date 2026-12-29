@@ -250,6 +250,45 @@ fn closing_right_after_the_start_works() {
     }
 }
 
+/// With the waits of a user: they get longer for a host that closes at once, not on a bad network.
+#[test]
+#[ignore = "needs the rex command"]
+fn a_connection_that_worked_comes_back_soon() {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    let start = |same_computer| {
+        let client = Client::start(Options {
+            address: proxy.socket.as_path().into(),
+            same_computer,
+            ..Options::default()
+        });
+        client.wait("the connection", State::is_connected);
+        client
+    };
+    let cut = |client: &Client| {
+        proxy.cut();
+        let start = Instant::now();
+        client.wait("the loss", |state| !state.is_connected());
+        client.wait("the way back", State::is_connected);
+        start.elapsed()
+    };
+    let soon = Duration::from_secs(1);
+
+    let far = start(false);
+    let at_once: Vec<_> = (0..4).map(|_| cut(&far)).collect();
+    assert!(at_once[3] > 2 * soon - soon / 10, "{at_once:?}");
+    for _ in 0..2 {
+        std::thread::sleep(Waits::default().worked + soon / 10);
+        assert!(cut(&far) < soon);
+    }
+    drop(far);
+
+    let near = start(true);
+    for _ in 0..6 {
+        assert!(cut(&near) < soon);
+    }
+}
+
 /// The server pings after two minutes. Takes four: run it alone.
 #[test]
 #[ignore = "slow, and needs the rex command"]
@@ -313,24 +352,4 @@ fn a_reader_can_come_while_the_stream_opens() {
         starts_soon(&mut open());
         drop(first);
     }
-}
-
-#[test]
-#[ignore = "needs the rex command"]
-fn a_server_that_closes_at_once_is_asked_less_and_less() {
-    let server = Server::start();
-    let proxy = Proxy::start(&server);
-    let client = Client::connect(&proxy.socket);
-    let end = Instant::now() + Duration::from_secs(4);
-    let mut cuts = 0;
-    while Instant::now() < end {
-        if client.rex.state().is_connected() {
-            proxy.cut();
-            cuts += 1;
-            client.wait("the cut", |state| !state.is_connected());
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    // After 0.25 s, 0.5 s, 1 s, 2 s, then 4 s.
-    assert!((3..=5).contains(&cuts), "{cuts}");
 }

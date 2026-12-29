@@ -147,6 +147,7 @@ mod watchers;
 mod way;
 
 pub use address::{Address, AddressError, PluginAddress, SshAddress, WebAddress};
+pub use backoff::Waits;
 pub use calls::{BlockDetails, CurrentSize, Reopened};
 pub use catalog::{BlockAction, BlockType, Catalog, Needs};
 pub use dial::{Programs, answer_ssh};

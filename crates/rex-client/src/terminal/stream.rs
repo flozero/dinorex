@@ -32,14 +32,15 @@ pub(super) async fn run(
     mut readers: Readers,
 ) {
     let mut stream = Stream {
+        waits: Backoff::new(shared.waits),
         shared,
         session,
         block,
         place: None,
         is_taken: false,
-        waits: Backoff::default(),
         failures: 0,
         avoids_peer: false,
+        is_here: false,
     };
     while let End::Finished(error) = stream.read(&mut readers).await {
         // Someone who came too late to see anything of the stream may need another one: the
@@ -62,6 +63,8 @@ struct Stream {
     is_taken: bool,
     /// The straight way to the host of the terminal has just failed.
     avoids_peer: bool,
+    /// The last connection was with the server of this computer.
+    is_here: bool,
     /// The time between two attempts, whatever ended the last one.
     waits: Backoff,
     /// How many times in a row the server was there and the stream did not work.
@@ -116,7 +119,7 @@ impl Stream {
                     told = false;
                     let start = Instant::now();
                     let stop = self.pump(socket, readers).await;
-                    self.waits.connected_for(start.elapsed());
+                    self.waits.connected_for(start.elapsed(), self.is_here);
                     stop
                 }
                 // The place is still good: the server may only be slow to come back.
@@ -209,9 +212,13 @@ impl Stream {
             Some(way) if !self.avoids_peer => {
                 // Until it answers.
                 self.avoids_peer = true;
+                self.is_here = false;
                 socket::open(&way, "/api/data", TERMINAL_PROTOCOL, limits).await
             }
-            _ => shared.open_data(TERMINAL_PROTOCOL, limits).await,
+            _ => {
+                self.is_here = shared.same_computer;
+                shared.open_data(TERMINAL_PROTOCOL, limits).await
+            }
         }
     }
 
