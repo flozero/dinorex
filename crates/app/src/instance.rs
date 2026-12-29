@@ -1,29 +1,46 @@
 //! One dinorex per session: a second launch wakes the first one and stops.
+//!
+//! The second one connects to the socket of the first, and waits for a byte: a window is there.
+//! If the connection ends without it, the first one was stopping, and the second takes its place.
 
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use std::fs::File;
-use std::io;
+use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::{Duration, Instant};
+
+/// How long a launch waits for the first instance to answer or to stop.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 pub enum Instance {
     First(Launches),
     AlreadyRunning,
 }
 
+/// Another launch of dinorex, which waits to hear that a window is there.
+pub struct Launch(UnixStream);
+
+impl Launch {
+    pub fn answer(mut self) {
+        // It fails only when the other one no longer waits.
+        let _ = self.0.write_all(b"\n");
+    }
+}
+
 /// The later launches of dinorex.
 pub struct Launches {
-    receiver: UnboundedReceiver<()>,
+    receiver: UnboundedReceiver<Launch>,
     /// Held for as long as the app runs. The system frees it after a crash.
     _lock: Option<File>,
 }
 
 impl Launches {
-    /// Waits for the next launch. False when there will be none.
-    pub async fn next(&mut self) -> bool {
-        self.receiver.next().await.is_some()
+    /// Waits for the next launch. `None` when there will be none.
+    pub async fn next(&mut self) -> Option<Launch> {
+        self.receiver.next().await
     }
 }
 
@@ -49,14 +66,19 @@ fn no_launches() -> Launches {
 fn claim_in(folder: &Path) -> io::Result<Instance> {
     let socket = folder.join("dinorex.sock");
     let lock = File::create(folder.join("dinorex.lock"))?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(std::fs::TryLockError::WouldBlock) => {
-            // Connecting is the whole message. It fails only while the first one starts or stops.
-            let _ = UnixStream::connect(socket);
-            return Ok(Instance::AlreadyRunning);
+    let end = Instant::now() + PATIENCE;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock) => {
+                if wake(&socket).is_ok() || Instant::now() > end {
+                    return Ok(Instance::AlreadyRunning);
+                }
+                // The first one starts or stops.
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(std::fs::TryLockError::Error(error)) => return Err(error),
         }
-        Err(std::fs::TryLockError::Error(error)) => return Err(error),
     }
 
     // Left by an instance that crashed: the lock says that nobody listens.
@@ -67,7 +89,9 @@ fn claim_in(folder: &Path) -> io::Result<Instance> {
     let (sender, receiver) = unbounded();
     thread::spawn(move || {
         for connection in listener.incoming() {
-            if connection.is_ok() && sender.unbounded_send(()).is_err() {
+            if let Ok(connection) = connection
+                && sender.unbounded_send(Launch(connection)).is_err()
+            {
                 break;
             }
         }
@@ -76,6 +100,13 @@ fn claim_in(folder: &Path) -> io::Result<Instance> {
         receiver,
         _lock: Some(lock),
     }))
+}
+
+/// Asks the first instance for a window, and waits for its answer.
+fn wake(socket: &Path) -> io::Result<()> {
+    let mut first = UnixStream::connect(socket)?;
+    first.set_read_timeout(Some(PATIENCE))?;
+    first.read_exact(&mut [0])
 }
 
 #[cfg(test)]
@@ -93,13 +124,20 @@ mod tests {
         let Instance::First(mut launches) = claim_in(&folder).unwrap() else {
             panic!("nothing runs yet");
         };
-        let second = claim_in(&folder).unwrap();
-        assert!(matches!(second, Instance::AlreadyRunning));
-        assert!(block_on(launches.next()));
+        let claim = || {
+            let folder = folder.clone();
+            thread::spawn(move || claim_in(&folder).unwrap())
+        };
+        let second = claim();
+        block_on(launches.next()).unwrap().answer();
+        assert!(matches!(second.join().unwrap(), Instance::AlreadyRunning));
 
+        // The first one has no window any more, and has not stopped yet.
+        let third = claim();
+        drop(block_on(launches.next()).unwrap());
+        thread::sleep(Duration::from_millis(50));
         drop(launches);
-        let third = claim_in(&folder).unwrap();
-        assert!(matches!(third, Instance::First(_)));
+        assert!(matches!(third.join().unwrap(), Instance::First(_)));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

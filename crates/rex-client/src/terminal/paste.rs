@@ -56,9 +56,8 @@ async fn send(shared: &Shared, session: &SessionId, block: &BlockId, text: Strin
         .await?;
     let dropped: Dropped = parse("drop", answer.payload)?;
     for wanted in dropped.send {
-        let control = shared.link()?.control;
         let data = wanted.data.as_str();
-        let hello = ticket::ask(&control, session, block.as_str(), data, BYTES_PROTOCOL).await?;
+        let hello = ticket::ask(shared, session, block.as_str(), data, BYTES_PROTOCOL).await?;
         upload(shared, hello, &text).await?;
     }
     Ok(())

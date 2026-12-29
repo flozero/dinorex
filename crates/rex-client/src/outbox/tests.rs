@@ -94,6 +94,7 @@ async fn a_key_held_back_does_not_go_to_a_later_connection() {
     let sent = timeout(SOON, read(&mut second)).await.unwrap();
     assert_eq!(sent["payload"]["block_id"], "block:2");
     let failed = Update::Failed {
+        id: 2,
         action: "block.event".into(),
         error: Error::NotConnected,
     };

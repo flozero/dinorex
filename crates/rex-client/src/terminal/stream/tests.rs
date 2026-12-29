@@ -5,6 +5,7 @@ use tokio_tungstenite::tungstenite::Error as WsError;
 
 use super::super::readers::Door;
 use super::*;
+use crate::outbox;
 use crate::testing::{Parts, Place, accept, connect, parts, read};
 
 const SOON: std::time::Duration = std::time::Duration::from_secs(5);
@@ -45,7 +46,8 @@ fn is_clean_close(message: Option<Result<Message, WsError>>) -> bool {
 #[tokio::test]
 async fn a_dropped_stream_always_says_goodbye() {
     let (place, listener) = Place::new("dropped");
-    let Parts { shared, .. } = parts(&place);
+    let Parts { shared, tasks, .. } = parts(&place);
+    tokio::spawn(outbox::run(shared.clone(), tasks));
     let mut control = connect(&shared, &listener).await;
     for _ in 0..30 {
         let reader = start(&shared);
@@ -59,7 +61,8 @@ async fn a_dropped_stream_always_says_goodbye() {
 #[tokio::test]
 async fn a_closed_client_ends_its_streams() {
     let (place, listener) = Place::new("ended");
-    let Parts { shared, .. } = parts(&place);
+    let Parts { shared, tasks, .. } = parts(&place);
+    tokio::spawn(outbox::run(shared.clone(), tasks));
     let mut control = connect(&shared, &listener).await;
     let mut reader = start(&shared);
     let mut stream = serve_stream(&mut control, &listener).await;

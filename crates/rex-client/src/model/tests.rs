@@ -453,3 +453,23 @@ fn a_new_connection_forgets_what_ended_during_the_cut() {
     let status = &state.blocks[&block("block:1")];
     assert_eq!((status.title.as_str(), &status.progress), ("mine", &None));
 }
+
+#[test]
+fn a_session_is_settled_once_the_server_has_every_change() {
+    let mut test = Test::new(view(1, &["a"], "a"));
+    assert!(test.shown().settled);
+    test.change(1, Change::CloseWindow(window("w1")));
+    assert!(!test.shown().settled);
+    test.confirm(1, 2);
+    assert!(!test.shown().settled, "the view does not have it yet");
+    test.model.set_view(view(2, &["a"], "a"));
+    assert!(test.shown().settled);
+
+    // The view can come before the answer: the app must hear of the answer too.
+    test.change(2, Change::CloseWindow(window("w1")));
+    test.model.set_view(view(3, &["a"], "a"));
+    assert!(!test.shown().settled);
+    test.confirm(2, 3);
+    assert!(test.model.publish());
+    assert!(test.shown().settled);
+}

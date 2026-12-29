@@ -39,8 +39,14 @@ pub(super) async fn run(
         waits: Backoff::default(),
         failures: 0,
     };
-    if let End::Finished(error) = stream.read(&mut readers).await {
-        readers.finish(TerminalOutput::Ended(error)).await;
+    while let End::Finished(error) = stream.read(&mut readers).await {
+        // Someone who came too late to see anything of the stream may need another one: the
+        // terminal can be back already.
+        if !readers.let_in() {
+            readers.finish(TerminalOutput::Ended(error)).await;
+            return;
+        }
+        stream.place = None;
     }
 }
 
@@ -185,11 +191,11 @@ impl Stream {
     /// The right to open a new stream. Waits for the control connection.
     async fn ticket(&self) -> Result<Vec<u8>> {
         let block = self.shared.real_id(self.block.as_str()).await?;
-        let link = self.shared.wait_link().await?;
-        let ready = lock(&self.shared.tickets).take(&block);
+        self.shared.wait_link().await?;
+        let ready = lock(&self.shared.tickets).take(&self.session, &block);
         match ready {
             Some(hello) => Ok(hello),
-            None => ticket::ask_output(&link.control, &self.session, &block).await,
+            None => ticket::ask_output(&self.shared, &self.session, &block).await,
         }
     }
 

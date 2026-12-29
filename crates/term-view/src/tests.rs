@@ -11,6 +11,7 @@ use gpui::{
 use rex_client::{BlockId, Input, MouseAction, Options, Rex, SessionId, TerminalOutput};
 use tokio::sync::mpsc::Sender;
 
+use crate::leader::{leader, set_leader};
 use crate::{TerminalEvent, TerminalView};
 
 const LEFT: MouseButton = MouseButton::Left;
@@ -467,4 +468,24 @@ fn a_script_opens_only_after_a_warning(cx: &mut TestAppContext) {
         column: None,
     };
     assert_eq!(side.opened(), [target]);
+}
+
+#[gpui::test]
+fn a_hidden_terminal_takes_its_size_back_when_it_shows(cx: &mut TestAppContext) {
+    let ([left, right], cx) = open(["left", "right"], cx);
+    let show = |visible: bool, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let view = right.view.clone();
+            view.update(cx, |view, cx| view.set_visible(visible, window, cx));
+        });
+        cx.run_until_parked();
+    };
+    let block = BlockId::new("right");
+    cx.update(|window, _| window.activate_window());
+    show(false, cx);
+    // Another window shows the same block meanwhile.
+    cx.update(|_, cx| set_leader(&block, left.view.downgrade(), cx));
+    show(true, cx);
+    let leads = cx.update(|_, cx| leader(&block, cx) == Some(right.view.clone()));
+    assert!(leads);
 }

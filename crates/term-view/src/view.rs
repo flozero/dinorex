@@ -222,6 +222,8 @@ impl TerminalView {
         self.visible = visible;
         self.terminal.set_visible(visible);
         if visible {
+            // Another window can have taken the block meanwhile: the next drawing claims it.
+            self.grid = None;
             // A hidden terminal says nothing.
             self.wait_for_output(cx);
         } else {

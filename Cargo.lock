@@ -1390,6 +1390,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "rex-client",
+ "rustix",
  "serde",
  "serde_json",
  "wayland-client",

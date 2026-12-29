@@ -10,17 +10,30 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 pub type Screen = u64;
 
 #[derive(Default)]
-pub struct Screens(HashMap<BlockId, Screen>);
+pub struct Screens {
+    seen: HashMap<BlockId, Screen>,
+    /// The run of the server they come from.
+    server: Option<String>,
+}
 
 impl Screens {
     /// True when the user has not seen what the screen shows now.
     pub fn is_news(&self, block: &BlockId, now: Screen) -> bool {
-        now != 0 && self.0.get(block) != Some(&now)
+        now != 0 && self.seen.get(block) != Some(&now)
     }
 
     pub fn update(&mut self, state: &State) {
         let exists = |block: &BlockId| state.session_of(block).is_some();
-        self.0.retain(|block, _| exists(block));
+        self.seen.retain(|block, _| exists(block));
+    }
+
+    /// True once for each run of the server: what is written there is new to nobody.
+    pub fn starts_over(&mut self, state: &State) -> bool {
+        let Some(server) = state.server.as_ref().filter(|_| state.is_connected()) else {
+            return false;
+        };
+        let instance = Some(server.instance_id.clone());
+        std::mem::replace(&mut self.server, instance.clone()) != instance
     }
 }
 
@@ -44,14 +57,14 @@ impl Core {
             cx.spawn(async move |core, cx| {
                 if let Some(now) = now.await {
                     // It fails only when the app is closing.
-                    let _ = core.update(cx, |core, _| core.screens.0.insert(block, now));
+                    let _ = core.update(cx, |core, _| core.screens.seen.insert(block, now));
                 }
             })
             .detach();
         }
     }
 
-    /// What was written before the connection is not news.
+    /// What was written before the first connection is not news.
     pub(super) fn saw_everything(&mut self, cx: &mut Context<Self>) {
         let sessions = self.state.sessions.iter();
         let windows = sessions.flat_map(|session| &session.windows);
@@ -87,7 +100,7 @@ mod tests {
         let mut screens = Screens::default();
         assert!(screens.is_news(&block, screen("$ make\ndone")));
         assert!(!screens.is_news(&block, screen("  \n ")));
-        screens.0.insert(block.clone(), screen("$ make"));
+        screens.seen.insert(block.clone(), screen("$ make"));
         assert!(screens.is_news(&block, screen("$ make\ndone")));
         assert!(!screens.is_news(&block, screen("$ ma\nke")));
     }

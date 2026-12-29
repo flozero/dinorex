@@ -108,6 +108,7 @@ impl Entry {
             return;
         };
         let mut session = base.clone();
+        session.settled = self.pending.is_empty();
         for pending in &self.pending {
             pending.change.apply(&mut session, &self.recent);
         }

@@ -85,12 +85,14 @@ impl Closing {
         }
     }
 
-    /// Every tab of a session is the session.
+    /// Every tab of a session is the session. Not while a change waits for the server: a tab that
+    /// is on its way to another session may come back.
     fn or_session(self, session: &Session) -> Self {
         let Self::Tabs(id, tabs) = &self else {
             return self;
         };
-        match session.windows.iter().all(|tab| tabs.contains(&tab.id)) {
+        let all = session.windows.iter().all(|tab| tabs.contains(&tab.id));
+        match all && session.settled {
             true => Self::Session(id.clone()),
             false => self,
         }
@@ -116,21 +118,28 @@ impl Closing {
 
 impl Workspace {
     /// Closes these things, after a question if something would be lost. Asked again while the
-    /// question is open, it is the answer.
+    /// question is on screen, it is the answer.
     pub fn ask_close(&mut self, closing: Closing, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(card) = self.close_card() {
-            let asked = card.read(cx).closing().clone();
-            self.close_popup(window, cx);
-            return self.close(asked, cx);
-        }
+        self.asking = None;
         let Some(session) = self.find(closing.session(), cx) else {
             return;
         };
         if closing.count() == 0 {
             return;
         }
-        let closing = closing.known(self.core.read(cx).rex());
-        let closing = closing.or_tab(&session);
+        let rex = self.core.read(cx).rex().clone();
+        let closing = closing.known(&rex).or_tab(&session);
+        if let Some(card) = self.close_card() {
+            let card = card.read(cx);
+            let is_same = card.closing().clone().known(&rex) == closing;
+            if is_same && !card.is_visible() {
+                return;
+            }
+            self.close_popup(window, cx);
+            if is_same {
+                return self.close(closing, cx);
+            }
+        }
         let when = Settings::get(cx).confirm_close;
         if when == ConfirmClose::Never {
             return self.close(closing, cx);
@@ -140,7 +149,7 @@ impl Workspace {
         let core = self.core.clone();
         let concerns = core.update(cx, |core, cx| core.concerns(&ids, cx));
         if !concerns.is_empty() || when == ConfirmClose::Always {
-            return self.open_question(closing, concerns, window, cx);
+            return self.open_question(closing, concerns, cx);
         }
         let hidden = blocks.into_iter().filter(|(_, shown)| !shown);
         let hidden: Vec<_> = hidden.map(|(block, _)| block).collect();
@@ -148,30 +157,31 @@ impl Workspace {
             return self.close(closing, cx);
         }
         let unseen = core.update(cx, |core, cx| core.unseen(&hidden, cx));
-        cx.spawn_in(window, async move |this, cx| {
+        self.asking = Some(cx.spawn(async move |this, cx| {
             let concerns = unseen.await;
             // It fails only when the window has closed.
-            let _ = this.update_in(cx, |this, window, cx| match concerns.is_empty() {
+            let _ = this.update(cx, |this, cx| match concerns.is_empty() {
                 true => this.close(closing, cx),
-                false => this.open_question(closing, concerns, window, cx),
+                false => this.open_question(closing, concerns, cx),
             });
-        })
-        .detach();
+        }));
     }
 
-    fn open_question(
-        &mut self,
-        closing: Closing,
-        concerns: Vec<Concern>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// The user has gone on to something else.
+    pub fn cancel_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.asking = None;
+        if self.close_card().is_some() {
+            self.close_popup(window, cx);
+        }
+    }
+
+    fn open_question(&mut self, closing: Closing, concerns: Vec<Concern>, cx: &mut Context<Self>) {
         self.asked = closing.first().map(|named| (named, Target::default()));
         let target = self.asked.as_ref().map(|(_, target)| target.clone());
         let workspace = cx.entity();
         let card = cx.new(|cx| {
             let target = target.unwrap_or_default();
-            CloseCard::new(workspace, closing, concerns, target, window, cx)
+            CloseCard::new(workspace, closing, concerns, target, cx)
         });
         self.open_popup(Popup::Close(card), cx);
     }
@@ -196,10 +206,10 @@ impl Workspace {
             false => closing,
         };
         let core = self.core.clone();
-        let closed = core.update(cx, |core, cx| match &closing {
+        let closed: Vec<u64> = core.update(cx, |core, cx| match &closing {
             Closing::Panes(id, panes) => {
                 let close = |pane| core.act(cx, |rex| rex.close_block(id, pane, undo));
-                panes.iter().filter_map(close).count()
+                panes.iter().filter_map(close).collect()
             }
             Closing::Tabs(id, tabs) => {
                 let active = session.active_window.as_ref();
@@ -207,17 +217,18 @@ impl Workspace {
                 active_last(tabs, active)
                     .into_iter()
                     .filter_map(close)
-                    .count()
+                    .collect()
             }
             Closing::Session(id) => {
                 let close = core.act(cx, |rex| rex.close_session(id, undo));
-                close.iter().count()
+                close.into_iter().collect()
             }
         });
-        if closed == 0 || undo.is_zero() {
+        if closed.is_empty() || undo.is_zero() {
             return;
         }
-        core.update(cx, |core, _| core.note_closed(closed));
+        core.update(cx, |core, cx| core.note_closed(&session.id, closed, cx));
+        self.undoable = core.read(cx).last_close();
         let workspace = cx.weak_entity();
         let notice = Notice::new(NoticeKind::Info, format!("{name} Closed"))
             .about(CLOSED)
@@ -231,11 +242,18 @@ impl Workspace {
         self.notify(notice, cx);
     }
 
+    /// Undo brings back the last thing closed in any window. An older notice must not offer it.
+    pub(super) fn drop_old_undo(&mut self, cx: &mut Context<Self>) {
+        if self.undoable.is_some() && self.undoable != self.core.read(cx).last_close() {
+            self.undoable = None;
+            self.notices
+                .update(cx, |notices, cx| notices.dismiss_topic(CLOSED, cx));
+        }
+    }
+
     /// Brings back what was closed last, and shows it here. Its programs never stopped.
     pub fn undo_close(&mut self, cx: &mut Context<Self>) {
         let replies = self.core.update(cx, |core, cx| core.undo_close(cx));
-        self.notices
-            .update(cx, |notices, cx| notices.dismiss_topic(CLOSED, cx));
         cx.spawn(async move |this, cx| {
             let mut last = None;
             for reply in replies {
@@ -286,11 +304,14 @@ impl Workspace {
         self.ask_close(closing, window, cx);
     }
 
-    /// Closes the current pane. A window without any pane closes itself.
+    /// Closes the current pane. A window without any tab closes itself.
     pub fn close_current_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.current_pane(cx) {
-            Some((session, block)) => self.close_pane(&session, &block, window, cx),
-            None => window.remove_window(),
+        let session = self.session(cx);
+        if let Some((session, block)) = self.current_pane(cx) {
+            self.close_pane(&session, &block, window, cx);
+        } else if session.is_none_or(|session| session.windows.is_empty()) {
+            // A tab that has just opened may not be on screen yet.
+            window.remove_window();
         }
     }
 
@@ -317,6 +338,24 @@ fn active_last<'a>(tabs: &'a [WindowId], active: Option<&WindowId>) -> Vec<&'a W
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::{self, TestApp, showing};
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    #[ignore = "needs the rex command"]
+    fn a_window_closes_only_without_any_tab(cx: &mut TestAppContext) {
+        let server = live::Server::start();
+        let rex = TestApp::other(&server);
+        let (session, _) = live::session(&rex, 1);
+        let mut app = TestApp::open(&server.socket(), vec![showing(&session)], cx);
+        app.rest();
+        // As when the state has the id of a new tab before the answer that tells it.
+        app.workspace(0, |workspace, window, cx| {
+            workspace.tab = Some(WindowId::new("pending:window:0"));
+            workspace.close_current_pane(window, cx);
+        });
+        assert_eq!(app.window_count(), 1);
+    }
 
     #[test]
     fn the_active_tab_closes_last() {
