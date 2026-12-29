@@ -49,7 +49,7 @@ impl Prompt {
         let text = match self {
             Prompt::Paste(text) => text.replace('\r', "\n"),
             Prompt::Link(target) | Prompt::Program(target) => {
-                return vec![target_text(target).into()];
+                return target_details(target);
             }
             Prompt::ReadClipboard(request) => {
                 return request.program().map(Into::into).into_iter().collect();
@@ -72,6 +72,18 @@ impl Prompt {
         }
         shown
     }
+}
+
+/// A file has its name first: the end of a long line is cut.
+fn target_details(target: &Target) -> Vec<SharedString> {
+    if let Target::File { path, .. } = target
+        && let (Some(name), Some(folder)) = (path.file_name(), path.parent())
+    {
+        let name = name.to_string_lossy().into_owned();
+        let folder = folder.to_string_lossy().into_owned();
+        return vec![name.into(), folder.into()];
+    }
+    vec![target_text(target).into()]
 }
 
 impl TerminalView {
@@ -201,6 +213,17 @@ mod tests {
         assert_eq!(details.len(), 7);
         assert_eq!(details[0], "line 1");
         assert_eq!(details[6], "… 4 more");
+    }
+
+    #[test]
+    fn the_name_of_a_file_is_not_cut() {
+        let target = Target::File {
+            path: "/a/long/folder/run.sh".into(),
+            line: None,
+            column: None,
+        };
+        let details = Prompt::Program(target).details();
+        assert_eq!(details, ["run.sh", "/a/long/folder"]);
     }
 
     #[test]
