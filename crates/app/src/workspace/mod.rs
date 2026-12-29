@@ -139,6 +139,13 @@ impl Workspace {
             fullscreen: remembered.fullscreen,
             remembered,
         };
+        // A click beside the terminals, such as on a tab or a header, focuses the whole window.
+        cx.on_focus(&this.focus, window, |this, window, cx| {
+            if this.keyboard.is_some() {
+                this.take_focus(window, cx);
+            }
+        })
+        .detach();
         this.take_focus(window, cx);
         this.follow(window, cx);
         this
