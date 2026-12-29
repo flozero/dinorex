@@ -31,9 +31,21 @@ pub struct Process {
     pub argv0: Option<String>,
     pub script: Option<String>,
     pub cwd: Option<String>,
+    pub user_id: Option<u32>,
+    pub user: Option<String>,
 }
 
 impl Process {
+    /// Who runs the process, when it is not the user of this app, as with sudo. A server on this
+    /// machine always runs as that user.
+    pub fn other_user(&self) -> Option<String> {
+        let id = self.user_id?;
+        if id == rustix::process::getuid().as_raw() {
+            return None;
+        }
+        Some(self.user.clone().unwrap_or_else(|| id.to_string()))
+    }
+
     /// The text that names the process best.
     pub fn label(&self) -> &str {
         let better = self.script.as_deref().or(self.argv0.as_deref());

@@ -76,6 +76,7 @@ mod events;
 mod hello;
 mod ids;
 mod input;
+mod json;
 mod layout;
 mod model;
 mod news;

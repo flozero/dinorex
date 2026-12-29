@@ -247,7 +247,7 @@ fn receive(
     waiting: &mut HashMap<String, Call>,
     events: &mpsc::UnboundedSender<Numbered>,
 ) {
-    let Ok(message) = serde_json::from_str::<Incoming>(text) else {
+    let Ok(message) = crate::json::read::<Incoming>(text) else {
         log::warn!("control: skipped an unreadable message");
         return;
     };
