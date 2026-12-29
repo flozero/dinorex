@@ -75,12 +75,12 @@ impl<T: ReceiveData> DataOffer<T> {
         self.mime_types.push(mime_type)
     }
 
-    fn has_mime_type(&self, mime_type: &str) -> bool {
+    pub fn has_mime_type(&self, mime_type: &str) -> bool {
         self.mime_types.iter().any(|t| t == mime_type)
     }
 
     /// Asks the other program to write its data in a pipe.
-    fn request(&self, connection: &Connection, mime_type: &str) -> FileDescriptor {
+    pub fn request(&self, connection: &Connection, mime_type: &str) -> FileDescriptor {
         let pipe = Pipe::new().unwrap();
         self.inner.receive_data(mime_type.to_string(), unsafe {
             BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
@@ -96,6 +96,19 @@ impl<T: ReceiveData> DataOffer<T> {
         read_pipe(self.request(connection, mime_type))
     }
 
+    /// HERDR (dinorex): what a drop of this gives: files, then text, then an image.
+    pub fn drop_mime_type(&self) -> Option<String> {
+        if self.has_mime_type(FILE_LIST_MIME_TYPE) {
+            return Some(FILE_LIST_MIME_TYPE.to_string());
+        }
+        let image = || {
+            let mut formats = ImageFormat::iter().map(|format| format.mime_type());
+            formats.find(|mime_type| self.has_mime_type(mime_type))
+        };
+        let text = self.text_mime_type().map(String::as_str);
+        text.or_else(image).map(str::to_string)
+    }
+
     fn text_mime_type(&self) -> Option<&String> {
         self.mime_types.iter().find(|&mime_type| {
             ALLOWED_TEXT_MIME_TYPES
@@ -105,7 +118,7 @@ impl<T: ReceiveData> DataOffer<T> {
     }
 
     /// HERDR (dinorex): asks for the text, or else for an image, without waiting for it.
-    fn start_reading(&self, connection: &Connection) -> Reading {
+    pub fn start_reading(&self, connection: &Connection) -> Reading {
         if let Some(mime_type) = self.text_mime_type() {
             let fd = self.request(connection, mime_type);
             return Box::new(move || text_item(read_pipe(fd)?));

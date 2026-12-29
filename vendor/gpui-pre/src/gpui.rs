@@ -62,6 +62,7 @@ mod text_system;
 mod util;
 mod view;
 mod window;
+mod window_drag;
 
 #[cfg(feature = "profiler")]
 mod debug_overlay;
@@ -140,6 +141,7 @@ pub use path_builder::*;
 pub(crate) use path_winding::*;
 pub use platform::*;
 pub use profiler::*;
+pub use window_drag::DragPicture;
 pub use raw_key::{RawKey, raw_key, set_raw_key};
 pub use refineable::*;
 pub use scene::*;

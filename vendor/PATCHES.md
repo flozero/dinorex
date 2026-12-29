@@ -18,9 +18,9 @@ To upgrade a crate later, import the new pristine tarball and replay only the `f
 
 | Crate | Path | Base Version | Patches | Notes |
 | --- | --- | --- | ---: | --- |
-| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 17 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
+| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 18 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
 | `gpui-pre-wgpu` | `vendor/gpui-pre-wgpu` | `0.3.14` | 6 | Updated `0.3.8 -> 0.3.14` |
-| `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 12 | Updated `0.3.8 -> 0.3.14` |
+| `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 13 | Updated `0.3.8 -> 0.3.14` |
 | `gpui-pre-apple` | `vendor/gpui-pre-apple` | `0.3.14` | 5 | Updated `0.3.8 -> 0.3.14` (A1 narrowed; A3 moved from `gpui-pre-macos`; A4 backports zed `#67486` `CADisplayLink`; A5 adds the activity check for M11) |
 | `gpui-pre-macos` | `vendor/gpui-pre-macos` | `0.3.14` | 9 | Updated `0.3.8 -> 0.3.14` (M1 dropped; M2 narrowed to macOS <= 13; M6 moved to A3; M8 added for Rust 1.95.0; M9 keeps `Selection` blur below macOS 26; M10 backports zed `#67486` `CADisplayLink`; M11 draws `CADisplayLink` ticks from the main queue) |
 | `gpui-pre-windows` | `vendor/gpui-pre-windows` | `0.3.14` | 6 | Updated `0.3.8 -> 0.3.14` (Win6 dropped; Win7 reshaped for depth buffer + translucent-only path) |
@@ -56,6 +56,7 @@ Pristine import commit: `chore(vendor): import gpui-pre 0.3.14`
 | G15 | `fix(vendor): paint no drop shadow under its element` *(dinorex)* | Adds `Shadow::element_bounds`; the shader cuts it out of drop shadows, as CSS does. | A translucent element, or one that fades in, looked dirty because its own shadow showed through. | **Missing**. | The faded cards of the gallery example. | Upstream cuts the element out of its drop shadows. |
 | G16 | `fix(vendor): tell terminals which key was pressed` *(dinorex)* | Adds `src/raw_key.rs`: `raw_key()` gives the evdev code, the character without shift, the modifiers the layout used and Num Lock, for the key event that is dispatched now. | A `Keystroke` has no place on the keyboard, drops shift from symbols and says nothing of modifier keys. The Kitty keyboard protocol needs all of them. | **Missing**. | `dinorex-term-view` `keys::tests`; typing with `wtype` in a hidden compositor. | Key events carry the physical key. |
 | G17 | `fix(vendor): read the primary selection without blocking` *(dinorex)* | Adds `Platform::read_from_primary_async` and `App::read_from_primary_async`, beside the upstream `read_from_clipboard_async`. | A program that is slow to give its text must not stop the window. | **Missing** (only the clipboard has an async read). | `dinorex-term-view` `tests::what_is_typed_after_a_paste_comes_after_it`. | Upstream adds it. |
+| G18 | `fix(vendor): carry a drag of the app from window to window` *(dinorex)* | Adds `Window::start_window_drag` and `Window::drag_picture`, with their contract in `window_drag.rs`, and `ExternalItem` for text and images that another program drags over the window. | Tabs go from one window to another, and text dropped on a terminal is pasted. | **Missing** (only files come in, and a drag stays in its window). | Hidden compositor: a tab dragged out makes a window, then goes back. | Upstream drags values between windows. |
 
 ---
 
@@ -92,6 +93,7 @@ Pristine import commit: `chore(vendor): import gpui-pre-linux 0.3.14`
 | L10 | `fix(vendor): report the end of touchpad scrolling` *(dinorex)* | `wl_pointer.axis_stop` of a finger becomes a scroll event with no delta and `TouchPhase::Ended`. | Without it a view cannot tell a throw from a pause, so it cannot go on scrolling. | **Missing**. | `dinorex-term-view` `scroll::tests`, for the view's side. | Upstream reports the end of a scroll. |
 | L11 | `fix(vendor): ignore keyboards without a keymap` *(dinorex)* | Skips `Modifiers` and `Key` events that come before any keymap, instead of a panic. | Virtual keyboards (`wtype`, dictation) come and go, and the compositor can then send modifiers without a keymap. | **Missing**. | Opening a window in the hidden compositor after `wtype` has run. | Upstream stops unwrapping `keymap_state`. |
 | L12 | `fix(vendor): wait for the Wayland clipboard on a background thread` *(dinorex)* | Overrides `read_from_clipboard_async` and `read_from_primary_async` (G17): the request leaves at once, and the wait for the pipe runs on the background executor. The blocking reads stay as they were. | Upstream reads on the main thread, up to 4 s for a program that does not answer. | **Missing** (the async read only wraps the blocking one). | Hidden compositor: a paste from a `wl-copy` that is stopped with `SIGSTOP`, while the window goes on drawing. | Upstream reads the clipboard off the main thread. |
+| L13 | `fix(vendor): carry a drag of the app from window to window` *(dinorex)* | Implements G18 on Wayland with `wl_data_device`: a private mime type, an icon in shared memory, and the moves and the release given to the window under the pointer. Also takes text and images from other programs. | A window does not know its position on Wayland, and gets nothing when the pointer is over another one. | **Missing** (only `text/uri-list` comes in). | Same as G18. | Same as G18. |
 
 ---
 

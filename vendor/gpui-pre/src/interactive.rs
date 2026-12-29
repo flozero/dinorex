@@ -753,6 +753,17 @@ impl Render for ExternalPaths {
     }
 }
 
+/// HERDR (dinorex): text or an image that another program drags over the window. It is the value
+/// of the active drag, as [`ExternalPaths`] is for files.
+#[derive(Debug, Clone)]
+pub struct ExternalItem(pub crate::ClipboardItem);
+
+impl Render for ExternalItem {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
+}
+
 /// A file drop event from the platform, generated when files are dragged and dropped onto the window.
 #[derive(Debug, Clone)]
 pub enum FileDropEvent {
@@ -762,6 +773,13 @@ pub enum FileDropEvent {
         position: Point<Pixels>,
         /// The paths of the files that are being dragged.
         paths: ExternalPaths,
+    },
+    /// HERDR (dinorex): the same for text or an image.
+    ItemEntered {
+        /// The position of the mouse relative to the window.
+        position: Point<Pixels>,
+        /// What is being dragged.
+        item: ExternalItem,
     },
     /// The files are being dragged over the window
     Pending {

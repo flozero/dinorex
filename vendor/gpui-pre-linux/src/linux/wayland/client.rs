@@ -2,7 +2,7 @@ use std::{
     cell::{RefCell, RefMut},
     hash::Hash,
     os::{
-        fd::{AsRawFd, BorrowedFd, FromRawFd as _, RawFd},
+        fd::{FromRawFd as _, RawFd},
         unix::net::UnixStream,
     },
     path::PathBuf,
@@ -19,7 +19,6 @@ use calloop::{
 };
 use calloop_wayland_source::WaylandSource;
 use collections::HashMap;
-use filedescriptor::Pipe;
 use gpui_util::ResultExt as _;
 use http_client::Url;
 use smallvec::SmallVec;
@@ -98,6 +97,7 @@ use crate::linux::{
         serial::{ActivationContext, Serial, SerialKind, SerialTracker},
         to_shape,
         window::WaylandWindow,
+        window_drag::WindowDrag,
     },
     xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
 };
@@ -358,8 +358,8 @@ pub struct Output {
 }
 
 pub(crate) struct WaylandClientState {
-    serial_tracker: SerialTracker,
-    globals: Globals,
+    pub(super) serial_tracker: SerialTracker,
+    pub(super) globals: Globals,
     pub gpu_context: GpuContext,
     pub compositor_gpu: Option<CompositorGpuHint>,
     wl_seat: wl_seat::WlSeat, // TODO: Multi seat support
@@ -368,7 +368,7 @@ pub(crate) struct WaylandClientState {
     pinch_scale: f32,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     cursor_shape_device: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
-    data_device: Option<wl_data_device::WlDataDevice>,
+    pub(super) data_device: Option<wl_data_device::WlDataDevice>,
     primary_selection: Option<zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1>,
     text_input: Option<zwp_text_input_v3::ZwpTextInputV3>,
     pre_edit_text: Option<String>,
@@ -390,6 +390,8 @@ pub(crate) struct WaylandClientState {
     compose_state: Option<xkb::compose::State>,
     drag: DragState,
     external_drag: Option<ExternalDrag>,
+    /// HERDR (dinorex)
+    pub(super) window_drag: Option<WindowDrag>,
     click: ClickState,
     repeat: KeyRepeat,
     pub modifiers: Modifiers,
@@ -444,6 +446,12 @@ impl<DataOffer, Window> DragState<DataOffer, Window> {
     }
 }
 
+/// HERDR (dinorex): what another program drags over a window.
+enum Dragged {
+    Paths(gpui::ExternalPaths),
+    Item(gpui::ExternalItem),
+}
+
 trait FileDragDataOffer {
     fn finish(&self);
     fn destroy(&self);
@@ -496,7 +504,7 @@ where
         data_offer: DataOffer,
         window: Window,
         position: Point<Pixels>,
-        paths: gpui::ExternalPaths,
+        dragged: Dragged,
     ) -> Option<(Window, PlatformInput)> {
         if !self.is_uri_read_current(generation) {
             data_offer.destroy();
@@ -506,10 +514,11 @@ where
         self.data_offer = Some(data_offer);
         self.window = Some(window.clone());
         self.position = position;
-        Some((
-            window,
-            PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }),
-        ))
+        let input = match dragged {
+            Dragged::Paths(paths) => FileDropEvent::Entered { position, paths },
+            Dragged::Item(item) => FileDropEvent::ItemEntered { position, item },
+        };
+        Some((window, PlatformInput::FileDrop(input)))
     }
 }
 
@@ -517,12 +526,27 @@ where
 pub(crate) enum DataSourceKind {
     Clipboard,
     Drag,
+    /// HERDR (dinorex): see `window_drag`.
+    Window,
 }
 
 pub(crate) struct ExternalDrag {
     source: wl_data_source::WlDataSource,
     bytes: Vec<u8>,
     window: WaylandWindowStatePtr,
+}
+
+/// HERDR (dinorex): links and other addresses that are not files are text.
+fn dragged_files(list: String) -> Dragged {
+    let lines = list.lines().filter(|line| !line.starts_with('#'));
+    let urls = lines.filter_map(|line| Url::parse(line).log_err());
+    let paths: SmallVec<[_; 2]> = urls.filter_map(|url| url.to_file_path().ok()).collect();
+    if paths.is_empty() {
+        let text = list.trim().replace("\r\n", "\n");
+        let item = gpui::ClipboardItem::new_string(text);
+        return Dragged::Item(gpui::ExternalItem(item));
+    }
+    Dragged::Paths(gpui::ExternalPaths(paths))
 }
 
 fn file_uri_list(paths: &FileDragPaths) -> String {
@@ -1098,6 +1122,7 @@ impl WaylandConnection {
                 uri_read_generation: 0,
             },
             external_drag: None,
+            window_drag: None,
             click: ClickState {
                 last_click: Instant::now(),
                 last_mouse_button: None,
@@ -2904,7 +2929,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
         _: &wl_data_device::WlDataDevice,
         event: wl_data_device::Event,
         _: &(),
-        _: &Connection,
+        connection: &Connection,
         _: &QueueHandle<Self>,
     ) {
         let client = this.get_client();
@@ -2945,23 +2970,47 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     let Some(drag_window) = get_window(&mut state, &surface.id()) else {
                         return;
                     };
+                    // HERDR (dinorex): a drag of this app.
+                    let modifiers = state.modifiers;
+                    if let Some(drag) = &mut state.window_drag {
+                        let position = Point::new(x.into(), y.into());
+                        drag.enter(drag_window, data_offer, serial, position);
+                        let input = drag.move_to(position, modifiers);
+                        drop(state);
+                        if let Some((window, input)) = input {
+                            window.handle_input(input);
+                        }
+                        return;
+                    }
                     let uri_read_generation = state.drag.begin_uri_read();
+                    // HERDR (dinorex): without files, the drag gives its text or its image.
+                    let mut offers = state.data_offers.iter();
+                    let known = offers.find(|offer| offer.inner == data_offer).cloned();
+                    let known = known.unwrap_or_else(|| DataOffer::new(data_offer.clone()));
+                    let has_files = known.has_mime_type(FILE_LIST_MIME_TYPE);
 
                     const ACTIONS: DndAction = DndAction::Copy;
                     data_offer.set_actions(ACTIONS, ACTIONS);
 
-                    let pipe = Pipe::new().unwrap();
-                    data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
-                        BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
-                    });
-                    let fd = pipe.read;
-                    drop(pipe.write);
+                    let read: Box<dyn FnOnce() -> anyhow::Result<Dragged> + Send> = if has_files {
+                        let fd = known.request(connection, FILE_LIST_MIME_TYPE);
+                        Box::new(move || {
+                            let buffer = read_fd_with_timeout(fd, PIPE_READ_TIMEOUT)?;
+                            Ok(dragged_files(String::from_utf8(buffer)?))
+                        })
+                    } else {
+                        let read = known.start_reading(connection);
+                        Box::new(move || {
+                            let item = read().context("neither text nor an image")?;
+                            Ok(Dragged::Item(gpui::ExternalItem(item)))
+                        })
+                    };
+                    if let Some(mime_type) = known.drop_mime_type() {
+                        data_offer.accept(serial, Some(mime_type));
+                    }
 
-                    let read_task = state.common.borrow().background_executor.spawn(async {
-                        let buffer = read_fd_with_timeout(fd, PIPE_READ_TIMEOUT)?;
-                        let text = String::from_utf8(buffer)?;
-                        anyhow::Ok(text)
-                    });
+                    let executor = state.common.borrow().background_executor.clone();
+                    let read_task = executor.spawn(async move { read() });
 
                     let this = this.clone();
                     state
@@ -2970,32 +3019,15 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                         .foreground_executor
                         .clone()
                         .spawn(async move {
-                            let file_list = match read_task.await {
-                                Ok(list) => list,
+                            let dragged = match read_task.await {
+                                Ok(dragged) => dragged,
                                 Err(err) => {
-                                    log::error!("error reading drag and drop pipe: {err:?}");
+                                    log::info!("nothing to drop: {err:?}");
+                                    data_offer.destroy();
                                     return;
                                 }
                             };
-
-                            let paths: SmallVec<[_; 2]> = file_list
-                                .lines()
-                                .filter_map(|path| Url::parse(path).log_err())
-                                .filter_map(|url| match url.to_file_path() {
-                                    Ok(url) => Some(url),
-                                    Err(()) => {
-                                        log::error!("Failed turn {url:?} into a file path");
-                                        None
-                                    }
-                                })
-                                .collect();
                             let position = Point::new(x.into(), y.into());
-
-                            // Prevent dropping text from other programs.
-                            if paths.is_empty() {
-                                data_offer.destroy();
-                                return;
-                            }
                             let Some(client) = this.0.upgrade() else {
                                 data_offer.destroy();
                                 return;
@@ -3006,7 +3038,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                                 data_offer,
                                 drag_window,
                                 position,
-                                gpui::ExternalPaths(paths),
+                                dragged,
                             );
 
                             drop(state);
@@ -3018,6 +3050,16 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 }
             }
             wl_data_device::Event::Motion { x, y, .. } => {
+                // HERDR (dinorex)
+                let modifiers = state.modifiers;
+                if let Some(drag) = &mut state.window_drag {
+                    let input = drag.move_to(Point::new(x.into(), y.into()), modifiers);
+                    drop(state);
+                    if let Some((window, input)) = input {
+                        window.handle_input(input);
+                    }
+                    return;
+                }
                 let Some(drag_window) = state.drag.window.clone() else {
                     return;
                 };
@@ -3029,14 +3071,24 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 drag_window.handle_input(input);
             }
             wl_data_device::Event::Leave => {
-                let input = state.drag.handle_leave();
+                // HERDR (dinorex)
+                let modifiers = state.modifiers;
+                let input = match &mut state.window_drag {
+                    Some(drag) => drag.leave(modifiers),
+                    None => state.drag.handle_leave(),
+                };
                 drop(state);
                 if let Some((drag_window, input)) = input {
                     drag_window.handle_input(input);
                 }
             }
             wl_data_device::Event::Drop => {
-                let input = state.drag.handle_drop();
+                // HERDR (dinorex)
+                let modifiers = state.modifiers;
+                let input = match &mut state.window_drag {
+                    Some(drag) => drag.release(modifiers),
+                    None => state.drag.handle_drop(),
+                };
                 drop(state);
                 if let Some((drag_window, input)) = input {
                     drag_window.handle_input(input);
@@ -3121,6 +3173,18 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
                 let input = PlatformInput::FileDrop(FileDropEvent::Ended);
                 drop(state);
                 external_drag.window.handle_input(input);
+            }
+            // HERDR (dinorex)
+            (
+                DataSourceKind::Window,
+                wl_data_source::Event::DndFinished | wl_data_source::Event::Cancelled,
+            ) => {
+                let Some(window_drag) = state.window_drag.take() else {
+                    return;
+                };
+                let from = window_drag.end();
+                drop(state);
+                from.handle_input(PlatformInput::FileDrop(FileDropEvent::Ended));
             }
             _ => {}
         }
@@ -3298,7 +3362,7 @@ mod tests {
             data_offer,
             window,
             Point::default(),
-            gpui::ExternalPaths(SmallVec::from_vec(vec![PathBuf::from("/tmp/file")])),
+            Dragged::Paths(gpui::ExternalPaths(SmallVec::from_vec(vec![PathBuf::from("/tmp/file")]))),
         )
     }
 
