@@ -268,3 +268,47 @@ fn stays_connected_when_nothing_happens() {
     client.rex.input(&session, &block, &input).unwrap();
     read_until(&mut terminal, "awake");
 }
+
+/// The server keeps a cut stream to resume it. A new reader must not wait for the end of that.
+#[track_caller]
+fn starts_soon(terminal: &mut TerminalStream) {
+    let start = Instant::now();
+    while !matches!(next(terminal), TerminalOutput::Snapshot(_)) {}
+    assert!(start.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_reader_can_come_during_a_cut() {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    let client = Client::connect(&proxy.socket);
+    let (session, block) = client.session("a", &BlockSpec::command(&["cat"]));
+    let open = || client.rex.open_terminal(&session, &block).unwrap();
+    for stays in [true, false] {
+        let mut first = open();
+        starts_soon(&mut first);
+        client.wait("the connection", State::is_connected);
+        proxy.cut();
+        while next(&mut first) != TerminalOutput::Reconnecting {}
+        let first = stays.then_some(first);
+        std::thread::sleep(Duration::from_millis(50));
+        starts_soon(&mut open());
+        drop(first);
+    }
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_reader_can_come_while_the_stream_opens() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    let (session, block) = client.session("a", &BlockSpec::command(&["cat"]));
+    let open = || client.rex.open_terminal(&session, &block).unwrap();
+    for delay in 0..40 {
+        let first = open();
+        std::thread::sleep(Duration::from_micros(delay * 50));
+        starts_soon(&mut open());
+        drop(first);
+    }
+}
