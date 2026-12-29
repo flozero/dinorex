@@ -18,6 +18,7 @@ mod send;
 mod transfers;
 
 pub use copies::{follow, shared as copies, show_transfers, size};
+pub use open::open_app_link;
 pub use page::{FilePage, Purpose};
 pub use places::Places;
 pub use send::{as_item, choose, title, upload};

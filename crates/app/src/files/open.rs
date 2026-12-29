@@ -93,6 +93,31 @@ impl Workspace {
     }
 }
 
+/// Opens a link such as `ssh://…` with the app that the desktop has for it. Without one the
+/// desktop would try its browser, or do nothing.
+pub fn open_app_link(address: String, cx: &mut App) {
+    let scheme = address.split(':').next().unwrap_or_default();
+    let scheme = scheme.to_ascii_lowercase();
+    let kind = format!("x-scheme-handler/{scheme}");
+    let ask = cx.background_spawn(async move {
+        let mut ask = std::process::Command::new("xdg-mime");
+        ask.args(["query", "default", &kind]).output()
+    });
+    cx.spawn(async move |cx| {
+        let answer = ask.await;
+        cx.update(|cx| match answer {
+            Ok(answer) if answer.status.success() && answer.stdout.trim_ascii().is_empty() => {
+                let notice = Notice::new(NoticeKind::Warning, "Link Not Opened")
+                    .detail(format!("No app opens {scheme} links on this computer."));
+                notify(notice, cx);
+            }
+            // Without the tool nobody knows: the desktop tries.
+            _ => cx.open_url(&address),
+        });
+    })
+    .detach();
+}
+
 /// The server says so when it is asked for the content of a folder.
 fn is_no_file(error: &Error) -> bool {
     error.code() == Some("bad_request")

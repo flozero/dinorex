@@ -13,9 +13,11 @@ pub use spot::Spot;
 
 use crate::folder;
 
-/// What may be opened. Any program can write a link, and other kinds start other programs. The
-/// links of `rex` only show a place of the app.
+/// What opens without a question. Any program can write a link, and other kinds start other
+/// programs. The links of `rex` only show a place of the app.
 const SAFE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "rex"];
+/// They carry a program or a page of their own, and no app takes them.
+const REFUSED_SCHEMES: [&str; 5] = ["javascript", "data", "vbscript", "blob", "about"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
@@ -30,6 +32,8 @@ pub struct Link {
 pub enum Target {
     /// Its scheme is one of a few that are safe to open.
     Address(String),
+    /// Another app opens it, such as `ssh://…`: ask the user first.
+    App(String),
     /// A file or a folder of the machine that the terminal shows.
     File {
         path: PathBuf,
@@ -50,10 +54,42 @@ impl Target {
                 column: None,
             });
         }
-        let mut safe = SAFE_SCHEMES.iter();
-        safe.any(|safe| scheme.eq_ignore_ascii_case(safe))
-            .then(|| Target::Address(address.to_owned()))
+        let is_in = |schemes: &[&str]| schemes.iter().any(|it| scheme.eq_ignore_ascii_case(it));
+        if is_in(&SAFE_SCHEMES) {
+            return Some(Target::Address(address.to_owned()));
+        }
+        let is_link = is_scheme(scheme) && address.len() > scheme.len() + 1;
+        (is_link && !is_in(&REFUSED_SCHEMES)).then(|| Target::App(plain(address)))
     }
+
+    /// The kind of a link to an app, such as `ssh`.
+    pub fn app_scheme(&self) -> Option<String> {
+        let Target::App(address) = self else {
+            return None;
+        };
+        Some(address.split(':').next()?.to_ascii_lowercase())
+    }
+}
+
+/// The same address with only letters that everybody can read: what hides, turns the text around or
+/// looks like another letter is written as `%E2%80%AE`.
+pub fn plain(address: &str) -> String {
+    let mut plain = String::with_capacity(address.len());
+    for byte in address.bytes() {
+        match byte.is_ascii_graphic() {
+            true => plain.push(char::from(byte)),
+            false => plain.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    plain
+}
+
+fn is_scheme(text: &str) -> bool {
+    let mut letters = text.chars();
+    letters
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && letters.all(|letter| letter.is_ascii_alphanumeric() || "+-.".contains(letter))
 }
 
 /// Neighbor cells of one row.
@@ -68,7 +104,9 @@ impl Link {
     /// True when the text shows an address, and the link goes to another one: ask the user first.
     pub fn is_misleading(&self) -> bool {
         match &self.target {
-            Target::Address(address) => web::shows_another(&self.text, address),
+            Target::Address(address) | Target::App(address) => {
+                web::shows_another(&self.text, address)
+            }
             Target::File { path, .. } => {
                 let shown = folder::on_this_machine(&self.text);
                 shown.as_ref() != Some(path) && web::shows_another(&self.text, "file://")

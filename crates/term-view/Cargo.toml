@@ -22,4 +22,5 @@ ttf-parser = "0.25"
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform.workspace = true
+gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.14", features = ["font-kit"] }
 tokio = { version = "1", features = ["sync"] }

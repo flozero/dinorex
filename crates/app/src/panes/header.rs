@@ -1,17 +1,19 @@
 //! The line at the top of a pane: icon, title, folder and buttons.
 
+use super::content::PaneContent;
 use crate::actions::shortcut;
 use crate::core::Title;
 use crate::drag::{Carried, drag};
 use crate::files::{copies, show_transfers};
 use crate::workspace::{Named, Workspace};
+use dinorex_ui::color::{mix, most_readable};
 use dinorex_ui::settings::ShownWhen;
 use dinorex_ui::{
     Elevation, Icon, IconButton, Metrics, Motion, PaneButton, Settings, TextRole, Theme, Tile,
     Tooltip, Typography, fading_text, hairline, icon_button, working,
 };
 use gpui::{
-    AnyElement, App, Context, Div, Entity, MouseButton, MouseDownEvent, Pixels, SharedString,
+    AnyElement, App, Context, Div, Entity, Hsla, MouseButton, MouseDownEvent, Pixels, SharedString,
     Stateful, Window, div, prelude::*, px,
 };
 use gpui_base::motion::transition;
@@ -43,6 +45,7 @@ pub struct Look {
 
 pub struct PaneHeader {
     workspace: Entity<Workspace>,
+    content: Entity<PaneContent>,
     look: Look,
     pane_hovered: bool,
     /// Over the terminal, the pointer leaves the pane for them.
@@ -51,7 +54,14 @@ pub struct PaneHeader {
 }
 
 impl PaneHeader {
-    pub fn new(workspace: Entity<Workspace>, look: Look, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        workspace: Entity<Workspace>,
+        content: &Entity<PaneContent>,
+        look: Look,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        // It tells the color of its program.
+        cx.observe(content, |_, _, cx| cx.notify()).detach();
         let mut shown = None;
         cx.observe(&copies(cx).clone(), move |this: &mut Self, copies, cx| {
             let percent = copies.read(cx).percent_for(&this.look.block);
@@ -63,6 +73,7 @@ impl PaneHeader {
         .detach();
         Self {
             workspace,
+            content: content.clone(),
             look,
             pane_hovered: false,
             pills_hovered: false,
@@ -80,6 +91,20 @@ impl PaneHeader {
     pub fn set_pane_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
         self.pane_hovered = hovered;
         cx.notify();
+    }
+
+    /// The colors of the text and of what is quieter, on the color of the program if it has one.
+    fn inks(&self, cx: &App) -> (Hsla, Hsla) {
+        let palette = &Theme::get(cx).palette;
+        let is_plain = Settings::get(cx).pane_headers != ShownWhen::Always && !self.look.floating;
+        let behind = self.content.read(cx).program_color(cx);
+        match behind.filter(|_| !is_plain) {
+            Some(behind) => {
+                let ink = most_readable(behind, [palette.content, palette.surface]);
+                (ink, mix(behind, ink, 0.65))
+            }
+            None => (palette.content, palette.content_secondary),
+        }
     }
 
     fn named(&self) -> Named {
@@ -189,7 +214,7 @@ impl PaneHeader {
     fn copies(&self, cx: &App) -> Option<AnyElement> {
         let percent = copies(cx).read(cx).percent_for(&self.look.block)?;
         let workspace = self.workspace.clone();
-        let color = Theme::get(cx).palette.content_secondary;
+        let color = self.inks(cx).1;
         let button = div()
             .id("copies")
             .flex()
@@ -208,7 +233,7 @@ impl PaneHeader {
 
     /// The icon and the title, on a pill while the pointer is over them.
     fn title(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let palette = Theme::get(cx).palette.clone();
+        let (ink, quiet) = self.inks(cx);
         let shown = transition(
             "title-pill",
             if self.title_hovered { 1. } else { 0. },
@@ -222,7 +247,7 @@ impl PaneHeader {
         };
         let title = fading_text(self.look.title.text.clone());
         let title = match &self.look.title.folder {
-            Some(folder) => title.then(format!(" {folder}"), palette.content_secondary),
+            Some(folder) => title.then(format!(" {folder}"), quiet),
             None => title,
         };
         div()
@@ -234,12 +259,12 @@ impl PaneHeader {
             .h(TITLE_HEIGHT)
             .px(px(6.))
             .rounded(TITLE_HEIGHT / 2.)
-            .bg(palette.content_secondary.opacity(0.08 * shown))
+            .bg(quiet.opacity(0.08 * shown))
             .relative()
             .when(self.title_hovered, |title| {
                 title.child(self.workspace.read(cx).openers.card.mark())
             })
-            .child(icon.text_color(palette.content))
+            .child(icon.text_color(ink))
             .child(div().min_w_0().child(title))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.title_hovered = *hovered;
@@ -287,9 +312,10 @@ impl PaneHeader {
         let asked = self.workspace.read(cx).asked_about(&self.named());
         let row = div().flex().flex_none().gap(px(2.)).relative();
         let settings = Settings::get(cx);
+        let quiet = self.inks(cx).1;
         let buttons = self.buttons(cx).into_iter();
         let buttons = buttons.filter(|(which, _)| settings.shows_pane_button(*which));
-        let buttons = buttons.map(|(which, button)| self.hideable(which, button));
+        let buttons = buttons.map(|(which, button)| self.hideable(which, button.ink(quiet)));
         // The button that closes is the last one.
         row.children(buttons).children(asked.map(|target| {
             let place = div().absolute().right_0().size(BUTTON);
@@ -375,7 +401,7 @@ impl Render for PaneHeader {
             .pt(px(1.))
             .pr(metrics.pane_header_inset + px(1.5))
             .text_role(TextRole::PaneTitle)
-            .text_color(Theme::get(cx).palette.content);
+            .text_color(self.inks(cx).0);
         let is_always_shown = Settings::get(cx).pane_headers == ShownWhen::Always;
         if !is_always_shown && !self.look.floating {
             return self.floating(row, window, cx).into_any_element();

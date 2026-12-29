@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use dinorex_term::{Frame, Link, Position, Target};
+use dinorex_ui::{Access, Settings};
 use gpui::{AppContext, ClipboardItem, Context, Task, Window};
 
 use crate::drawing::LinkCells;
@@ -163,7 +164,9 @@ impl TerminalView {
         };
         let search = self.find_link(at, cx, move |view, link, cx| {
             match link.filter(|link| link.target == pressed.target) {
-                Some(link) if preview => cx.emit(TerminalEvent::Preview(vec![link.target], 0)),
+                Some(link) if preview && !is_app(&link.target) => {
+                    cx.emit(TerminalEvent::Preview(vec![link.target], 0))
+                }
                 Some(link) => view.follow_link(link, cx),
                 None => {}
             }
@@ -198,6 +201,16 @@ impl TerminalView {
         if self.question.is_some() {
             return;
         }
+        if let Some(scheme) = link.target.app_scheme() {
+            let settings = Settings::get(cx);
+            match settings.app_links {
+                Access::Never => return cx.emit(TerminalEvent::LinkRefused(scheme)),
+                Access::Ask if !settings.trusts_links(&scheme) => {
+                    return self.ask(Prompt::App(link.target, scheme), cx);
+                }
+                _ => {}
+            }
+        }
         if runs {
             self.ask(Prompt::Program(link.target), cx);
         } else if link.is_misleading() {
@@ -223,7 +236,9 @@ impl TerminalView {
 
     /// Previews the link of the last [`TerminalEvent::Menu`].
     pub fn preview_link(&mut self, cx: &mut Context<Self>) {
-        if let Some(link) = &self.links.menu {
+        if let Some(link) = &self.links.menu
+            && !is_app(&link.target)
+        {
             cx.emit(TerminalEvent::Preview(vec![link.target.clone()], 0));
         }
     }
@@ -256,7 +271,12 @@ impl TerminalView {
     }
 }
 
-fn preview(links: Vec<Link>, at: Option<Position>) -> TerminalEvent {
+/// It has nothing to show: it only starts another app.
+fn is_app(target: &Target) -> bool {
+    matches!(target, Target::App(_))
+}
+
+fn preview(mut links: Vec<Link>, at: Option<Position>) -> TerminalEvent {
     let is_under = |link: &Link| {
         let mut spans = link.spans.iter();
         at.map(cell).is_some_and(|(column, row)| {
@@ -266,6 +286,7 @@ fn preview(links: Vec<Link>, at: Option<Position>) -> TerminalEvent {
             })
         })
     };
+    links.retain(|link| !is_app(&link.target));
     let wanted = links.iter().find(|link| is_under(link));
     let wanted = wanted.map(|link| link.target.clone());
     let mut targets: Vec<Target> = Vec::new();
@@ -282,7 +303,7 @@ fn preview(links: Vec<Link>, at: Option<Position>) -> TerminalEvent {
 
 pub fn target_text(target: &Target) -> String {
     match target {
-        Target::Address(address) => address.clone(),
+        Target::Address(address) | Target::App(address) => address.clone(),
         Target::File { path, .. } => path.to_string_lossy().into_owned(),
     }
 }

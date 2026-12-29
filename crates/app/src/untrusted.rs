@@ -28,6 +28,13 @@ pub fn inert(text: &str) -> String {
     inert
 }
 
+/// For the desktop: its fonts have no picture for the icons of the terminal fonts.
+pub fn without_icons(text: &str) -> String {
+    let is_icon =
+        |letter: char| matches!(letter, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..='\u{10fffd}');
+    text.replace(is_icon, "")
+}
+
 /// Letters that take no room, or that change the order of the others.
 pub fn is_hidden(letter: char) -> bool {
     matches!(letter, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
@@ -44,6 +51,12 @@ mod tests {
         assert_eq!(clean("  Apply\n\tthe  changes? ", 80), "Apply the changes?");
         assert_eq!(clean("one two", 4), "one…");
         assert_eq!(clean("été", 3), "été");
+    }
+
+    #[test]
+    fn the_icons_of_terminal_fonts_stay_out() {
+        let text = without_icons("\u{e0a0} main \u{f0239}漢 ✔ 🚀");
+        assert_eq!(clean(&text, 80), "main 漢 ✔ 🚀");
     }
 
     #[test]

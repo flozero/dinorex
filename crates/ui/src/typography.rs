@@ -71,6 +71,14 @@ impl TextRole {
             Self::Keycap => (10., 12., FontWeight::MEDIUM),
         }
     }
+
+    pub fn size(self) -> Pixels {
+        ui_font_size(self.shape().0)
+    }
+
+    pub fn line_height(self) -> Pixels {
+        px(self.shape().1)
+    }
 }
 
 /// How wide a line of text is, for what must know it before it is drawn.

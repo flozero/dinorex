@@ -1,15 +1,9 @@
 //! Terminal.
 
-use super::{
-    Choice, Control, Page, Section, choice, choices, field, number, range, setting, switch,
+use super::{Control, Page, Section, choices, field, number, range, setting, switch};
+use crate::settings::{
+    Access, BoldBright, CursorBlink, CursorStyle, CursorTrail, FontStyles, SelectionColor,
 };
-use crate::settings::{BoldBright, CursorBlink, CursorStyle, FontStyles, SelectionColor};
-
-const ACCESS: &[Choice] = &[
-    choice("ask", "Ask"),
-    choice("always", "Always"),
-    choice("never", "Never"),
-];
 
 pub const SECTIONS: &[Section] = &[
     Section {
@@ -77,9 +71,6 @@ pub const SECTIONS: &[Section] = &[
             .words("ansi")
             .feature("colors-bold-text-uses-bright-colors")
             .ready(field!(bold_bright)),
-            switch("terminal.colors.display_p3", "Wide colors")
-                .words("display p3 gamut")
-                .feature("colors-use-display-p3-color-space"),
         ],
         more: None,
     },
@@ -132,26 +123,15 @@ pub const SECTIONS: &[Section] = &[
                 .words("cursor glide animation")
                 .feature("cursor-smooth-movement")
                 .ready(field!(cursor_smooth)),
-            switch("terminal.cursor.shaders", "Cursor trail")
-                .words("shader effect")
-                .feature("cursor-cursor-shaders"),
             choices(
-                "terminal.cursor.shader",
-                "Effect of the trail",
-                &[
-                    choice("warp", "Warp"),
-                    choice("sweep", "Sweep"),
-                    choice("comet", "Comet"),
-                    choice("blaze", "Blaze"),
-                    choice("blaze_tapered", "Thin blaze"),
-                    choice("blaze_no_trail", "Blaze without a trail"),
-                    choice("rainbow", "Rainbow"),
-                    choice("gradient", "Gradient"),
-                    choice("frozen", "Frozen"),
-                ],
+                "terminal.cursor.trail",
+                "Trail of the cursor",
+                CursorTrail::CHOICES,
             )
-            .words("cursor shader")
-            .feature("cursor-cursor-shader"),
+            .about("When it jumps by more than a letter.")
+            .words("shader effect animation comet warp")
+            .feature("cursor-cursor-shader")
+            .ready(field!(cursor_trail)),
         ],
         more: None,
     },
@@ -170,21 +150,21 @@ pub const SECTIONS: &[Section] = &[
     Section {
         page: Page::Terminal,
         title: "Scrolling",
-        settings: &[switch("terminal.scrolling.smooth", "Smooth scrolling")
-            .about("The wheel glides instead of jumping by whole lines.")
-            .words("scroll pixels wheel")
-            .feature("scrolling-smooth-scrolling")
-            .checked("the changelog of the Mac app, preview 22")
-            .ready(field!(smooth_scrolling))],
-        more: None,
-    },
-    Section {
-        page: Page::Terminal,
-        title: "Resizing",
-        settings: &[switch("terminal.resizing.smooth", "Smooth resizing")
-            .words("reflow resize")
-            .feature("resizing-smooth-terminal-resizing")
-            .checked("the changelog of the Mac app, preview 25")],
+        settings: &[
+            switch("terminal.scrolling.smooth", "Smooth scrolling")
+                .about("The wheel glides instead of jumping by whole lines.")
+                .words("scroll pixels wheel")
+                .feature("scrolling-smooth-scrolling")
+                .checked("the changelog of the Mac app, preview 22")
+                .ready(field!(smooth_scrolling)),
+            switch(
+                "terminal.scrolling.wheel_font_size",
+                "Ctrl and the wheel change the text size",
+            )
+            .words("zoom font size control scroll")
+            .checked("the changelog of the Windows app")
+            .ready(field!(wheel_font_size)),
+        ],
         more: None,
     },
     Section {
@@ -235,18 +215,30 @@ pub const SECTIONS: &[Section] = &[
             choices(
                 "terminal.links.custom_schemes",
                 "Links that open apps",
-                ACCESS,
+                Access::CHOICES,
             )
-            .words("url scheme permission")
+            .about("Such as ssh:// links. Web pages always open in the browser.")
+            .words("url scheme permission vscode launch")
             .feature("permissions-links-that-open-apps")
-            .checked("the changelog of the Mac app: it asks"),
+            .checked("the changelog of the Mac app: it asks")
+            .ready(field!(app_links)),
+            setting("terminal.links.trusted", "Trusted links", Control::Words)
+                .about("Every link of these kinds opens without a question, from any program.")
+                .words("url scheme permission always open apps")
+                .feature("permissions-trusted-links")
+                .only_if(|settings| {
+                    settings.app_links == Access::Ask && !settings.trusted_links.is_empty()
+                })
+                .ready(field!(trusted_links)),
             choices(
                 "terminal.clipboard.read",
                 "Programs read the clipboard",
-                ACCESS,
+                Access::CHOICES,
             )
+            .about("Only a program of the pane in use can. One on another computer always asks.")
             .words("osc 52 paste permission")
-            .feature("permissions-clipboard-read-access"),
+            .feature("permissions-clipboard-read-access")
+            .ready(field!(clipboard_access)),
         ],
         more: None,
     },
@@ -370,9 +362,6 @@ pub const SECTIONS: &[Section] = &[
             .feature("advanced-font-settings-force-bold-and-italic-styles")
             .checked("the changelog of the Mac app")
             .ready(field!(terminal_made_up_styles)),
-            switch("terminal.advanced_fonts.smoothing", "Smooth the edges")
-                .words("antialiasing font smoothing")
-                .feature("advanced-font-settings-font-smoothing"),
             setting(
                 "terminal.advanced_fonts.fallback_fonts",
                 "Other fonts",

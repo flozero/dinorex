@@ -108,6 +108,24 @@ impl EventEmitter<Update> for Core {}
 /// What programs tell the user.
 impl EventEmitter<News> for Core {}
 
+/// Runs the line `$2`, or the shell of the user when there is no program `$1`: a mistake in the
+/// settings must not take every terminal away.
+const OR_SHELL: &str = r#"command -v "$1" > /dev/null && exec sh -c "$2"
+echo "Could not find $1, the command of new terminals. This is your shell."
+exec "${SHELL:-sh}""#;
+
+/// The program that a line starts. `None` when only a shell can tell.
+fn first_program(line: &str) -> Option<&str> {
+    let mut words = line.split_whitespace();
+    let program = words.find(|word| *word != "exec")?;
+    // An option of `exec`: one more word can follow it.
+    if program.starts_with('-') {
+        return None;
+    }
+    let is_plain = |letter: char| letter.is_alphanumeric() || "/._+-".contains(letter);
+    program.chars().all(is_plain).then_some(program)
+}
+
 /// A shell that knows where this app is: `rex app` runs it from there.
 fn shell_here(cx: &App) -> BlockSpec {
     static APP: LazyLock<Option<String>> = LazyLock::new(|| {
@@ -115,9 +133,11 @@ fn shell_here(cx: &App) -> BlockSpec {
         path.into_os_string().into_string().ok()
     });
     // A shell reads the line, as the user would type it.
-    let shell = match Settings::get(cx).shell_command.trim() {
-        "" => BlockSpec::shell(),
-        line => BlockSpec::command(&["sh", "-c", line]),
+    let line = Settings::get(cx).shell_command.trim();
+    let shell = match (line, first_program(line)) {
+        ("", _) => BlockSpec::shell(),
+        (_, None) => BlockSpec::command(&["sh", "-c", line]),
+        (_, Some(program)) => BlockSpec::command(&["sh", "-c", OR_SHELL, "sh", program, line]),
     };
     match &*APP {
         Some(app) => shell.with_env("REX_APP", app),
@@ -536,5 +556,26 @@ impl Core {
 
     fn key(&self, window: &WindowId) -> SharedString {
         self.unique(self.first_ids.get(window).unwrap_or(window))
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::first_program;
+
+    #[test]
+    fn the_program_of_a_line() {
+        for line in ["fish", "fish -l", "exec fish -l"] {
+            assert_eq!(first_program(line), Some("fish"), "{line}");
+        }
+        for line in [
+            "exec -l zsh",
+            "exec -a name fish",
+            "A=1 fish",
+            "'my shell' -l",
+            "",
+        ] {
+            assert_eq!(first_program(line), None, "{line}");
+        }
     }
 }

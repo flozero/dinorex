@@ -183,6 +183,7 @@ pub struct Settings {
     pub one_switcher: bool,
     /// Ctrl+J and Ctrl+K move in the lists that have a search field.
     pub vim_motions_in_lists: bool,
+    pub touchpad_gestures: bool,
     /// After the first key of a sequence, shows what can come next.
     pub sequence_hints: bool,
     pub sequence_hint_delay: Duration,
@@ -231,13 +232,24 @@ pub struct Settings {
     pub cursor_rounded: bool,
     /// It slides from one cell to the next.
     pub cursor_smooth: bool,
+    /// Behind a cursor that jumps.
+    pub cursor_trail: CursorTrail,
 
     pub smooth_scrolling: bool,
+    /// Ctrl and the wheel change the size of the text.
+    pub wheel_font_size: bool,
     pub copy_on_selection: bool,
     pub copy_animation: bool,
     pub selection_foreground: SelectionColor,
     pub selection_background: SelectionColor,
     pub selection_rounded: bool,
+
+    /// Programs that read the clipboard.
+    pub clipboard_access: Access,
+    /// Links that open another app than the browser.
+    pub app_links: Access,
+    /// The kinds of links that open without a question, with commas: `ssh, vscode`.
+    pub trusted_links: SharedString,
 
     /// The name of the program and its folder, instead of the title that a shell sets.
     pub generated_titles: bool,
@@ -252,6 +264,9 @@ pub struct Settings {
 
     pub terminal_padding_x: Pixels,
     pub terminal_padding_y: Pixels,
+    pub padding_color: PaddingColor,
+    /// The header of the pane takes the color of the program too.
+    pub program_color_in_header: bool,
     /// A terminal that opens faster shows nothing meanwhile.
     pub terminal_opening_grace: Duration,
     /// After this long without output, a terminal has failed to open.
@@ -331,6 +346,7 @@ impl Default for Settings {
 
             one_switcher: false,
             vim_motions_in_lists: true,
+            touchpad_gestures: true,
             sequence_hints: true,
             sequence_hint_delay: Duration::from_millis(500),
             mode_hint: true,
@@ -363,13 +379,19 @@ impl Default for Settings {
             cursor_thickness: px(1.),
             cursor_rounded: false,
             cursor_smooth: false,
+            cursor_trail: CursorTrail::default(),
 
             smooth_scrolling: false,
+            wheel_font_size: true,
             copy_on_selection: false,
             copy_animation: true,
             selection_foreground: SelectionColor::default(),
             selection_background: SelectionColor::default(),
             selection_rounded: false,
+
+            clipboard_access: Access::default(),
+            app_links: Access::default(),
+            trusted_links: SharedString::default(),
 
             generated_titles: true,
             new_session_folder: SharedString::default(),
@@ -380,6 +402,8 @@ impl Default for Settings {
 
             terminal_padding_x: px(10.),
             terminal_padding_y: px(6.),
+            padding_color: PaddingColor::default(),
+            program_color_in_header: true,
             terminal_opening_grace: Duration::from_millis(400),
             terminal_opening_limit: Duration::from_secs(10),
         }
@@ -403,6 +427,11 @@ pub fn toggle_listed(text: &str, name: &str) -> String {
 }
 
 impl Settings {
+    /// Whether the user has chosen to always open links of this kind.
+    pub fn trusts_links(&self, scheme: &str) -> bool {
+        listed(&self.trusted_links).any(|trusted| trusted.eq_ignore_ascii_case(scheme))
+    }
+
     pub fn get(cx: &App) -> &Self {
         cx.global::<Self>()
     }

@@ -103,7 +103,7 @@ impl QuickLook {
 
     fn title(&self) -> SharedString {
         match self.item() {
-            Target::Address(address) => address.clone().into(),
+            Target::Address(address) | Target::App(address) => address.clone().into(),
             Target::File { path, .. } => name_of(&path.to_string_lossy()),
         }
     }
@@ -129,7 +129,7 @@ impl QuickLook {
         self.show(Shown::Reading(None), window);
         self.scroll = UniformListScrollHandle::new();
         self.reading = match self.item().clone() {
-            Target::Address(_) => None,
+            Target::Address(_) | Target::App(_) => None,
             Target::File { path, .. } if self.is_here => Some(self.read_here(path, window, cx)),
             Target::File { path, .. } => Some(self.read_there(path, window, cx)),
         };
@@ -259,7 +259,9 @@ impl QuickLook {
         let (place, item) = (self.place.clone(), self.item().clone());
         self.close(window, cx);
         self.workspace.update(cx, |workspace, cx| match item {
-            Target::Address(address) => workspace.open_address(&place, &address, cx),
+            Target::Address(address) | Target::App(address) => {
+                workspace.open_address(&place, &address, cx)
+            }
             Target::File { path, .. } => workspace.open_in_app(&place, &path, cx),
         });
     }

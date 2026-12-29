@@ -2,6 +2,7 @@ mod copy;
 mod engine;
 mod images;
 mod links;
+mod packing;
 mod prompts;
 mod rows;
 mod search;

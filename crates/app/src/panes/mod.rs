@@ -14,6 +14,7 @@ mod hold;
 mod layers;
 mod made;
 mod motion;
+mod pinch;
 pub mod places;
 mod surface;
 mod tab;
@@ -73,6 +74,8 @@ pub struct PaneArea {
     hold: Option<Hold>,
     hovered_capsule: Option<LayerId>,
     afloat: Option<Afloat>,
+    /// How far the fingers of a gesture are, until it has done something.
+    pinched: Option<f32>,
 }
 
 impl PaneArea {
@@ -94,6 +97,7 @@ impl PaneArea {
             hold: None,
             hovered_capsule: None,
             afloat: None,
+            pinched: None,
         };
         this.follow(window, cx);
         this
@@ -287,6 +291,10 @@ impl PaneArea {
                 header.on_mouse_down(MouseButton::Left, press)
             })
             .child(pane.header.clone().cached(full.clone()));
+        let program = pane.content.read(cx).program_color(cx);
+        let program = program.filter(|_| content_top > px(0.));
+        let header_fill =
+            program.map(|color| div().absolute().top_0().w_full().h(header).bg(color));
         let content = div()
             .absolute()
             .top(content_top)
@@ -338,6 +346,7 @@ impl PaneArea {
                     .opacity(frame.content_opacity)
                     .child(content)
                     .children(over)
+                    .children(header_fill)
                     .child(header_view),
             )
             .children(edge)
@@ -354,6 +363,10 @@ impl PaneArea {
             .capture_any_mouse_down(self.press_with_keys(&state.block, cx))
             .on_mouse_down(MouseButton::Left, self.press(&frame.block, false, cx));
         let place = place.child(self.drop_target(&state.block, &pane.content, cx));
+        let (session, block) = (state.session.clone(), state.block.clone());
+        let place = place.on_pinch(cx.listener(move |this, event, window, cx| {
+            this.pinch(&session, &block, event, window, cx)
+        }));
         let follows = settings_follow_mouse(cx) && !state.focused;
         let block = frame.block.clone();
         Some(

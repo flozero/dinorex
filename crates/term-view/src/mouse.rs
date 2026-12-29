@@ -234,7 +234,7 @@ impl TerminalView {
             ScrollDelta::Lines(lines) => (-lines.x, -lines.y, false),
             ScrollDelta::Pixels(pixels) => (-pixels.x / row_height, -pixels.y / row_height, true),
         };
-        if event.modifiers.control {
+        if event.modifiers.control && Settings::get(cx).wheel_font_size {
             return self.wheel_font_size(rows, cx);
         }
         let Some(at) = self.position(event.position) else {

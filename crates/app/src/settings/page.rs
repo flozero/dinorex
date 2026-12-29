@@ -2,7 +2,7 @@
 
 use super::desktop_shortcuts::desktop_shortcuts;
 use super::files;
-use super::pickers::font_rows;
+use super::pickers::rows;
 use super::pictures::{has_pictures, pictures};
 use super::route::Route;
 use super::screen::{Question, Screen, row_button};
@@ -83,7 +83,7 @@ impl Screen {
             Control::Theme { dark } if search.is_empty() => {
                 row.below(themes::gallery(setting, dark, &self.workspace, cx))
             }
-            Control::Fonts => match font_rows(setting, cx) {
+            Control::Fonts | Control::Words => match rows(setting, cx) {
                 Some(rows) => row.below(rows),
                 None => row,
             },

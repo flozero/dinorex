@@ -154,6 +154,15 @@ choices! {
         Hidden = "hidden", "Never";
     }
 
+    /// When the space around a terminal takes the colors at the edges of its program.
+    pub enum PaddingColor {
+        Off = "off", "Never";
+        /// When a program that fills the terminal paints all of it.
+        #[default]
+        Automatic = "automatic", "Automatic";
+        Always = "always", "Always";
+    }
+
     /// The buttons beside the tabs. The user can hide each one.
     pub enum BarButton {
         #[default]
@@ -262,6 +271,14 @@ choices! {
         Tap = "tap", "Tap";
     }
 
+    /// What happens when a program, or a link of a program, asks for something.
+    pub enum Access {
+        #[default]
+        Ask = "ask", "Ask";
+        Always = "always", "Always";
+        Never = "never", "Never";
+    }
+
     /// Which of the bold and italic text of programs is drawn that way.
     pub enum FontStyles {
         #[default]
@@ -288,6 +305,13 @@ choices! {
         Fast = "fast", "Fast";
         /// As long as the interval of the settings.
         Custom = "custom", "Custom";
+    }
+
+    pub enum CursorTrail {
+        #[default]
+        Off = "off", "Off";
+        Stretch = "stretch", "Stretch";
+        Comet = "comet", "Comet";
     }
 
     pub enum CursorStyle {

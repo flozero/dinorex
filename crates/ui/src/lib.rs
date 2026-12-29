@@ -38,7 +38,7 @@ pub use assets::Assets;
 pub use callout::{Callout, Target, callout};
 pub use fading_edges::{FadingEdges, fading_edges};
 pub use fading_text::{FadingText, fading_text};
-pub use fonts::{Fonts, load_fonts};
+pub use fonts::{Fonts, load_fonts, watch_fonts};
 pub use hop::hop;
 pub use icon::{Glyph, Icon};
 pub use icon_button::{IconButton, attention_dot, icon_button};

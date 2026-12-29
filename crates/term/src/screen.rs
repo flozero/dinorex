@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use ghostty_vt::kitty::graphics::{RustPngDecoder, set_png_decoder};
 use ghostty_vt::snapshot::Decoder;
 use ghostty_vt::terminal::{
-    ClipboardWritePolicy, CursorStyle, Event, Mode, Point, PointCoordinate, ScrollViewport,
+    ClipboardWritePolicy, CompressionMode, CompressionResult, CursorStyle, Event, Mode, Point,
+    PointCoordinate, ScrollViewport,
 };
 use ghostty_vt::{Terminal, TerminalOptions};
 use rex_client::{StreamSize, StreamTheme};
@@ -61,6 +62,12 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// Packs a small part of the history that is not on screen. Says whether there is more to do.
+    pub fn pack(&mut self) -> Result<bool> {
+        let done = self.terminal.compress(CompressionMode::Incremental)?;
+        Ok(done == CompressionResult::Pending)
+    }
+
     pub fn new(columns: u16, rows: u16) -> Result<Self> {
         let options = TerminalOptions {
             cols: columns,

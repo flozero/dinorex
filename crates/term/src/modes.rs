@@ -12,6 +12,8 @@ pub struct Modes {
     pub mouse: MouseReports,
     /// It wants pixels, not cells.
     pub mouse_pixels: bool,
+    /// The program has a screen of its own, without scrollback.
+    pub full_screen: bool,
     /// The wheel must become arrow keys: a full screen program that does not know the mouse.
     pub wheel_is_arrows: bool,
     /// Pastes are marked as such: the program does not take their lines for commands.
@@ -46,6 +48,7 @@ impl Modes {
         };
         let full_screen = terminal.active_screen()? == Screen::Alternate;
         Ok(Modes {
+            full_screen,
             mouse,
             mouse_pixels: terminal.mode(Mode::SGR_PIXELS_MOUSE)?,
             wheel_is_arrows: full_screen

@@ -116,24 +116,41 @@ fn a_file_address_of_this_machine_is_a_file() {
 }
 
 #[test]
-fn only_addresses_that_are_safe_to_open_are_links() {
+fn a_link_says_whether_it_opens_an_app() {
     for address in ["https://a.b", "HTTP://a.b", "mailto:me@a.b", "rex://tab/1"] {
         for text in [address.to_owned(), marked(address)] {
             let target = first_link(&text).unwrap().target;
             assert_eq!(target, Target::Address(address.into()), "{text:?}");
         }
     }
+    for address in ["ssh://a.b", "VSCode://a/b"] {
+        for text in [address.to_owned(), marked(address)] {
+            let target = first_link(&text).unwrap().target;
+            assert_eq!(target, Target::App(address.into()), "{text:?}");
+        }
+    }
+    let target = first_link(&marked("steam:x")).unwrap().target;
+    assert_eq!(target.app_scheme().as_deref(), Some("steam"));
     for address in [
-        "ssh://a.b",
         "javascript:alert(1)",
-        "vscode://a/b",
-        "steam:x",
+        "data:text/html,x",
+        "ssh:",
+        "a b:c",
         "a",
     ] {
         for text in [address.to_owned(), marked(address)] {
             assert_eq!(first_link(&text), None, "{text:?}");
         }
     }
+}
+
+#[test]
+fn the_address_for_an_app_hides_nothing() {
+    let address = |address: &str| first_link(&marked(address)).unwrap().target;
+    let app = |address: &str| Target::App(address.into());
+    assert_eq!(address("ssh://a\u{202e}b.c"), app("ssh://a%E2%80%AEb.c"));
+    assert_eq!(address("sSh://a -x\u{200b}"), app("sSh://a%20-x%E2%80%8B"));
+    assert_eq!(address("SSH://a.b").app_scheme().as_deref(), Some("ssh"));
 }
 
 #[test]

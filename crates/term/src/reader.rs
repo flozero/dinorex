@@ -40,6 +40,13 @@ impl Reader {
         self.copy.as_ref().map_or(&self.live, |copy| &copy.screen)
     }
 
+    /// Packs a part of the history. Says whether there is more to do.
+    pub fn pack(&mut self) -> Result<bool> {
+        let copy = self.copy.as_mut();
+        let copy = copy.map_or(Ok(false), |copy| copy.screen.pack())?;
+        Ok(self.live.pack()? || copy)
+    }
+
     pub fn is_copying(&self) -> bool {
         self.copy.is_some()
     }

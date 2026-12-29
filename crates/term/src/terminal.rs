@@ -88,6 +88,11 @@ impl Terminal {
         self.frames.borrow().status.clone()
     }
 
+    /// The last frame, to learn something from it. It does not count as a look.
+    pub fn peek(&self) -> Arc<Frame> {
+        self.frames.borrow().clone()
+    }
+
     /// Tells when there is a new frame. Each view of the terminal needs its own.
     pub fn frames(&self) -> Frames {
         Frames(self.frames.clone())

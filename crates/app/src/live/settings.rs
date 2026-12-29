@@ -208,6 +208,18 @@ fn the_folder_and_the_command_of_new_terminals(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn a_command_that_is_not_there_gives_a_shell(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.app
+        .change_settings(|settings| settings.shell_command = "no-such-shell -l".into());
+    test.press("alt-t");
+    let shown = test.screen().replace('\n', "");
+    assert!(shown.contains("Could not find no-such-shell"), "{shown}");
+    test.types_in_the_terminal("echo ok");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn a_hidden_toolbar_gives_its_room_to_the_panes(cx: &mut TestAppContext) {
     let mut test = Keyboard::start("", 1, cx);
     let area = |test: &mut Keyboard| {
@@ -255,6 +267,7 @@ fn another(setting: &Setting, now: &Settings) -> serde_json::Value {
         | Control::Font
         | Control::FontStyle
         | Control::Fonts
+        | Control::Words
         | Control::Buttons(_) => "true".into(),
     }
 }

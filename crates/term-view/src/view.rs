@@ -4,12 +4,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dinorex_term::{CursorDefaults, CursorShape, Frame, ScrollTo, Status, Terminal, Toward};
-use dinorex_ui::{CursorStyle, Settings, TerminalColors, Theme};
+use dinorex_term::{CursorDefaults, CursorShape, Frame, Rgb, ScrollTo, Status, Terminal, Toward};
+use dinorex_ui::{
+    CursorStyle, Fonts as InstalledFonts, PaddingColor, Settings, TerminalColors, Theme,
+};
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyContext,
-    ParentElement, Pixels, Point, Render, Styled, Subscription, Task, Window, canvas, div,
-    prelude::*,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, IntoElement, KeyContext,
+    ParentElement, Pixels, Point, Render, SharedString, Styled, Subscription, Task, Window, canvas,
+    div, prelude::*,
 };
 use rex_client::{BlockEvent, BlockId, DragItem, Input, Rex, SessionId};
 
@@ -18,8 +20,10 @@ use crate::blink::Blink;
 use crate::clipboard::{Sending, Steps};
 use crate::clipboard_read;
 use crate::copy_mode::CopyMode;
-use crate::cursor_glide::CursorGlide;
+use crate::cursor_glide::{self, CursorGlide};
+use crate::cursor_trail;
 use crate::drag_out::DragOut;
+use crate::drawing::dim;
 use crate::files::ServerFiles;
 use crate::find_bar::FindBar;
 use crate::font_size;
@@ -31,8 +35,9 @@ use crate::leader::{leader, set_leader};
 use crate::links::Links;
 use crate::mouse::Mouse;
 use crate::opening::Opening;
+use crate::program_color::Edges;
 use crate::prompt::Question;
-use crate::row::RowCache;
+use crate::row::{self, RowCache};
 use crate::scroll::{Glide, Scrollbar};
 use crate::shape::Shaper;
 
@@ -46,6 +51,8 @@ pub enum TerminalEvent {
     /// Open this address or file. The user has already agreed if it is not what the text shows,
     /// or if the file could run.
     Open(dinorex_term::Target),
+    /// The settings say to never open links of this kind, such as `ssh`.
+    LinkRefused(String),
     /// Open this file, that is not on this computer. Give the copy to [`TerminalView::open_file`].
     OpenElsewhere(PathBuf),
     /// Show these without opening them, from the one with this number. The files are the ones of
@@ -68,6 +75,8 @@ pub enum TerminalEvent {
     CopyModeCharacter(char),
     /// The user clicked on the pane: give it the focus of the layout.
     Focused,
+    /// See [`TerminalView::program_color`].
+    ProgramColor,
     /// The program ended, with this code. The screen stays.
     Exited(i64),
     /// Nothing more will come from the block. The text says why, if it is an error.
@@ -95,6 +104,8 @@ pub struct TerminalView {
     /// Where the cells were in the last drawing.
     pub(crate) grid: Option<Grid>,
 
+    /// The one that the program gives to all of the terminal.
+    program_color: Option<Rgb>,
     visible: bool,
     pub(crate) inactive: bool,
     pub(crate) moving: bool,
@@ -109,6 +120,8 @@ pub struct TerminalView {
     cursor_defaults: CursorDefaults,
     pub(crate) blink: Blink,
     pub(crate) cursor_glide: CursorGlide,
+    /// The end of the trail.
+    pub(crate) cursor_trail: CursorGlide,
     pub(crate) glide: Glide,
     pub(crate) scrollbar: Scrollbar,
     pub(crate) scrollbar_timer: Option<Task<()>>,
@@ -126,6 +139,8 @@ pub struct TerminalView {
     pub(crate) preedit: String,
     pub(crate) opening: Opening,
     pub(crate) question: Option<Question>,
+    /// See [`TerminalView::set_host`].
+    pub(crate) host: Option<SharedString>,
     pub(crate) steps: Steps,
     pub(crate) last_key: Option<Instant>,
     pub(crate) copied: Option<Instant>,
@@ -195,6 +210,11 @@ impl TerminalView {
                 view.follow_settings(cx);
             }),
             cx.observe_global::<Settings>(Self::follow_settings),
+            // The same names can now be other files.
+            cx.observe_global::<InstalledFonts>(|view, cx| {
+                view.shaper = None;
+                cx.notify();
+            }),
             Self::follow_font_size(cx),
         ];
         let mut view = TerminalView {
@@ -210,6 +230,7 @@ impl TerminalView {
             rows: RowCache::default(),
             images: ImageCache::default(),
             grid: None,
+            program_color: None,
             visible: true,
             inactive: false,
             moving: false,
@@ -219,7 +240,8 @@ impl TerminalView {
             claimed: None,
             cursor_defaults: cursor_defaults(cx),
             blink: Blink::default(),
-            cursor_glide: CursorGlide::default(),
+            cursor_glide: CursorGlide::lasting(cursor_glide::LASTS),
+            cursor_trail: CursorGlide::lasting(cursor_trail::LASTS),
             glide: Glide::default(),
             scrollbar: Scrollbar::default(),
             scrollbar_timer: None,
@@ -234,6 +256,7 @@ impl TerminalView {
             preedit: String::new(),
             opening: Opening::default(),
             question: None,
+            host: None,
             steps: Steps::default(),
             last_key: None,
             copied: None,
@@ -257,6 +280,7 @@ impl TerminalView {
         self.leaving_copy_mode = None;
         self.search_again(cx);
         self.watch_status(cx);
+        self.watch_color(cx);
         self.wait_for_output(cx);
         cx.notify();
     }
@@ -299,6 +323,12 @@ impl TerminalView {
         }
     }
 
+    /// The name of the other computer whose programs are in here. The questions name it, and its
+    /// programs always ask before they read the clipboard.
+    pub fn set_host(&mut self, host: Option<SharedString>) {
+        self.host = host;
+    }
+
     /// Say true while the pane is on its way to another place: the scrollbar hides.
     pub fn set_moving(&mut self, moving: bool, cx: &mut Context<Self>) {
         if self.moving != moving {
@@ -338,6 +368,16 @@ impl TerminalView {
     pub fn cell_center(&self, column: u16, row: u16) -> Option<Point<Pixels>> {
         let grid = self.grid.as_ref()?;
         Some(grid.place(f32::from(column) + 0.5, f32::from(row) + 0.5))
+    }
+
+    /// The background of a program that paints the whole terminal, or that changes the color of the
+    /// terminal. It is already faded in a pane without the focus.
+    pub fn program_color(&self, cx: &App) -> Option<Hsla> {
+        let color = row::color(self.program_color?);
+        Some(match self.inactive {
+            true => dim(cx).apply(color),
+            false => color,
+        })
     }
 
     pub fn block(&self) -> &BlockId {
@@ -406,6 +446,7 @@ impl TerminalView {
         self.rows.set_ink(Ink::new(settings, Theme::get(cx)));
         let fonts = Fonts::new(settings, cx.text_system());
         self.shaper.take_if(|shaper| *shaper.fonts() != fonts);
+        self.watch_color(cx);
         let cursor = cursor_defaults(cx);
         if self.cursor_defaults != cursor {
             self.cursor_defaults = cursor;
@@ -467,7 +508,23 @@ impl TerminalView {
 
     fn frame_arrived(&mut self, cx: &mut Context<Self>) {
         self.watch_status(cx);
+        self.watch_color(cx);
         cx.notify();
+    }
+
+    fn watch_color(&mut self, cx: &mut Context<Self>) {
+        let setting = Settings::get(cx).padding_color;
+        let frame = self.terminal.peek();
+        let own = frame.colors.background;
+        let is_own = !frame.lines.is_empty()
+            && setting != PaddingColor::Off
+            && row::color(own) != gpui::rgb(Theme::get(cx).terminal.background).into();
+        let edges = Edges::of(&frame, setting);
+        let color = edges.color.or(is_own.then_some(own));
+        if self.program_color != color {
+            self.program_color = color;
+            cx.emit(TerminalEvent::ProgramColor);
+        }
     }
 
     /// Keeps the frame that is drawn now, and tells the app what is new in it.

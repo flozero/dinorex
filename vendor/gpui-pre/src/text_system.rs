@@ -315,6 +315,19 @@ impl TextSystem {
         Ok(())
     }
 
+    /// Reads the fonts of the system again, and says whether some came or went. It takes a moment:
+    /// call it beside the interface.
+    // DINOREX: fonts that come and go while the app runs.
+    pub fn rescan_fonts(&self) -> bool {
+        let changed = self.platform_text_system.rescan_fonts();
+        if changed {
+            self.font_ids_by_font.write().clear();
+            self.missing_glyph_reporter.reset();
+            self.font_generation.fetch_add(1, Ordering::Release);
+        }
+        changed
+    }
+
     /// Takes the receiver for missing-glyph reports.
     ///
     /// Only one receiver is available for each text system. Returns `None` when

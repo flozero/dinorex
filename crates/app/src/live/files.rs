@@ -26,7 +26,7 @@ impl Keyboard<'_> {
         test
     }
 
-    fn input(&mut self, input: PlatformInput) {
+    pub fn input(&mut self, input: PlatformInput) {
         let window = self.app.windows[0];
         let dispatch = |_, window: &mut Window, cx: &mut gpui::App| {
             window.dispatch_event(input, cx);

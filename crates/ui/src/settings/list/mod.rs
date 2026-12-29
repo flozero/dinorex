@@ -170,6 +170,8 @@ pub enum Control {
     FontStyle,
     /// Names of font families with commas, the first ones first.
     Fonts,
+    /// Words with commas that something else adds. The user only removes them.
+    Words,
     /// The names of the buttons that are hidden, with commas.
     Buttons(&'static [Choice]),
     /// The name of a theme.
@@ -257,10 +259,6 @@ const fn range(min: f64, max: f64, step: f64, unit: &'static str) -> Range {
         step,
         unit,
     }
-}
-
-const fn choice(name: &'static str, label: &'static str) -> Choice {
-    Choice { name, label }
 }
 
 impl Setting {
@@ -380,6 +378,7 @@ impl Control {
             Self::Font => "the name of a font".to_owned(),
             Self::FontStyle => "the name of a style, such as Light".to_owned(),
             Self::Fonts => "names of fonts with commas".to_owned(),
+            Self::Words => "words with commas".to_owned(),
             Self::Buttons(_) => "names of buttons with commas".to_owned(),
             Self::Theme { .. } => "the name of a theme".to_owned(),
         }
@@ -496,6 +495,17 @@ mod tests {
         ("app-icon-", "their icon"),
         ("app-version-", "the package manager updates the app"),
         ("keyboard-option-key", "a key of macOS"),
+        ("cursor-cursor-shaders", "off is a choice of the trail"),
+        ("colors-use-display-p3", "the drawing is in sRGB"),
+        (
+            "experimental-features-terminal-anchoring",
+            "text starts at the top",
+        ),
+        ("resizing-smooth", "the server answers within a frame"),
+        (
+            "advanced-font-settings-font-smoothing",
+            "text over a transparent window has one kind of edges",
+        ),
         ("window-preserve-width", "the compositor sizes the window"),
         (
             "override-window-appearance-background-",
@@ -521,7 +531,6 @@ mod tests {
         ("pair", "a list of devices"),
         ("install-rex-", "opens a page"),
         ("ssh-ssh-agent-status", "a state"),
-        ("permissions-trusted-links", "a list of links"),
         ("experimental-features-connect-through", "the server has it"),
         (
             "experimental-features-use-superlogical",

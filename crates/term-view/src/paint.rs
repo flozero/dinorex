@@ -5,11 +5,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use dinorex_term::{CursorShape, Frame, Image, ImageLayer, Underline};
+use dinorex_ui::CursorTrail;
 use gpui::{
     App, Bounds, ContentMask, Hsla, Pixels, RenderImage, ShapedLine, TextAlign,
     TransformationMatrix, Window, fill, outline, point, px, size,
 };
 
+use crate::cursor_trail;
 use crate::grid::Grid;
 use crate::images::BORDER;
 use crate::row::{self, PlacedGlyph, PlacedSprite, RowDrawing, TextLine, TextLineKind};
@@ -30,6 +32,9 @@ pub struct Scene {
     pub images: Vec<Option<Arc<RenderImage>>>,
     /// `None` when it is the one the app paints behind.
     pub background: Option<Hsla>,
+    /// The colors of the program in the space around the cells.
+    pub around: Option<Hsla>,
+    pub spreads: bool,
     pub selection: Selection,
     /// Painted on the selection just after a copy.
     pub flash: Option<Hsla>,
@@ -77,12 +82,21 @@ pub struct SceneCursor {
     pub text: Hsla,
     /// How far it still is from its cell, across and down, in cells.
     pub away: (f32, f32),
+    pub trail: CursorTrail,
+    /// The same for the end of the trail.
+    pub tail: (f32, f32),
 }
 
 impl Scene {
     pub fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         if let Some(background) = self.background {
             window.paint_quad(fill(bounds, background));
+        }
+        if let Some(around) = self.around {
+            window.paint_quad(fill(bounds, around));
+        }
+        if self.spreads {
+            self.paint_edges(bounds, window);
         }
         let clip = ContentMask {
             bounds: self.grid.bounds(),
@@ -115,6 +129,40 @@ impl Scene {
         for (row, drawing) in self.lines() {
             for (columns, color) in &drawing.backgrounds {
                 window.paint_quad(fill(self.grid.cells(columns, row), *color));
+            }
+        }
+    }
+
+    /// The backgrounds at the edges of the grid go on to the edges of the view.
+    fn paint_edges(&self, bounds: Bounds<Pixels>, window: &mut Window) {
+        let grid = self.grid.bounds();
+        let last = self.rows.len().saturating_sub(1) as i32;
+        for (row, drawing) in self.lines() {
+            let backgrounds = drawing.backgrounds.iter();
+            // A single cell of a color is a mark, not the end of a surface.
+            for (columns, color) in backgrounds.filter(|(columns, _)| columns.len() > 1) {
+                let cells = self.grid.cells(columns, row);
+                let (mut from, mut to) = (cells.origin, cells.bottom_right());
+                from.y = from.y.max(grid.top());
+                to.y = to.y.min(grid.bottom());
+                let is_left = columns.start == 0;
+                let is_right = columns.end >= self.frame.columns;
+                if !(is_left || is_right || row == 0 || row == last) {
+                    continue;
+                }
+                if is_left {
+                    from.x = bounds.left();
+                }
+                if is_right {
+                    to.x = bounds.right();
+                }
+                if row == 0 {
+                    from.y = bounds.top();
+                }
+                if row == last {
+                    to.y = bounds.bottom();
+                }
+                window.paint_quad(fill(Bounds::from_corners(from, to), *color));
             }
         }
     }
@@ -342,6 +390,7 @@ impl Scene {
             origin: self.grid.place(left, top),
             size: self.grid.size(width as f32, 1.0),
         };
+        self.paint_trail(cursor, cell, window);
         let round = |shape: Bounds<Pixels>| {
             let most = shape.size.width.min(shape.size.height) / 2.0;
             self.cursor_radius.unwrap_or_default().min(most)
@@ -383,6 +432,29 @@ impl Scene {
                 });
             }
         }
+    }
+
+    fn paint_trail(&self, cursor: SceneCursor, cell: Bounds<Pixels>, window: &mut Window) {
+        let (across, down) = cursor.tail;
+        let column = f32::from(cursor.column) + across;
+        let row = f32::from(cursor.row) + down;
+        let shape = |cell: Bounds<Pixels>| match cursor.shape {
+            CursorShape::Bar => {
+                let thickness = self.grid.metrics.px(self.cursor_thickness());
+                Bounds::new(cell.origin, size(thickness, cell.size.height))
+            }
+            _ => cell,
+        };
+        let from = Bounds::new(self.grid.place(column, row), cell.size);
+        let cells = across.hypot(down);
+        cursor_trail::paint(
+            cursor.trail,
+            shape(from),
+            shape(cell),
+            cells,
+            cursor.color,
+            window,
+        );
     }
 
     /// In device pixels, and always at least one.

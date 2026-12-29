@@ -238,7 +238,8 @@
  "action:action-client-setting-developer-experimental-terminal-anchor": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "still an experiment there; text starts at the top, as in every terminal"
  },
  "action:action-client-setting-developer-mode-enabled": {
   "lot": "skip",
@@ -311,7 +312,7 @@
  "action:action-client-setting-interface-keyboard-trackpad-use-gestures": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-interface-launch-show-window": {
   "lot": 4,
@@ -321,7 +322,7 @@
  "action:action-client-setting-interface-pane-padding-color": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-interface-pane-padding-horizontal": {
   "lot": 4,
@@ -331,7 +332,7 @@
  "action:action-client-setting-interface-pane-padding-program-background": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-interface-pane-padding-vertical": {
   "lot": 4,
@@ -508,7 +509,8 @@
  "action:action-client-setting-terminal-advanced-fonts-smoothing": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a transparent window has only gray edges for its text, so there is nothing to choose"
  },
  "action:action-client-setting-terminal-advanced-fonts-synthesize": {
   "lot": 4,
@@ -528,7 +530,8 @@
  "action:action-client-setting-terminal-colors-display-p3": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the drawing on Linux has no wide colors: Vulkan and the compositor get sRGB"
  },
  "action:action-client-setting-terminal-colors-palette": {
   "lot": 4,
@@ -553,12 +556,12 @@
  "action:action-client-setting-terminal-cursor-shader": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-terminal-cursor-shaders": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-terminal-cursor-style": {
   "lot": 4,
@@ -579,7 +582,7 @@
  "action:action-client-setting-terminal-links-custom-schemes": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-terminal-new-sessions-default-folder": {
   "lot": 4,
@@ -594,7 +597,8 @@
  "action:action-client-setting-terminal-resizing-smooth": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server of this computer answers a new size in about 2 ms, and a terminal resized before it can cut its lines in other places"
  },
  "action:action-client-setting-terminal-scrolling-smooth": {
   "lot": 4,
@@ -654,7 +658,7 @@
  "action:action-client-setting-terminal-typography-style": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-themes-dark-extended-palette": {
   "lot": 4,
@@ -1401,7 +1405,8 @@
   "lot": 4,
   "same_as": "setting:setting-resizing-smooth-terminal-resizing",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server of this computer answers a new size in about 2 ms, and a terminal resized before it can cut its lines in other places"
  },
  "log:mac:07fb9ac424": {
   "lot": "skip",
@@ -1640,7 +1645,8 @@
  "log:mac:1508b96d8d": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the picture that follows the pointer names the tab and shows its programs; Wayland then takes one still picture"
  },
  "log:mac:1516438613": {
   "lot": 2,
@@ -1943,7 +1949,8 @@
   "lot": 4,
   "same_as": "setting:setting-colors-use-display-p3-color-space",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the drawing on Linux has no wide colors: Vulkan and the compositor get sRGB"
  },
  "log:mac:25fb8fda02": {
   "lot": "skip",
@@ -2164,7 +2171,7 @@
   "lot": 1,
   "same_as": "log:mac:baf0cd1601",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:33a4eba70f": {
   "lot": "skip",
@@ -2176,7 +2183,7 @@
   "lot": 1,
   "same_as": "log:mac:02fff7b8c7",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:33e2631323": {
   "lot": 1,
@@ -2265,7 +2272,8 @@
  "log:mac:385599ccf6": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "two trails drawn as plain shapes, without a glow around the cursor"
  },
  "log:mac:385dc835f9": {
   "lot": 2,
@@ -2282,7 +2290,7 @@
   "lot": 4,
   "same_as": "setting:setting-padding-fill-with-program-colors",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:3963f45f71": {
   "lot": 4,
@@ -2313,7 +2321,7 @@
  "log:mac:3c3da5c3f2": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:3c96b744d5": {
   "lot": 1,
@@ -2424,7 +2432,8 @@
   "lot": 4,
   "same_as": "setting:setting-selection-rounded-corners",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a corner radius is a detail: rounded or square is enough"
  },
  "log:mac:42289d9fe2": {
   "lot": 1,
@@ -2481,7 +2490,7 @@
  "log:mac:43d6e5ded7": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:43f94e7002": {
   "lot": 4,
@@ -2509,7 +2518,7 @@
   "lot": 4,
   "same_as": "setting:setting-cursor-cursor-shader",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:45aa50dde2": {
   "lot": "server",
@@ -2541,7 +2550,7 @@
  "log:mac:467edaa959": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:46901b1180": {
   "lot": 1,
@@ -2575,7 +2584,7 @@
   "lot": 4,
   "same_as": "setting:setting-padding-include-pane-header",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:4860222d84": {
   "lot": "skip",
@@ -2830,7 +2839,7 @@
  "log:mac:59e945e115": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:5a57ad1071": {
   "lot": 5,
@@ -3097,7 +3106,7 @@
  "log:mac:6760d42938": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:67e9d24693": {
   "lot": 1,
@@ -3219,7 +3228,7 @@
  "log:mac:6de089671b": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:6e000e53be": {
   "lot": "server",
@@ -3300,7 +3309,7 @@
   "lot": 4,
   "same_as": "setting:setting-typography-font-weight",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:72562d690a": {
   "lot": 1,
@@ -3568,7 +3577,7 @@
  "log:mac:81abf45a9f": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:81aebe6af6": {
   "lot": 2,
@@ -3707,7 +3716,8 @@
   "lot": 4,
   "same_as": "setting:setting-colors-use-display-p3-color-space",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the drawing on Linux has no wide colors: Vulkan and the compositor get sRGB"
  },
  "log:mac:89312db8e2": {
   "lot": "server",
@@ -3864,7 +3874,8 @@
   "lot": 4,
   "same_as": "setting:setting-advanced-font-settings-character-spacing",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "percent fits every size of text; pixels do not"
  },
  "log:mac:94f9b68429": {
   "lot": 5,
@@ -4027,7 +4038,7 @@
  "log:mac:9b93adf83e": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:9bdcbd3e31": {
   "lot": 5,
@@ -4387,7 +4398,7 @@
   "lot": 4,
   "same_as": "setting:setting-padding-fill-with-program-colors",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:b0a5af4f2b": {
   "lot": "server",
@@ -4471,7 +4482,7 @@
   "lot": 4,
   "same_as": "setting:setting-keyboard-and-trackpad-use-trackpad-gestures",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:b59394184e": {
   "lot": "skip",
@@ -4500,7 +4511,7 @@
   "lot": 4,
   "same_as": "setting:setting-advanced-font-settings-render-bold-and-italic",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:b7dc6411f7": {
   "lot": 4,
@@ -4890,7 +4901,8 @@
   "lot": 4,
   "same_as": "setting:setting-advanced-font-settings-font-smoothing",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a transparent window has only gray edges for its text, so there is nothing to choose"
  },
  "log:mac:d078b60548": {
   "lot": "server",
@@ -5546,7 +5558,7 @@
   "lot": 4,
   "same_as": "setting:setting-permissions-links-that-open-apps",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:f8469c58f5": {
   "lot": 1,
@@ -5611,7 +5623,8 @@
   "lot": 1,
   "same_as": "log:mac:1508b96d8d",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the picture that follows the pointer names the tab and shows its programs; Wayland then takes one still picture"
  },
  "log:mac:fc86b512cd": {
   "lot": 5,
@@ -7880,7 +7893,8 @@
  "log:windows:1c678cbcf7": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "needs a real touch screen to build and test: the hidden compositor has none"
  },
  "log:windows:1cce11a6d5": {
   "lot": 1,
@@ -7947,7 +7961,7 @@
   "lot": 4,
   "same_as": "log:mac:b0a61c1a8b",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:25aadea524": {
   "lot": "skip",
@@ -8049,7 +8063,8 @@
   "lot": 4,
   "same_as": "setting:setting-advanced-font-settings-character-spacing",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "percent fits every size of text; pixels do not"
  },
  "log:windows:359d9d3418": {
   "lot": 4,
@@ -8193,7 +8208,7 @@
   "lot": 4,
   "same_as": "setting:setting-typography-font-style",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:4a1ae79073": {
   "lot": 2,
@@ -8257,7 +8272,7 @@
   "lot": 1,
   "same_as": "log:mac:1ad7f9ca77",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:53de972725": {
   "lot": "skip",
@@ -8780,7 +8795,7 @@
   "lot": 4,
   "same_as": "setting:setting-permissions-links-that-open-apps",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:988c706ff5": {
   "lot": "skip",
@@ -8954,7 +8969,7 @@
  "log:windows:b370f79400": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:b5615125d6": {
   "lot": 5,
@@ -8972,7 +8987,7 @@
   "lot": 4,
   "same_as": "setting:setting-padding-include-pane-header",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:b7040e85b3": {
   "lot": 3,
@@ -9109,7 +9124,7 @@
   "lot": 4,
   "same_as": "setting:setting-padding-fill-with-program-colors",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:c47b0a5ccd": {
   "lot": "skip",
@@ -9311,7 +9326,7 @@
  "log:windows:e80f248c5d": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:e878f3d772": {
   "lot": "skip",
@@ -9532,7 +9547,8 @@
  "setting:setting-advanced-font-settings-font-smoothing": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a transparent window has only gray edges for its text, so there is nothing to choose"
  },
  "setting:setting-advanced-font-settings-force-bold-and-italic-styles": {
   "lot": 4,
@@ -9658,7 +9674,8 @@
  "setting:setting-colors-use-display-p3-color-space": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the drawing on Linux has no wide colors: Vulkan and the compositor get sRGB"
  },
  "setting:setting-cursor-adjust-thickness": {
   "lot": 4,
@@ -9678,12 +9695,12 @@
  "setting:setting-cursor-cursor-shader": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-cursor-cursor-shaders": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-cursor-cursor-style": {
   "lot": 4,
@@ -9746,7 +9763,8 @@
  "setting:setting-experimental-features-terminal-anchoring": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "still an experiment there; text starts at the top, as in every terminal"
  },
  "setting:setting-experimental-features-use-superlogical-networking": {
   "lot": 5,
@@ -9791,7 +9809,7 @@
  "setting:setting-keyboard-and-trackpad-use-trackpad-gestures": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-keyboard-and-trackpad-vim-motions-in-list-search-fields": {
   "lot": 4,
@@ -9862,12 +9880,12 @@
  "setting:setting-padding-fill-with-program-colors": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-padding-include-pane-header": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-padding-padding-x": {
   "lot": 4,
@@ -9902,17 +9920,17 @@
  "setting:setting-permissions-clipboard-read-access": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-permissions-links-that-open-apps": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-permissions-trusted-links": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-program-activity-animate-blocked-tabs": {
   "lot": 4,
@@ -10037,7 +10055,8 @@
  "setting:setting-resizing-smooth-terminal-resizing": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server of this computer answers a new size in about 2 ms, and a terminal resized before it can cut its lines in other places"
  },
  "setting:setting-rex-server-compatibility": {
   "lot": 4,

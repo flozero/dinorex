@@ -1,8 +1,9 @@
-//! Programs that ask to read the clipboard. The user answers each time.
+//! Programs that ask to read the clipboard. The user answers each time, or once in the settings.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use dinorex_term::{ClipboardQuery, Terminal};
+use dinorex_ui::{Access, Settings};
 use gpui::{ClipboardItem, Context, Task};
 use rex_client::Process;
 use serde_json::json;
@@ -43,8 +44,15 @@ impl TerminalView {
     /// Only a program of the terminal in use can ask, and one thing at a time. The others get no
     /// answer, as with a refusal.
     fn ask_to_read_clipboard(&mut self, request: Request, cx: &mut Context<Self>) {
-        if self.told_focus && self.question.is_none() {
-            self.ask(Prompt::ReadClipboard(request), cx);
+        if !self.told_focus || self.question.is_some() {
+            return;
+        }
+        match Settings::get(cx).clipboard_access {
+            // The setting is for the programs of this computer.
+            Access::Always if self.host.is_some() => self.ask(Prompt::ReadClipboard(request), cx),
+            Access::Ask => self.ask(Prompt::ReadClipboard(request), cx),
+            Access::Always => self.give_clipboard(request, cx),
+            Access::Never => {}
         }
     }
 
@@ -54,7 +62,7 @@ impl TerminalView {
         async move { processes.await.ok()?.foreground }
     }
 
-    /// The user said yes.
+    /// The user said yes, now or in the settings.
     pub(crate) fn give_clipboard(&mut self, request: Request, cx: &mut Context<Self>) {
         let read = match request.query.is_primary() {
             true => cx.read_from_primary_async(),
