@@ -8,7 +8,8 @@
 #   --scale 2         pixels per point
 #   --float           a floating window on a plain background, not a tiled one
 #   --mouse STEPS     moves the mouse before the screenshot, with steps such as
-#                     "move 100 20 down move 200 20 up wait 500"
+#                     "move 100 20 down move 200 20 up wait 500". Also right,
+#                     key ctrl+shift+s, type word and shot file.png
 #   --wait 2          seconds before the mouse moves and before the screenshot
 #
 # Needs sway and grim, wtype to make the window active, and foot for the
@@ -16,7 +17,7 @@
 # --dark to dinorex.
 set -euo pipefail
 
-usage() { sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 1; }
+usage() { sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 1; }
 
 [ $# -ge 1 ] || usage
 out="$(realpath -m "$1")"
