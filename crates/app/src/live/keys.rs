@@ -1,0 +1,535 @@
+//! Shortcuts from the keyboard to what they do, with an `init.lua` that a server reads.
+
+use super::*;
+use crate::actions::Call;
+use crate::keymap::{self, Key};
+use gpui::ClipboardItem;
+use serde_json::json;
+
+/// An app with one session of this many tabs, whose panes run `cat`.
+pub struct Keyboard<'a> {
+    server: Server,
+    pub rex: Rex,
+    pub session: SessionId,
+    pub tabs: Vec<WindowId>,
+    pub app: TestApp<'a>,
+}
+
+impl<'a> Keyboard<'a> {
+    pub fn start(init_lua: &str, tabs: usize, cx: &'a mut TestAppContext) -> Self {
+        let server = Server::start();
+        std::fs::write(server.folder.join("init.lua"), init_lua).unwrap();
+        let rex = TestApp::other(&server);
+        reload(&rex);
+        let (session, tabs) = session(&rex, tabs);
+        let file = server.folder.join("config/shortcuts.json");
+        let windows = vec![showing(&session)];
+        let mut app = TestApp::open_with(&server.socket(), Some(file), windows, cx);
+        app.rest();
+        Self {
+            server,
+            rex,
+            session,
+            tabs,
+            app,
+        }
+    }
+
+    fn file(&self) -> PathBuf {
+        self.server.folder.join("config/shortcuts.json")
+    }
+
+    fn write_init(&mut self, init_lua: &str) {
+        std::fs::write(self.server.folder.join("init.lua"), init_lua).unwrap();
+        reload(&self.rex);
+        self.app.rest();
+    }
+
+    /// Types keys as `ctrl-b c`, and lets the server follow.
+    pub fn press(&mut self, keys: &str) {
+        self.app.key(0, keys);
+        self.app.rest();
+    }
+
+    /// The panes of the tab on screen, and the focused one.
+    pub fn panes(&mut self) -> (Vec<BlockId>, BlockId) {
+        self.app.workspace(0, |workspace, _, cx| {
+            let session = workspace.session(cx).unwrap();
+            let tab = workspace.tab(&session).unwrap();
+            let panes = tab.blocks().map(|block| block.id.clone()).collect();
+            (panes, tab.focused_block.clone().unwrap())
+        })
+    }
+
+    fn count(&mut self) -> usize {
+        self.panes().0.len()
+    }
+
+    fn is_zoomed(&mut self) -> bool {
+        self.app.workspace(0, |workspace, _, cx| {
+            let session = workspace.session(cx).unwrap();
+            workspace.tab(&session).unwrap().zoomed_block.is_some()
+        })
+    }
+
+    /// What was typed on the last line of the focused pane, that runs `cat` or a shell.
+    pub fn text(&mut self) -> String {
+        let (_, pane) = self.panes();
+        let screen = self
+            .rex
+            .call_block(&self.session, &pane, "format", json!({}));
+        let screen = screen.wait().unwrap();
+        let line = screen["content"].as_str().unwrap().trim_end();
+        let line = line.lines().next_back().unwrap_or_default();
+        match line.ends_with('$') {
+            true => String::new(),
+            false => line.split("$ ").last().unwrap_or_default().to_owned(),
+        }
+    }
+
+    fn mode(&mut self) -> Option<String> {
+        let mode = |workspace: &mut Workspace| workspace.keys().mode().map(str::to_owned);
+        self.app.workspace(0, |workspace, _, _| mode(workspace))
+    }
+
+    fn change_shortcuts(
+        &mut self,
+        change: impl FnOnce(
+            &mut keymap::Shortcuts,
+            &mut Context<keymap::Shortcuts>,
+        ) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let done = self.app.cx.update(|cx| {
+            let shortcuts = keymap::shared(cx).clone();
+            shortcuts.update(cx, change)
+        });
+        self.app.rest();
+        done
+    }
+
+    fn shortcut(&mut self, action: &'static str) -> Option<String> {
+        let shown = self.app.cx.update(|cx| actions::shortcut(action, cx));
+        shown.map(|keys| keys.to_string())
+    }
+}
+
+fn reload(rex: &Rex) {
+    let reload = rex.call("server.config_reload", json!({}));
+    reload.wait().unwrap();
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_default_shortcuts_of_tabs_and_sessions(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 3, cx);
+    let tabs = test.tabs.clone();
+    let steps = [
+        ("ctrl-tab", 1),
+        ("ctrl-shift-]", 2),
+        ("ctrl-shift-tab", 1),
+        ("ctrl-shift-[", 0),
+        ("ctrl-shift-2", 1),
+        ("ctrl-shift-9", 2),
+        ("ctrl-shift-1", 0),
+        // There is no fifth tab.
+        ("ctrl-shift-5", 0),
+    ];
+    for (keys, tab) in steps {
+        test.press(keys);
+        assert_eq!(test.app.tab(0).as_ref(), Some(&tabs[tab]), "{keys}");
+    }
+    let order = |test: &mut Keyboard| TestApp::server_tabs(&test.rex, &test.session).unwrap();
+    test.press("ctrl-shift-pagedown");
+    assert_eq!(order(&mut test)[1], tabs[0]);
+    test.press("ctrl-shift-pageup");
+    assert_eq!(order(&mut test), tabs);
+
+    test.press("alt-t");
+    assert_eq!(order(&mut test).len(), 4);
+    test.app.animate(0);
+    test.press("ctrl-alt-w");
+    assert_eq!(order(&mut test), tabs);
+    test.press("ctrl-shift-t");
+    assert_eq!(order(&mut test).len(), 4);
+    test.press("ctrl-shift-.");
+    assert_eq!(test.app.notice(0), None);
+
+    test.press("alt-n");
+    let shown = |workspace: &mut Workspace| workspace.session_id().cloned();
+    let new = test.app.workspace(0, |workspace, _, _| shown(workspace));
+    assert_ne!(new.as_ref(), Some(&test.session));
+    test.press("alt-k");
+    let is_open = |test: &mut Keyboard| {
+        let open = |workspace: &mut Workspace| workspace.sessions_are_open();
+        test.app.workspace(0, |workspace, _, _| open(workspace))
+    };
+    assert!(is_open(&mut test));
+    test.press("ctrl-1");
+    let now = test.app.workspace(0, |workspace, _, _| shown(workspace));
+    assert_eq!(now.as_ref(), Some(&test.session));
+    test.press("alt-k");
+    assert!(is_open(&mut test));
+    // The other shortcuts wait for the end of the list.
+    test.press("alt-t alt-k");
+    assert!(!is_open(&mut test));
+    assert_eq!(order(&mut test).len(), 4);
+
+    // A bar becomes a sidebar.
+    for keys in [
+        "ctrl-shift-s",
+        "ctrl-shift-s",
+        "alt-/",
+        "alt-/",
+        "ctrl-alt-f",
+    ] {
+        let before = test.app.cx.update(|cx| Settings::get(cx).toolbar_placement);
+        test.press(keys);
+        let after = test.app.cx.update(|cx| Settings::get(cx).toolbar_placement);
+        assert_ne!(before, after, "{keys}");
+    }
+    test.press("escape alt-r");
+    test.press("ctrl-shift-n");
+    assert_eq!(test.app.window_count(), 2);
+    test.press("ctrl-shift-w");
+    assert_eq!(test.app.window_count(), 1);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_default_shortcuts_of_panes(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let first = test.panes().1;
+    // Each one opens a pane on its side, and the way back goes to the first one.
+    let splits = [
+        ("alt-d", "ctrl-alt-left"),
+        ("alt-shift-d", "ctrl-alt-up"),
+        ("alt-shift-right", "ctrl-alt-left"),
+        ("alt-shift-down", "ctrl-alt-up"),
+        ("alt-shift-left", "ctrl-alt-right"),
+        ("alt-shift-up", "ctrl-alt-down"),
+        ("ctrl-shift-d", "ctrl-alt-["),
+    ];
+    for (keys, back) in splits {
+        test.press(keys);
+        assert_eq!(test.count(), 2, "{keys}");
+        let new = test.panes().1;
+        assert_ne!(new, first, "{keys}");
+        test.press(back);
+        assert_eq!(test.panes().1, first, "{back}");
+        test.press("alt-]");
+        assert_eq!(test.panes().1, new);
+        test.press("alt-[");
+        assert_eq!(test.panes().1, first);
+        test.press("ctrl-alt-[ ctrl-alt-]");
+        assert_eq!(test.panes().1, first);
+        test.press("alt-] alt-w");
+        if test.count() == 2 {
+            // A shell that starts can count as a program that works.
+            test.app.animate(0);
+            test.press("alt-w");
+        }
+        assert_eq!(test.count(), 1, "alt-w after {keys}");
+    }
+
+    test.press("alt-d");
+    let (panes, new) = test.panes();
+    test.press("ctrl-alt-shift-left");
+    assert_eq!(test.panes().0, [new.clone(), first.clone()], "{panes:?}");
+    test.press("ctrl-alt-shift-right");
+    assert_eq!(test.panes().0, [first.clone(), new.clone()]);
+    test.press("ctrl-alt-shift-down");
+    test.press("ctrl-alt-up");
+    assert_eq!(test.panes().1, first);
+    test.press("ctrl-alt-down ctrl-alt-shift-up");
+    test.press("ctrl-alt-down");
+    assert_eq!(test.panes().1, first);
+
+    test.press("ctrl-shift-enter");
+    assert!(test.is_zoomed());
+    test.press("ctrl-shift-enter");
+    assert!(!test.is_zoomed());
+    // No shortcut has typed anything.
+    assert_eq!(test.text(), "");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_default_shortcuts_of_a_terminal(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let lines: Vec<_> = (0..200).map(|line| format!("line {line}")).collect();
+    let (session, pane) = (test.session.clone(), test.panes().1);
+    let paste = Input::Paste(lines.join("\n") + "\n");
+    test.rex.input(&session, &pane, &paste).unwrap();
+    test.app.animate(0);
+    test.app.rest();
+    let top = |test: &mut Keyboard| {
+        test.app.animate(0);
+        test.app.rest();
+        test.app.workspace(0, |workspace, _, cx| {
+            let terminal = workspace.terminal(cx).unwrap();
+            terminal.read(cx).first_line()
+        })
+    };
+    let bottom = top(&mut test);
+    let mut before = bottom;
+    for (keys, up) in [
+        ("shift-pageup", true),
+        ("shift-pageup", true),
+        ("shift-pagedown", false),
+        ("ctrl-shift-home", true),
+        ("ctrl-shift-end", false),
+    ] {
+        test.press(keys);
+        let now = top(&mut test);
+        assert_eq!(now < before, up, "{keys}: {before} then {now}");
+        before = now;
+    }
+    assert_eq!(before, bottom);
+
+    test.press("ctrl-shift-a ctrl-shift-c");
+    let copied = |test: &mut Keyboard| {
+        let item = test.app.cx.read_from_clipboard();
+        item.and_then(|item| item.text()).unwrap_or_default()
+    };
+    assert!(copied(&mut test).contains("line 150"));
+    test.app
+        .cx
+        .update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("pasted".into())));
+    test.press("ctrl-shift-v");
+    assert!(test.text().ends_with("pasted"));
+    test.press("ctrl-shift-x");
+    assert_eq!(copied(&mut test), "pasted");
+
+    let size = |test: &mut Keyboard| {
+        test.app.animate(0);
+        test.app.workspace(0, |workspace, _, cx| {
+            let terminal = workspace.terminal(cx).unwrap();
+            terminal.read(cx).font_size(cx)
+        })
+    };
+    let usual = size(&mut test);
+    for (keys, change) in [
+        ("ctrl-=", 1.),
+        ("ctrl-+", 2.),
+        ("ctrl--", 1.),
+        ("ctrl-0", 0.),
+        ("ctrl-alt-=", 1.),
+        ("ctrl-alt--", 0.),
+        ("ctrl-alt-+", 1.),
+        ("ctrl-alt-0", 0.),
+    ] {
+        test.press(keys);
+        assert_eq!(size(&mut test) - usual, gpui::px(change), "{keys}");
+    }
+}
+
+const INIT: &str = r#"
+rex.bind("cmd+e", "pane.zoom")
+rex.bind("cmd+k>s", "pane.split", { direction = "down" })
+rex.bind("ctrl+b>shift+5", "pane.split", { direction = "right" })
+rex.bind("j>k", "pane.split.right")
+rex.unbind("cmd+d")
+rex.unbind("alt+t", "client.tab.new")
+rex.mode("panes", { exclusive = true })
+rex.bind("alt+m", "client.mode.enter", { name = "panes" })
+rex.bind("panes/s", "pane.split.right")
+rex.bind("panes/left", "pane.resize", { direction = "left", amount = 10 })
+rex.bind("ctrl+g", function(ctx, event) return false end)
+rex.bind("ctrl+x>ctrl+s", function(ctx, event)
+  rex.client.perform{ action = "pane.split", args = { direction = "down" } }
+  return true
+end)
+rex.action{ name = "two_panes", title = "Two Panes", run = function(ctx, args)
+  rex.client.queue("pane.split", { direction = "right" })
+  rex.client.queue("pane.zoom")
+end }
+rex.bind("alt+2", "two_panes")
+rex.bind("ctrl+alt+z", "com.superlogical.terminal.clear")
+rex.bind("ctrl+alt+x", "pane.send_key", { key = "x" })
+"#;
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_shortcuts_of_init_lua(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start(INIT, 1, cx);
+    // Removed by the key of the Mac, and by ours.
+    test.press("alt-d alt-t");
+    let tabs = TestApp::server_tabs(&test.rex, &test.session).unwrap();
+    assert_eq!((test.count(), tabs.len()), (1, 1));
+
+    test.press("alt-k");
+    assert_eq!(test.count(), 1);
+    test.press("s");
+    assert_eq!(test.count(), 2);
+    test.press("alt-e");
+    assert!(test.is_zoomed());
+    test.press("cmd-e");
+    assert!(!test.is_zoomed());
+    test.press("ctrl-b shift-5");
+    assert_eq!(test.count(), 3);
+    test.press("ctrl-b escape s");
+    assert_eq!((test.count(), test.text()), (3, "s".into()));
+    test.press("ctrl-x ctrl-s");
+    assert_eq!(test.count(), 4);
+    test.press("alt-2");
+    assert_eq!((test.count(), test.is_zoomed()), (5, true));
+    test.press("alt-e ctrl-alt-x ctrl-alt-x");
+    assert_eq!(test.text(), "xx");
+    test.press("enter ctrl-alt-z");
+    assert_eq!(test.text(), "");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn typed_text_stays_in_order_around_a_sequence(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start(INIT, 1, cx);
+    test.app.key(0, "a j b j j c");
+    test.app.rest();
+    assert_eq!(test.text(), "ajbjjc");
+    // The function does not want the key: the program gets it.
+    test.press("enter ctrl-g");
+    test.press("b");
+    assert_eq!(test.text(), "^Gb");
+    test.press("enter j k");
+    assert_eq!(test.count(), 2);
+    // Another pane gets the focus: the first one gets its text.
+    test.press("ctrl-alt-left");
+    assert_eq!(test.text(), "b");
+    test.press("j");
+    assert_eq!(test.text(), "b");
+    test.press("ctrl-alt-right ctrl-alt-left");
+    assert_eq!(test.text(), "j");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_mode_takes_the_keys_until_escape(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start(INIT, 1, cx);
+    test.press("alt-m");
+    assert_eq!(test.mode().as_deref(), Some("panes"));
+    test.press("s x alt-n");
+    assert_eq!((test.count(), test.text()), (2, String::new()));
+    assert_eq!(test.app.state().sessions.len(), 1);
+    let ratio = |test: &mut Keyboard| {
+        let state = test.app.state();
+        let session = state.session(&test.session).unwrap();
+        let layout = session.windows[0].tiled().unwrap().layout.clone();
+        format!("{layout:?}")
+    };
+    let before = ratio(&mut test);
+    test.press("left");
+    assert_ne!(before, ratio(&mut test));
+    test.press("escape x");
+    assert_eq!((test.mode(), test.text()), (None, "x".into()));
+
+    // The mode goes away with its definition.
+    test.press("alt-m");
+    test.write_init("");
+    assert_eq!(test.mode(), None);
+    test.press("alt-d");
+    assert_eq!(test.count(), 3);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_mistake_in_init_lua_is_told_once(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    assert_eq!(test.app.notice(0), None);
+    test.write_init("rex.action{ name = 'broken', title = 5, run = function() end }");
+    let notice = test.app.notice(0);
+    assert_eq!(notice.as_deref(), Some("Mistake in Shortcuts"));
+    test.press("ctrl-shift-.");
+    test.write_init("rex.action{ name = 'broken', title = 5, run = function() end } -- same");
+    assert_eq!(test.app.notice(0), None);
+    // The other shortcuts still work.
+    test.press("alt-d");
+    assert_eq!(test.count(), 2);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_file_of_the_app_is_above_init_lua(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("rex.bind('alt+e', 'pane.split.right')", 1, cx);
+    let keys = |keys| Key::parse_all(keys).unwrap();
+    let split = Call::from("pane.split").with("direction", "down");
+    let set = test.change_shortcuts(|shortcuts, cx| {
+        shortcuts.set(&keys("alt+e"), &Call::from("pane.zoom"), None, cx)?;
+        shortcuts.set(&keys("ctrl+b>c"), &split, None, cx)
+    });
+    assert_eq!(set, Ok(()));
+    test.press("alt-e");
+    assert_eq!(test.count(), 1);
+    test.press("ctrl-b c");
+    assert_eq!(test.count(), 2);
+    test.press("alt-e");
+    assert!(test.is_zoomed());
+
+    let new_tab = Call::from("client.tab.new");
+    let default = |shortcuts: &keymap::Shortcuts| {
+        let mut bindings = shortcuts.keymap().bindings.iter();
+        let found = bindings.find(|binding| binding.call() == new_tab);
+        found.cloned()
+    };
+    let removed = test.change_shortcuts(|shortcuts, cx| {
+        let binding = default(shortcuts).unwrap();
+        shortcuts.remove(&binding, cx)
+    });
+    assert_eq!(removed, Ok(()));
+    assert_eq!(test.shortcut("client.tab.new"), None);
+    let reset = test.change_shortcuts(|shortcuts, cx| {
+        shortcuts.reset("client.tab.new", cx)?;
+        shortcuts.reset("pane.zoom", cx)
+    });
+    assert_eq!(reset, Ok(()));
+    assert_eq!(test.shortcut("client.tab.new").as_deref(), Some("Alt+T"));
+
+    // By hand.
+    let file = test.file();
+    let text = r#"{"shortcuts": [{"keys": "alt+e", "action": "client.tab.new"}]}"#;
+    std::fs::write(&file, text).unwrap();
+    test.app.rest();
+    test.press("alt-e");
+    let tabs = TestApp::server_tabs(&test.rex, &test.session).unwrap();
+    assert_eq!(tabs.len(), 2);
+
+    // A mistake: nothing changes, and the file stays as it is.
+    std::fs::write(&file, "{").unwrap();
+    test.app.rest();
+    let notice = test.app.notice(0);
+    assert_eq!(notice.as_deref(), Some("Mistake in Shortcuts"));
+    assert_eq!(test.shortcut("client.tab.new").as_deref(), Some("Alt+E"));
+    let refused = test.change_shortcuts(|shortcuts, cx| shortcuts.reset("pane.zoom", cx));
+    assert!(refused.is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{");
+    std::fs::write(&file, "").unwrap();
+    test.app.rest();
+    assert_eq!(test.app.notice(0), None);
+    test.press("alt-w");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_shortcuts_of_init_lua_come_back_with_the_connection(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    std::fs::write(server.folder.join("init.lua"), INIT).unwrap();
+    let rex = TestApp::other(&server);
+    reload(&rex);
+    let (session, _) = session(&rex, 1);
+    let mut app = TestApp::open(&proxy.socket, vec![showing(&session)], cx);
+    app.rest();
+    proxy.cut();
+    app.wait("the cut", |state| !state.is_connected());
+    app.wait("the connection", State::is_connected);
+    std::fs::write(
+        server.folder.join("init.lua"),
+        "rex.bind('alt+j', 'pane.zoom')",
+    )
+    .unwrap();
+    reload(&rex);
+    app.rest();
+    let shown = app.cx.update(|cx| {
+        ["pane.zoom", "client.tab.new"].map(|action| actions::shortcut(action, cx).unwrap())
+    });
+    assert_eq!(shown.map(|keys| keys.to_string()), ["Alt+J", "Alt+T"]);
+}

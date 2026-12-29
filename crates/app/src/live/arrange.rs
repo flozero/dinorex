@@ -15,12 +15,12 @@ fn picked_tabs_move_together(cx: &mut TestAppContext) {
     });
     let order = |places: [usize; 4]| places.map(|place| tabs[place].clone()).to_vec();
     for expected in [[2, 0, 1, 3], [2, 3, 0, 1], [2, 3, 0, 1]] {
-        app.run(0, "tab.move_forward");
+        app.run(0, "client.tab.move.forward");
         app.rest();
         let found = TestApp::server_tabs(&rex, &session).unwrap();
         assert_eq!(found, order(expected));
     }
-    app.run(0, "tab.move_backward");
+    app.run(0, "client.tab.move.backward");
     app.rest();
     let found = TestApp::server_tabs(&rex, &session).unwrap();
     assert_eq!(found, order([2, 0, 1, 3]));

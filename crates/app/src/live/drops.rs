@@ -166,8 +166,8 @@ fn a_torn_tab_has_its_window_until_it_is_dropped_back(cx: &mut TestAppContext) {
     assert_eq!(TestApp::server_panes(&rex, &session), panes);
 
     // Its window shows no other tab.
-    app.run(torn, "tab.next");
-    app.run(torn, "tab.new");
+    app.run(torn, "client.tab.next");
+    app.run(torn, "client.tab.new");
     app.rest();
     assert_eq!(app.tab(torn).as_ref(), Some(&tabs[0]));
     assert_eq!(TestApp::server_tabs(&rex, &session).unwrap(), tabs);
@@ -191,13 +191,13 @@ fn the_only_tab_comes_back_when_its_window_closes(cx: &mut TestAppContext) {
     let torn = app.tear_off(&session, &tab);
     assert_eq!(app.tab(0).as_ref(), Some(&tab), "the first window says so");
     assert!(app.is_elsewhere(&tab));
-    app.run(torn, "window.close");
+    app.run(torn, "client.window.close");
     app.rest();
     assert_eq!(app.window_count(), 1);
     assert!(!app.is_elsewhere(&tab));
 
     app.tear_off(&session, &tab);
-    app.run(0, "tab.restore");
+    app.run(0, "dinorex.tab.restore");
     app.rest();
     assert_eq!(app.window_count(), 1);
     assert!(!app.is_elsewhere(&tab));
@@ -212,7 +212,7 @@ fn a_window_goes_away_with_its_only_tab(cx: &mut TestAppContext) {
     let tabs = TestApp::server_tabs(&rex, &session).unwrap();
     app.tear_off(&session, &tabs[1]);
     let last = app.tear_off(&session, &tabs[2]);
-    app.run(0, "window.close");
+    app.run(0, "client.window.close");
     let close = |app: &mut TestApp, tab: &WindowId| {
         rex.close_window(&session, tab, Duration::ZERO).unwrap();
         app.rest();

@@ -9,8 +9,10 @@ mod server;
 mod arrange;
 mod clipboard;
 mod drops;
+mod keys;
+mod remote;
 
-use crate::actions::{self, Run};
+use crate::actions;
 use crate::core::Core;
 use crate::shell::Shell;
 use crate::windows::{self, Memory, WindowMemory};
@@ -20,7 +22,7 @@ use gpui::{AnyWindowHandle, Context, Entity, TestAppContext, Window};
 use rex_client::*;
 use server::Proxy;
 pub use server::Server;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -37,6 +39,16 @@ pub struct TestApp<'a> {
 impl<'a> TestApp<'a> {
     /// Opens one window for each of these.
     pub fn open(socket: &Path, windows: Vec<WindowMemory>, cx: &'a mut TestAppContext) -> Self {
+        Self::open_with(socket, None, windows, cx)
+    }
+
+    /// `file`: the shortcuts of the app.
+    fn open_with(
+        socket: &Path,
+        file: Option<PathBuf>,
+        windows: Vec<WindowMemory>,
+        cx: &'a mut TestAppContext,
+    ) -> Self {
         // The client and the terminals have threads of their own.
         cx.executor().allow_parking();
         let options = Options {
@@ -50,9 +62,11 @@ impl<'a> TestApp<'a> {
             };
             dinorex_ui::init(settings, cx);
             dinorex_term_view::init(cx);
-            actions::bind_keys(cx);
             crate::drag::init(cx);
             let core = Core::start(options, cx).unwrap();
+            crate::keymap::start(&core, file, cx);
+            crate::remote::start(&core, cx);
+            crate::prompts::start(&core, cx);
             let memory = Memory {
                 windows,
                 ..Memory::default()
@@ -123,22 +137,9 @@ impl<'a> TestApp<'a> {
     fn press(&mut self, window: Place, action: &'static str) {
         let window = self.windows[window];
         let run = |_, window: &mut Window, cx: &mut gpui::App| {
-            window.dispatch_action(Box::new(Run(action)), cx);
+            actions::dispatch(action, window, cx);
         };
         window.update(self.cx, run).unwrap();
-        self.release(window);
-    }
-
-    /// Some actions run once for each press of the key.
-    fn release(&mut self, window: AnyWindowHandle) {
-        let window = window.downcast::<Shell>().unwrap();
-        let release = |shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>| {
-            shell
-                .workspace
-                .update(cx, |workspace, _| workspace.release_key())
-        };
-        // The action may have closed the window.
-        let _ = window.update(self.cx, release);
     }
 
     /// Types a key, as `enter`.
@@ -252,7 +253,7 @@ fn a_refused_move_of_the_only_tab_keeps_its_session(cx: &mut TestAppContext) {
     let tabs = TestApp::server_tabs(&rex, &from);
     app.rest();
 
-    app.run(0, "tab.to_next_session");
+    app.run(0, "client.tab.move_to_next_session");
     app.rest();
     assert_eq!(TestApp::server_tabs(&rex, &from), tabs);
     assert!(app.state().session(&from).is_some());
@@ -270,7 +271,7 @@ fn a_session_goes_away_once_its_only_tab_has_moved(cx: &mut TestAppContext) {
     app.rest();
     let moved = app.tab(0);
 
-    app.run(0, "tab.to_next_session");
+    app.run(0, "client.tab.move_to_next_session");
     app.wait("the end of the empty session", |state| {
         state.session(&from).is_none()
     });
@@ -288,7 +289,7 @@ fn a_closed_tab_can_come_back_after_the_end_of_the_last_one(cx: &mut TestAppCont
     let session = rex.create_session(None, &cat()).wait().unwrap();
     let mut app = TestApp::open(&server.socket(), vec![showing(&session)], cx);
     app.wait("the session", |state| state.session(&session).is_some());
-    app.run(0, "tab.new");
+    app.run(0, "client.tab.new");
     app.wait("the new tab", |state| {
         let session = state.session(&session).unwrap();
         session.settled && session.windows.len() == 2
@@ -296,10 +297,10 @@ fn a_closed_tab_can_come_back_after_the_end_of_the_last_one(cx: &mut TestAppCont
     app.rest();
     let tabs = TestApp::server_tabs(&rex, &session).unwrap();
 
-    app.run(0, "tab.close");
+    app.run(0, "client.tab.close");
     app.rest();
     if app.workspace(0, |workspace, _, _| workspace.close_card().is_some()) {
-        app.run(0, "tab.close");
+        app.run(0, "client.tab.close");
         app.rest();
     }
     let [last] = &TestApp::server_tabs(&rex, &session).unwrap()[..] else {
@@ -354,7 +355,7 @@ fn a_tab_chosen_during_a_cut_stays(cx: &mut TestAppContext) {
 
     proxy.cut();
     app.wait("the cut", |state| !state.is_connected());
-    app.run(0, "tab.next");
+    app.run(0, "client.tab.next");
     assert_eq!(app.tab(0).as_ref(), Some(&tabs[1]));
     app.wait("the connection", State::is_connected);
     app.rest();
@@ -469,17 +470,17 @@ fn another_action_cancels_the_question(cx: &mut TestAppContext) {
     app.change_settings(|settings| settings.confirm_close = ConfirmClose::Always);
     app.rest();
 
-    app.run(0, "tab.close");
+    app.run(0, "client.tab.close");
     let first = Closing::Tabs(session.clone(), vec![tabs[0].clone()]);
     assert_eq!(app.asked(0), Some(first));
-    app.run(0, "tab.next");
+    app.run(0, "client.tab.next");
     assert_eq!(app.asked(0), None);
     app.key(0, "enter");
     app.rest();
     assert_eq!(TestApp::server_tabs(&rex, &session).unwrap(), tabs);
 
     // A question about one thing does not close another one.
-    app.run(0, "tab.close");
+    app.run(0, "client.tab.close");
     app.run(0, "session.close");
     assert_eq!(app.asked(0), Some(Closing::Session(session.clone())));
     app.rest();
@@ -500,9 +501,9 @@ fn a_question_takes_the_keys_only_once_it_is_visible(cx: &mut TestAppContext) {
     let mut app = TestApp::open(&server.socket(), vec![showing(&session)], cx);
     app.change_settings(|settings| settings.confirm_close = ConfirmClose::Always);
     app.rest();
-    app.run(0, "tab.close");
+    app.run(0, "client.tab.close");
     app.key(0, "enter");
-    app.run(0, "tab.close");
+    app.run(0, "client.tab.close");
     app.rest();
     assert_eq!(TestApp::server_tabs(&rex, &session).unwrap(), tabs);
 
@@ -524,7 +525,7 @@ fn another_action_stops_a_close_that_looks_for_a_reason(cx: &mut TestAppContext)
     app.workspace(0, |workspace, window, cx| {
         workspace.ask_close(hidden, window, cx)
     });
-    app.run(0, "tab.next");
+    app.run(0, "client.tab.next");
     app.rest();
     assert_eq!(app.asked(0), None);
     assert_eq!(TestApp::server_tabs(&rex, &session).unwrap(), tabs);
