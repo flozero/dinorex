@@ -7,10 +7,10 @@ use gpui::{
     Bounds, Context, EntityInputHandler, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, Pixels,
     UTF16Selection, Window,
 };
-use rex_client::{Input, KeyAction};
+use rex_client::{Input, Key, KeyAction};
 
 use crate::keys;
-use crate::view::TerminalView;
+use crate::view::{TerminalEvent, TerminalView};
 
 impl TerminalView {
     /// A key that no shortcut took. It never goes further: the window would type its text again.
@@ -30,20 +30,13 @@ impl TerminalView {
         if self.has_failed() && event.keystroke.key == "enter" {
             return self.retry(cx);
         }
-        let action = if event.is_held {
-            KeyAction::Repeat
-        } else {
-            KeyAction::Press
-        };
-        let keystroke = &event.keystroke;
-        let input = match (gpui::raw_key(), &keystroke.key_char) {
-            (Some(raw), _) => {
-                if !event.is_held {
-                    self.pressed_keys.push(raw.code);
-                }
-                let (modifiers, capslock) = (window.modifiers(), window.capslock());
-                Input::Key(keys::key(raw, Some(keystroke), modifiers, capslock, action))
-            }
+        if let Some(raw) = gpui::raw_key()
+            && !event.is_held
+        {
+            self.pressed_keys.push(raw.code);
+        }
+        let input = match (server_key(event, window), &event.keystroke.key_char) {
+            (Some(key), _) => Input::Key(key),
             // From an input method.
             (None, Some(text)) => Input::Text(text.clone()),
             (None, None) => return,
@@ -54,7 +47,33 @@ impl TerminalView {
     /// Sends what the user types.
     pub(crate) fn type_input(&mut self, input: Input, cx: &mut Context<Self>) {
         self.before_typing(cx);
-        self.send(input);
+        match &mut self.kept {
+            Some(kept) => kept.push(input),
+            None => self.send(input),
+        }
+    }
+
+    /// The keys may be the start of a shortcut: keeps them until [`Self::release_keys`].
+    pub fn keep_keys(&mut self) {
+        self.kept.get_or_insert_default();
+    }
+
+    /// Sends the keys that were kept, or forgets them.
+    pub fn release_keys(&mut self, sent: bool) {
+        let kept = self.kept.take().unwrap_or_default();
+        if !sent && !kept.is_empty() {
+            // The program did not see them go down.
+            self.pressed_keys.clear();
+            return;
+        }
+        for input in kept {
+            self.send(input);
+        }
+    }
+
+    /// Whether input methods write nothing here.
+    pub fn ignore_text(&mut self, ignored: bool) {
+        self.ignores_text = ignored;
     }
 
     pub(crate) fn before_typing(&mut self, cx: &mut Context<Self>) {
@@ -81,7 +100,10 @@ impl TerminalView {
             let (modifiers, capslock) = (window.modifiers(), window.capslock());
             let keystroke = Some(&event.keystroke);
             let key = keys::key(raw, keystroke, modifiers, capslock, KeyAction::Release);
-            self.send(Input::Key(key));
+            match &mut self.kept {
+                Some(kept) => kept.push(Input::Key(key)),
+                None => self.send(Input::Key(key)),
+            }
         }
     }
 
@@ -149,7 +171,10 @@ impl EntityInputHandler for TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.preedit.clear();
-        if !text.is_empty() && self.question.is_none() {
+        if !text.is_empty() && self.question.is_none() && !self.ignores_text {
+            // It is not a part of a shortcut.
+            self.release_keys(true);
+            cx.emit(TerminalEvent::Written);
             self.type_input(Input::Text(text.to_string()), cx);
         }
         cx.notify();
@@ -188,6 +213,23 @@ impl EntityInputHandler for TerminalView {
     ) -> Option<usize> {
         None
     }
+}
+
+/// The key of this event, for the server. `None` when no key of the keyboard made it.
+pub fn server_key(event: &KeyDownEvent, window: &Window) -> Option<Key> {
+    let action = match event.is_held {
+        true => KeyAction::Repeat,
+        false => KeyAction::Press,
+    };
+    let (modifiers, capslock) = (window.modifiers(), window.capslock());
+    let keystroke = Some(&event.keystroke);
+    Some(keys::key(
+        gpui::raw_key()?,
+        keystroke,
+        modifiers,
+        capslock,
+        action,
+    ))
 }
 
 fn utf16_len(text: &str) -> usize {

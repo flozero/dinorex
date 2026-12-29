@@ -43,6 +43,7 @@ fn open<'a>(
     cx.update(|cx| {
         dinorex_ui::init(Default::default(), cx);
         crate::init(cx);
+        crate::bind(cx);
     });
     let options = Options {
         socket: "/nowhere/rex.sock".into(),

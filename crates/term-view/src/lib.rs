@@ -2,8 +2,8 @@
 //!
 //! # To put one in the app
 //!
-//! 1. Call [`init`] once at start, after `dinorex_ui::init`. It adds the icon font and the
-//!    shortcuts.
+//! 1. Call [`init`] once at start, after `dinorex_ui::init`. It adds the icon
+//!    font.
 //! 2. Call [`TerminalView::open`] once for each terminal block, and keep the view while the block
 //!    exists, also in hidden tabs. Open another one if the block moves to another session.
 //! 3. Use it as a child: it fills its parent. The app paints the pane, its corners and its default
@@ -39,8 +39,10 @@
 //!
 //! # Keys
 //!
-//! `actions.rs` lists the shortcuts that stay here. Every other key goes to the program, except the
-//! ones the app binds itself.
+//! Every key that reaches the view goes to the program. The app takes its shortcuts before, and
+//! runs the actions of `actions.rs` on the view. While a key may be the start of a longer shortcut,
+//! [`TerminalView::keep_keys`] makes the view keep it, and [`TerminalView::release_keys`] sends it
+//! or forgets it.
 
 mod actions;
 mod blink;
@@ -72,13 +74,15 @@ mod view;
 pub use actions::*;
 pub use dinorex_term::Target;
 pub use grid::Padding;
+pub use input::server_key;
+pub use keys::place_name;
 pub use view::{TerminalEvent, TerminalView};
 
 use std::borrow::Cow;
 
 use gpui::App;
 
-/// Adds the icon font and the shortcuts of terminals.
+/// Adds the icon font of terminals.
 pub fn init(cx: &mut App) {
     let added = cx
         .text_system()
@@ -87,5 +91,4 @@ pub fn init(cx: &mut App) {
         log::warn!("the icon font was not added: {error}");
     }
     font_size::init(cx);
-    actions::bind(cx);
 }

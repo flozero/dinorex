@@ -1,5 +1,4 @@
-//! The shortcuts of a terminal. The app can bind other keys to these actions, or show them in a
-//! menu.
+//! What the app can run in a terminal, from its shortcuts and its menus.
 
 use gpui::{App, KeyBinding, actions};
 
@@ -33,6 +32,7 @@ actions!(
     ]
 );
 
+/// Shortcuts for a program that has none, such as the example. The app has its own.
 pub fn bind(cx: &mut App) {
     let context = Some(KEY_CONTEXT);
     cx.bind_keys([

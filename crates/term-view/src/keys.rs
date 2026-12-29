@@ -65,7 +65,7 @@ fn types_text(place: &str) -> bool {
 const UNIDENTIFIED: &str = "unidentified";
 
 /// The names of the keys, by evdev code. They say where a key is, whatever its letter.
-fn place_name(code: u32) -> &'static str {
+pub fn place_name(code: u32) -> &'static str {
     const FROM_1: [&str; 88] = [
         "escape",
         "digit_1",

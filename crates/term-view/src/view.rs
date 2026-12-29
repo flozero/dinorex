@@ -44,6 +44,8 @@ pub enum TerminalEvent {
         position: Point<Pixels>,
         link: Option<dinorex_term::Target>,
     },
+    /// An input method wrote something: the keys before it are not a shortcut.
+    Written,
     /// The user clicked on the pane: give it the focus of the layout.
     Focused,
     /// The program ended, with this code. The screen stays.
@@ -92,6 +94,9 @@ pub struct TerminalView {
     pub(crate) links: Links,
     /// The keys that the program saw go down, by evdev code.
     pub(crate) pressed_keys: Vec<u32>,
+    /// What the user types while it may be the start of a shortcut.
+    pub(crate) kept: Option<Vec<Input>>,
+    pub(crate) ignores_text: bool,
     /// What an input method shows before it sends it.
     pub(crate) preedit: String,
     pub(crate) opening: Opening,
@@ -189,6 +194,8 @@ impl TerminalView {
             mouse: Mouse::default(),
             links: Links::default(),
             pressed_keys: Vec::new(),
+            kept: None,
+            ignores_text: false,
             preedit: String::new(),
             opening: Opening::default(),
             question: None,
@@ -284,6 +291,15 @@ impl TerminalView {
         &self.block
     }
 
+    pub fn session(&self) -> &SessionId {
+        &self.session
+    }
+
+    /// Whether the view waits for the answer to a question: the keys go to it.
+    pub fn is_asking(&self) -> bool {
+        self.question.is_some()
+    }
+
     pub fn status(&self) -> &Status {
         &self.frame.status
     }
@@ -300,6 +316,11 @@ impl TerminalView {
     /// The same by pages: 0.5 is half a page.
     pub fn scroll_pages(&mut self, pages: f64, cx: &mut Context<Self>) {
         self.scroll_to(ScrollTo::Pages(pages), cx);
+    }
+
+    /// How many lines of the scrollback are above the view.
+    pub fn first_line(&self) -> f64 {
+        self.frame.scroll.top
     }
 
     pub fn has_selection(&self) -> bool {

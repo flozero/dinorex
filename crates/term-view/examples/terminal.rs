@@ -70,6 +70,7 @@ fn main() {
         };
         dinorex_ui::init(settings, cx);
         dinorex_term_view::init(cx);
+        dinorex_term_view::bind(cx);
         cx.spawn(async move |cx| {
             if let Err(error) = start(args, cx).await {
                 eprintln!("terminal: {error}");

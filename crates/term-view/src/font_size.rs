@@ -35,7 +35,7 @@ pub fn reset_all(cx: &mut App) {
 }
 
 impl TerminalView {
-    pub(crate) fn font_size(&self, cx: &App) -> Pixels {
+    pub fn font_size(&self, cx: &App) -> Pixels {
         size(cx.global::<AllPanes>().0 + self.font_change, cx)
     }
 
