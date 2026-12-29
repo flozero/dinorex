@@ -69,6 +69,13 @@ impl Notice {
         self
     }
 
+    /// Does what a click on the button does.
+    pub fn press(&self, window: &mut Window, cx: &mut App) {
+        if let Some((_, run)) = &self.button {
+            run(window, cx);
+        }
+    }
+
     fn height(&self) -> Pixels {
         match self.detail {
             Some(_) => px(56.),

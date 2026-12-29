@@ -307,7 +307,7 @@ impl Picker {
         let (keys, repeats) = (&event.keystroke, event.is_held);
         let vim = Settings::get(cx).vim_motions_in_lists;
         let command = keys::command(keys, vim);
-        if self.current_mut().is_hurried() && keys.key == "enter" {
+        if self.current_mut().is_hurried() {
             return true;
         }
         // The field has it, even when it is also the key of an action.
