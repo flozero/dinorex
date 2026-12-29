@@ -1,4 +1,3 @@
-use serde_json::json;
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Error as WsError;
@@ -6,27 +5,12 @@ use tokio_tungstenite::tungstenite::Error as WsError;
 use super::super::readers::Door;
 use super::*;
 use crate::outbox;
-use crate::testing::{Parts, Place, accept, connect, parts, read};
+use crate::testing::{Parts, Place, answer_stream, connect, parts, welcome};
 
 const SOON: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Answers the call for a ticket, then the first message of the stream.
-async fn answer_stream(control: &mut Socket, listener: &UnixListener, answer: Vec<u8>) -> Socket {
-    let id = read(control).await["id"].clone();
-    let payload = json!({"ticket": "AAECAwQFBgcICQoLDA0ODw"});
-    let ticket = json!({"type": "response", "id": id, "payload": payload});
-    let ticket = Message::text(ticket.to_string());
-    control.send(ticket).await.unwrap();
-    let mut stream = accept(listener).await;
-    stream.next().await.unwrap().unwrap();
-    stream.send(Message::binary(answer)).await.unwrap();
-    stream
-}
-
 async fn serve_stream(control: &mut Socket, listener: &UnixListener) -> Socket {
-    let mut welcome = vec![0x81];
-    welcome.extend([0; 31]);
-    let mut stream = answer_stream(control, listener, welcome).await;
+    let mut stream = answer_stream(control, listener, welcome()).await;
     // The answer shows that the client reads the stream now.
     let ping = Message::Ping(Bytes::new());
     stream.send(ping).await.unwrap();

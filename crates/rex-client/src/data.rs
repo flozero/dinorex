@@ -6,14 +6,15 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use tokio::sync::watch;
-use tokio::time::{Instant, timeout, timeout_at};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 
 use crate::ids::*;
 use crate::shared::{Link, Shared};
 use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
-use crate::terminal::{frames, ticket};
+use crate::terminal::frames::{self, ALREADY_OPEN};
+use crate::terminal::ticket;
 use crate::{Error, Result};
 
 pub(crate) const BYTES_PROTOCOL: &str = "rex.data.bytes.v1";
@@ -21,6 +22,9 @@ pub(crate) const BYTES_PROTOCOL: &str = "rex.data.bytes.v1";
 pub(crate) const PART: usize = 64 * 1024;
 /// The largest message we take, for a server that sends larger parts one day.
 const LARGEST: usize = 4 * PART;
+
+/// The last wait for the end of our stream before, after shorter ones: 3 seconds in all.
+const LONGEST_WAIT: Duration = Duration::from_millis(1600);
 
 pub(crate) struct Data {
     pub socket: Socket,
@@ -71,7 +75,8 @@ impl Data {
         self.next_ping = Instant::now() + ping_every;
     }
 
-    /// Opens one of the streams of a block.
+    /// Opens one of the streams of a block. Waits when the server has not seen yet that our last one
+    /// ended: such as a microphone that is closed and opened again at once.
     pub async fn open(
         shared: &Shared,
         session: &SessionId,
@@ -79,8 +84,17 @@ impl Data {
         data: &str,
         protocol: &'static str,
     ) -> Result<Data> {
-        let hello = ticket::ask(shared, session, block.as_str(), data, protocol).await?;
-        Self::greet(shared, hello, protocol).await
+        let mut wait = Duration::from_millis(50);
+        loop {
+            let hello = ticket::ask(shared, session, block.as_str(), data, protocol).await?;
+            let opened = Self::greet(shared, hello, protocol).await;
+            let is_taken = matches!(&opened, Err(error) if *error == refused(ALREADY_OPEN));
+            if !is_taken || wait > LONGEST_WAIT {
+                return opened;
+            }
+            sleep(wait).await;
+            wait *= 2;
+        }
     }
 
     /// Opens the stream for which a method of the block gave a ticket.
@@ -105,9 +119,7 @@ impl Data {
         };
         match frames::parse_reply(&frame) {
             Some(frames::Reply::Welcome { .. }) => Ok(Data::new(socket, PING_EVERY, Some(control))),
-            Some(frames::Reply::Rejected(reason)) => {
-                Err(Error::Stopped(format!("it refused the stream ({reason})")))
-            }
+            Some(frames::Reply::Rejected(reason)) => Err(refused(reason)),
             None => Err(Error::Stopped("its welcome cannot be read".into())),
         }
     }
@@ -185,6 +197,10 @@ impl Data {
     }
 }
 
+fn refused(reason: u8) -> Error {
+    Error::Stopped(format!("it refused the stream ({reason})"))
+}
+
 /// `None` for a message that has nothing for the caller.
 pub(crate) fn read(
     message: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
@@ -221,6 +237,8 @@ pub(crate) mod tests {
     use tokio_tungstenite::tungstenite::protocol::Role;
 
     use super::*;
+    use crate::outbox;
+    use crate::testing::{Parts, Place, answer_stream, connect, parts, welcome};
 
     /// A stream, and the server at its other end.
     pub async fn pair(ping_every: Duration) -> (Data, Socket) {
@@ -266,6 +284,29 @@ pub(crate) mod tests {
             let ended = timeout(SOON, copy).await.unwrap();
             assert_eq!(ended, Err(Error::ConnectionLost));
         }
+    }
+
+    #[tokio::test]
+    async fn a_stream_waits_for_the_end_of_the_one_before() {
+        let (place, listener) = Place::new("taken-data");
+        let Parts { shared, tasks, .. } = parts(&place);
+        tokio::spawn(outbox::run(shared.clone(), tasks));
+        let mut control = connect(&shared, &listener).await;
+        let serving = async {
+            for _ in 0..2 {
+                answer_stream(&mut control, &listener, vec![0x82, ALREADY_OPEN]).await;
+            }
+            answer_stream(&mut control, &listener, welcome()).await;
+            answer_stream(&mut control, &listener, vec![0x82, 3]).await;
+        };
+        let (session, block) = (SessionId::new("session:1"), BlockId::new("block:1"));
+        let open = || Data::open(&shared, &session, &block, "audio", BYTES_PROTOCOL);
+        let opening = async { (open().await.map(drop), open().await.map(drop)) };
+        let (_, opened) = timeout(SOON, async { tokio::join!(serving, opening) })
+            .await
+            .unwrap();
+        // Any other refusal is final.
+        assert_eq!(opened, (Ok(()), Err(refused(3))));
     }
 
     #[tokio::test]
