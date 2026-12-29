@@ -243,12 +243,18 @@ impl HostsPage {
                     false => hosts.disconnect(&connects, cx),
                 })
             });
+        let retries = id.clone();
+        let retry = status.can_retry().then(|| {
+            button(name("retry"), "Retry", PillKind::Quiet)
+                .on_click(move |_, _, cx| change(cx, |hosts, cx| hosts.retry(&retries, cx)))
+        });
         let sample = color.map(|color| div().flex_none().size(px(9.)).rounded_full().bg(color));
         let controls = div()
             .flex()
             .items_center()
             .gap(px(8.))
             .children(sample)
+            .children(retry)
             .child(moves)
             .child(edit)
             .child(connected);

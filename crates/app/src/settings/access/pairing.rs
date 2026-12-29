@@ -75,7 +75,7 @@ fn device_name(name: &str) -> String {
 /// `482913` is easier to compare as `482 913`.
 fn readable(code: &str) -> String {
     match code.split_at_checked(3) {
-        Some((start, end)) if code.len() == 6 => format!("{start} {end}"),
+        Some((start, end)) if code.chars().count() == 6 => format!("{start} {end}"),
         _ => code.to_owned(),
     }
 }

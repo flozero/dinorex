@@ -22,7 +22,10 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Every type of block: file browser, file viewer, and the plugins of your `init.lua`, with their own actions and keys
 - Files: drop them on a terminal, a file browser or a viewer, drag them out, open, upload and download them
 - Quick Look: pictures, text and folders, without leaving the terminal
-- The ports, the microphone and the speaker of a server on another computer. The microphone opens only when you say yes.
+- Servers on other computers, several at once: over `ssh`, HTTPS or a socket. Their sessions are in the sidebar and in the list of sessions, and come back by themselves after a cut.
+- The questions of `ssh` (password, passphrase, key of the host) in the palette
+- The ports, the microphone and the speaker of another computer. The microphone opens only when you say yes.
+- Tailscale and the pairing of a phone, in the settings of the server. Not tried yet with a real account or phone.
 - Questions from your scripts, with `rex.ui.input` and `rex.ui.pick`
 - The keys that can come next, when a shortcut has several
 - Your windows come back at the next start, and the screen stays when the server restarts
@@ -38,7 +41,8 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 
 ## Not there yet
 
-- A list of remote servers, and connecting to them
+- A filter of the hosts in the sidebar, and icons for them
+- The list of hosts of the `rex` command: dinorex has its own
 
 ## Install
 
@@ -150,6 +154,22 @@ The palette writes `~/.config/dinorex/shortcuts.json`, that comes before `init.l
 ```
 
 With Remote control on, in the settings, scripts can use the app. `rex client ls` gives its name, and `rex -C <name> actions` lists its actions.
+
+### Other computers
+
+`Add Remote Host…` in the palette takes an address. The page Remote Hosts of the settings changes, tests, orders and removes them.
+
+| Address | |
+| --- | --- |
+| `ssh://me@studio` | Through your own `ssh`, with its configuration and its keys. Rex must be installed there. |
+| `studio`, `studio:7297` | HTTPS, then HTTP. Without a port, 443 and 7297. |
+| `https://studio.example` | HTTPS only |
+| `/path/to/rex.sock` | A socket, such as one that `ssh -L` forwards |
+| `foo://studio` | A network plugin of the `rex` command |
+
+The list is in `~/.config/dinorex/hosts.json`, without any password: dinorex never keeps one, and asks again.
+
+A server on another computer cannot control dinorex, whatever Remote control says. It opens no file here, and a link or a look at your clipboard needs your click.
 
 ### Settings
 

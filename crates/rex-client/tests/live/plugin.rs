@@ -39,9 +39,12 @@ fn the_command_carries_the_address_of_a_plugin() {
     };
     let client = connect("foo://studio");
     client.wait("the connection", State::is_connected);
-    let (session, block) = client.session("a", &BlockSpec::command(&["echo", "from afar"]));
+    let (session, block) = client.session(
+        "a",
+        &BlockSpec::command(&["sh", "-c", "echo from afar; cat"]),
+    );
     let mut terminal = client.rex.open_terminal(&session, &block).unwrap();
-    assert!(matches!(next(&mut terminal), TerminalOutput::Snapshot(_)));
+    read_until(&mut terminal, "from afar");
 
     let refused = connect("foo://attic");
     refused.wait("the error", |state| {
