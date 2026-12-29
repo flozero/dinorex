@@ -173,10 +173,12 @@ impl Workspace {
     pub fn toggle_zoom(&mut self, session: &SessionId, block: &BlockId, cx: &mut Context<Self>) {
         let found = self.find(session, cx);
         let tab = found.as_ref().and_then(|session| session.window_of(block));
-        let Some(tab) = tab.filter(|tab| tab.blocks().count() > 1) else {
-            return;
-        };
+        let Some(tab) = tab else { return };
         let on = tab.tiled_zoomed_block.as_ref() != Some(block);
+        // Alone, a pane already fills its tab.
+        if on && tab.blocks().count() < 2 {
+            return;
+        }
         self.core.update(cx, |core, cx| {
             core.act(cx, |rex| rex.zoom(session, block, on))
         });

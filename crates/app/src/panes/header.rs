@@ -87,6 +87,7 @@ impl PaneHeader {
             self.button("pane.zoom", icon, label, |workspace, session, block, cx| {
                 workspace.toggle_zoom(session, block, cx)
             })
+            .disabled(self.look.alone && !self.look.zoomed)
         };
         let close = self
             .button(

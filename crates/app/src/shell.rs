@@ -195,7 +195,14 @@ impl Shell {
             .on_click(move |_, _, cx| {
                 workspace.update(cx, |workspace, cx| workspace.toggle_sidebar(cx))
             });
-        let place = div().absolute().top(metrics.pane_margin);
+        // On the line of the title of the pane under it.
+        let place = div()
+            .absolute()
+            .top(metrics.pane_margin)
+            .h(metrics.pane_header)
+            .pt(px(1.))
+            .flex()
+            .items_center();
         match placement {
             ToolbarPlacement::Right => place.right(metrics.pane_margin + px(4.)),
             _ => place.left(metrics.pane_margin + px(4.)),
