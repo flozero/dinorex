@@ -178,17 +178,16 @@ impl TerminalView {
 
     fn open_or_ask(&mut self, link: Link, runs: bool, cx: &mut Context<Self>) {
         // Another question is there: this one would take its answer.
-        if self.prompt.is_some() {
+        if self.question.is_some() {
             return;
         }
         if runs {
-            self.prompt = Some(Prompt::Program(link.target));
+            self.ask(Prompt::Program(link.target), cx);
         } else if link.is_misleading() {
-            self.prompt = Some(Prompt::Link(link.target));
+            self.ask(Prompt::Link(link.target), cx);
         } else {
             cx.emit(TerminalEvent::Open(link.target));
         }
-        cx.notify();
     }
 
     /// Copies the link of the last [`TerminalEvent::Menu`].

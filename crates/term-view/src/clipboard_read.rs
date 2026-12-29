@@ -1,7 +1,5 @@
 //! Programs that ask to read the clipboard. The user answers each time.
 
-use std::time::{Duration, Instant};
-
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use dinorex_term::{ClipboardQuery, Terminal};
@@ -12,25 +10,15 @@ use serde_json::json;
 use crate::prompt::Prompt;
 use crate::view::{TerminalEvent, TerminalView};
 
-/// A question can come while the user types: Enter only answers after this long without a key.
-const CALM: Duration = Duration::from_millis(500);
-
 /// A question of a program, for the user.
 pub struct Request {
     query: ClipboardQuery,
     program: Option<Process>,
-    asked: Instant,
 }
 
 impl Request {
     pub fn program(&self) -> Option<String> {
         self.program.as_ref().map(|program| program.name.clone())
-    }
-
-    /// Whether the user has had the time to see it.
-    pub fn is_seen(&self, last_key: Option<Instant>) -> bool {
-        let last = last_key.map_or(self.asked, |key| key.max(self.asked));
-        last.elapsed() > CALM
     }
 }
 
@@ -50,13 +38,9 @@ impl TerminalView {
     /// Only a program of the terminal in use can ask, and one thing at a time. The others get no
     /// answer, as with a refusal.
     fn ask_to_read_clipboard(&mut self, query: ClipboardQuery, cx: &mut Context<Self>) {
-        if self.told_focus && self.prompt.is_none() {
-            self.prompt = Some(Prompt::ReadClipboard(Request {
-                query,
-                program: self.program(),
-                asked: Instant::now(),
-            }));
-            cx.notify();
+        if self.told_focus && self.question.is_none() {
+            let program = self.program();
+            self.ask(Prompt::ReadClipboard(Request { query, program }), cx);
         }
     }
 

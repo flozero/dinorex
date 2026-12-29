@@ -3,9 +3,10 @@
 use dinorex_term::Target;
 use dinorex_ui::{Elevation, Settings, TextRole, Theme, Typography, popup};
 use gpui::{
-    AnyElement, App, Context, Div, Hsla, IntoElement, Keystroke, MouseButton, SharedString,
+    AnyElement, App, Context, Div, Hsla, IntoElement, KeyDownEvent, MouseButton, SharedString,
     Stateful, Window, div, prelude::*, px,
 };
+use std::time::{Duration, Instant};
 
 use crate::clipboard_read::Request;
 use crate::links::target_text;
@@ -20,6 +21,15 @@ pub enum Prompt {
     Program(Target),
     /// A program asks for the text of the clipboard.
     ReadClipboard(Request),
+}
+
+/// A question can come while the user types: Enter only answers after this long without a key.
+const CALM: Duration = Duration::from_millis(500);
+
+/// The question on screen.
+pub struct Question {
+    prompt: Prompt,
+    asked: Instant,
 }
 
 /// How much of a paste the card shows.
@@ -88,21 +98,33 @@ fn visible(line: &str) -> SharedString {
 }
 
 impl TerminalView {
+    /// Asks the user. The caller waits if there is a question already: the answer to that one must
+    /// not go to this one.
+    pub(crate) fn ask(&mut self, prompt: Prompt, cx: &mut Context<Self>) {
+        self.question = Some(Question {
+            prompt,
+            asked: Instant::now(),
+        });
+        cx.notify();
+    }
+
     /// While a question is there, keys only answer it.
-    pub(crate) fn prompt_key(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) {
-        let ready = match &self.prompt {
-            Some(Prompt::ReadClipboard(request)) => request.is_seen(self.last_key),
-            _ => true,
+    pub(crate) fn prompt_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let Some(question) = &self.question else {
+            return;
         };
-        match keystroke.key.as_str() {
-            "enter" if ready => self.accept_prompt(cx),
+        let last = question.asked.max(self.last_key.unwrap_or(question.asked));
+        // An Enter held since before the question repeats for as long as it is down.
+        let is_answer = !event.is_held && last.elapsed() > CALM;
+        match event.keystroke.key.as_str() {
+            "enter" if is_answer => self.accept_prompt(cx),
             "escape" => self.cancel_prompt(cx),
             _ => {}
         }
     }
 
     fn accept_prompt(&mut self, cx: &mut Context<Self>) {
-        match self.prompt.take() {
+        match self.question.take().map(|question| question.prompt) {
             // What was typed since the paste still waits behind it.
             Some(Prompt::Paste(text)) => self.paste_now(text, cx),
             Some(Prompt::Link(target) | Prompt::Program(target)) => {
@@ -116,7 +138,7 @@ impl TerminalView {
     }
 
     fn cancel_prompt(&mut self, cx: &mut Context<Self>) {
-        self.prompt = None;
+        self.question = None;
         self.go_on(cx);
         cx.notify();
     }
@@ -126,7 +148,7 @@ impl TerminalView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let prompt = self.prompt.as_ref()?;
+        let prompt = &self.question.as_ref()?.prompt;
         let theme = Theme::get(cx);
         let (text, danger) = (theme.surfaces.text, theme.palette.danger);
         let cancel = button("cancel", "Cancel", text)

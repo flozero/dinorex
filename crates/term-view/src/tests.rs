@@ -339,6 +339,7 @@ fn what_is_typed_does_not_answer_a_risky_paste(cx: &mut TestAppContext) {
     side.view.update(cx, risky);
     rest(cx);
     assert_eq!(sent(), []);
+    calm();
     cx.simulate_keystrokes("enter");
     assert_eq!(sent(), [Input::Paste("rm x\n".into()), text("b")]);
     side.view.update(cx, risky);
@@ -422,6 +423,63 @@ fn the_size_of_all_panes_adds_to_the_one_of_a_pane(cx: &mut TestAppContext) {
     assert_eq!(size(&one, cx), start);
 }
 
+/// Long enough for a question to have been seen.
+fn calm() {
+    std::thread::sleep(Duration::from_millis(600));
+}
+
+fn is_asked(side: &Side, cx: &mut VisualTestContext) -> bool {
+    side.view.read_with(cx, |view, _| view.question.is_some())
+}
+
+#[gpui::test]
+fn an_enter_typed_before_a_question_does_not_answer_it(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    side.view.update(cx, |view, cx| {
+        view.drop_item(ClipboardItem::new_string("rm x\n".into()), cx);
+    });
+    rest(cx);
+    side.inputs.try_iter().for_each(drop);
+    cx.simulate_keystrokes("enter");
+    assert!(is_asked(&side, cx), "just typed");
+    calm();
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    assert!(is_asked(&side, cx), "still held");
+    calm();
+    cx.simulate_keystrokes("enter");
+    assert!(!is_asked(&side, cx));
+    let sent: Vec<_> = side.inputs.try_iter().collect();
+    assert_eq!(sent, [Input::Paste("rm x\n".into())]);
+}
+
+#[gpui::test]
+fn a_question_does_not_replace_another(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    cx.update(|window, _| window.activate_window());
+    side.inputs.try_iter().for_each(drop);
+    let (other_program, answer) = futures::channel::oneshot::channel();
+    side.view.update(cx, |view, cx| {
+        let slow = cx.background_spawn(async { answer.await.ok() });
+        view.paste_from(slow, None, cx);
+    });
+    side.write(ASK_CLIPBOARD);
+    side.wait(cx, |view| view.question.is_some());
+    let risky = ClipboardItem::new_string("rm x\n".into());
+    other_program.send(risky).unwrap();
+    rest(cx);
+    // The first escape is for the clipboard, the second one for the paste.
+    for is_left in [true, false] {
+        cx.simulate_keystrokes("escape");
+        rest(cx);
+        assert_eq!(is_asked(&side, cx), is_left);
+    }
+    assert_eq!(side.inputs.try_iter().count(), 0);
+}
+
 const ASK_CLIPBOARD: &str = "\x1b]52;c;?\x07";
 
 #[gpui::test]
@@ -430,21 +488,21 @@ fn only_a_yes_gives_the_clipboard(cx: &mut TestAppContext) {
     cx.update(|window, _| window.activate_window());
     other.write(ASK_CLIPBOARD);
     used.write(ASK_CLIPBOARD);
-    used.wait(cx, |view| view.prompt.is_some());
+    used.wait(cx, |view| view.question.is_some());
     rest(cx);
-    assert!(!other.view.read_with(cx, |view, _| view.prompt.is_some()));
+    assert!(!other.view.read_with(cx, |view, _| view.question.is_some()));
 
     // The end of a line that the user was typing does not answer.
     cx.simulate_keystrokes("a enter");
-    assert!(used.view.read_with(cx, |view, _| view.prompt.is_some()));
+    assert!(used.view.read_with(cx, |view, _| view.question.is_some()));
     cx.simulate_keystrokes("escape");
-    assert!(used.view.read_with(cx, |view, _| view.prompt.is_none()));
+    assert!(used.view.read_with(cx, |view, _| view.question.is_none()));
 
     used.write(ASK_CLIPBOARD);
-    used.wait(cx, |view| view.prompt.is_some());
-    std::thread::sleep(Duration::from_millis(600));
+    used.wait(cx, |view| view.question.is_some());
+    calm();
     cx.simulate_keystrokes("enter");
-    assert!(used.view.read_with(cx, |view, _| view.prompt.is_none()));
+    assert!(used.view.read_with(cx, |view, _| view.question.is_none()));
 }
 
 #[gpui::test]
@@ -477,8 +535,9 @@ fn a_script_opens_only_after_a_warning(cx: &mut TestAppContext) {
         cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
         rest(cx);
         cx.dispatch_action(crate::OpenLink);
-        side.wait(cx, |view| view.prompt.is_some());
+        side.wait(cx, |view| view.question.is_some());
         assert_eq!(side.opened(), []);
+        calm();
         cx.simulate_keystrokes(answer);
     }
     std::fs::remove_file(&path).unwrap();
