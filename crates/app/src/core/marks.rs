@@ -122,6 +122,9 @@ impl Marks {
     pub fn see(&mut self, window: &Window) -> bool {
         let mut changed = false;
         for block in window.blocks() {
+            if !window.is_visible(&block.id) {
+                continue;
+            }
             if let Some(found) = self.results.get_mut(&block.id)
                 && found.look == Look::New
             {

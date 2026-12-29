@@ -36,7 +36,7 @@ use hold::Hold;
 use layers::Layers;
 use made::new_ids;
 use motion::{Frames, PaneFrame, Target};
-use rex_client::{BlockId, Made, Session, SessionId, Window as Tab, WindowId};
+use rex_client::{BlockId, LayerId, Made, Session, SessionId, Window as Tab, WindowId};
 use std::collections::HashMap;
 use std::sync::Arc;
 use surface::FloatPlace;
@@ -68,6 +68,7 @@ pub struct PaneArea {
     /// The tab of the last drawing. Another one shows its panes in place, without motion.
     drawn: Option<WindowId>,
     hold: Option<Hold>,
+    hovered_capsule: Option<LayerId>,
     afloat: Option<Afloat>,
 }
 
@@ -86,6 +87,7 @@ impl PaneArea {
             shown: None,
             drawn: None,
             hold: None,
+            hovered_capsule: None,
             afloat: None,
         };
         this.follow(window, cx);

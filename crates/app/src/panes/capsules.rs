@@ -6,6 +6,7 @@ use super::layers::nearest_corner;
 use super::surface::{Row, SurfaceFrame};
 use super::{PaneArea, layers::Float};
 use crate::reorder;
+use crate::tab_parts::badge_color;
 use crate::workspace::Named;
 use dinorex_ui::{Settings, TextRole, Typography, fading_text, tile_deck, update_settings};
 use gpui::{
@@ -95,6 +96,8 @@ impl PaneArea {
         let first = session.block(blocks.first()?)?;
         let tiles = blocks.iter().filter_map(|block| session.block(block));
         let tiles: Vec<_> = tiles.map(|block| core.block_tile(block)).collect();
+        let badges = blocks.iter().filter_map(|block| core.badge(block));
+        let badge = badges.max().map(|badge| badge_color(badge, cx));
         let title = fading_text(core.block_title(first).plain());
         let content = div()
             .flex()
@@ -104,7 +107,7 @@ impl PaneArea {
             .px(px(10.))
             .text_role(TextRole::Row)
             .opacity(frame.surface.capsule)
-            .child(tile_deck(&tiles, TILE, None, cx))
+            .child(tile_deck(&tiles, TILE, badge, cx))
             .child(div().flex_1().min_w_0().child(title));
         if !float.is_minimized || frame.is_leaving {
             return Some(content.into_any_element());
@@ -114,6 +117,8 @@ impl PaneArea {
         let (layer, from) = (float.id.clone(), frame.surface.bounds);
         let press = cx.listener(move |this, event: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
+            this.workspace
+                .update(cx, |workspace, cx| workspace.close_card_now(cx));
             this.hold = Some(Hold::Capsules(CapsuleDrag {
                 layer: layer.clone(),
                 from,
@@ -129,9 +134,28 @@ impl PaneArea {
                 workspace.open_menu(named.clone(), event.position, window, cx)
             });
         });
+        let is_hovered = self.hovered_capsule.as_ref() == Some(&float.id);
+        let card = is_hovered.then(|| workspace.openers.card.mark());
+        let hover = cx.listener({
+            let (layer, about) = (
+                float.id.clone(),
+                Named::Pane(session.id.clone(), first.id.clone()),
+            );
+            move |this, hovered: &bool, _, cx| {
+                this.hovered_capsule = hovered.then(|| layer.clone());
+                this.workspace.update(cx, |workspace, cx| match hovered {
+                    true => workspace.hover_about(about.clone(), cx),
+                    false => workspace.leave_card(cx),
+                });
+                cx.notify();
+            }
+        });
         let id = SharedString::from(format!("capsule {}", float.id));
         let capsule = content
             .id(id)
+            .relative()
+            .children(card)
+            .on_hover(hover)
             .on_mouse_down(MouseButton::Left, press)
             .on_mouse_down(MouseButton::Right, menu);
         Some(capsule.into_any_element())
