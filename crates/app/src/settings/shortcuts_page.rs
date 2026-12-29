@@ -364,7 +364,17 @@ impl ShortcutsPage {
             }
         };
         let search = self.filter.read(cx).value();
-        let keys = line.bindings.iter().map(|binding| {
+        /// The others are in the sheet: an action such as "go to a tab" has nine.
+        const SHOWN: usize = 4;
+        let more = line.bindings.len().saturating_sub(SHOWN);
+        let more = (more > 0).then(|| {
+            div()
+                .flex_none()
+                .text_role(TextRole::Caption)
+                .text_color(surfaces.text_secondary)
+                .child(format!("+{more}"))
+        });
+        let keys = line.bindings.iter().take(SHOWN).map(|binding| {
             let keys = keycap(readable_keys(&binding.keys), cx);
             match binding.source.as_str() {
                 keymap::DEFAULT => keys,
@@ -417,6 +427,7 @@ impl ShortcutsPage {
             .children(warning)
             .children(source)
             .children(keys)
+            .children(more)
             .into_any_element()
     }
 
