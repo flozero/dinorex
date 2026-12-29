@@ -9,7 +9,7 @@ use crate::core::Core;
 use crate::drag::drag;
 use crate::palette::recent_paths;
 use dinorex_ui::Settings;
-use gpui::{AnyWindowHandle, App, BorrowAppContext, Entity, Global, Window, WindowId};
+use gpui::{AnyWindowHandle, App, BorrowAppContext, Entity, Global, QuitMode, Window, WindowId};
 use list::WindowList;
 use memory::Saver;
 use std::time::Instant;
@@ -23,11 +23,13 @@ struct Windows {
 
 impl Global for Windows {}
 
-/// Opens the windows of the last run, or a first one.
-pub fn restore(core: Entity<Core>, memory: Memory, cx: &mut App) {
+/// Keeps the windows of the last run until [`show`].
+pub fn init(core: Entity<Core>, memory: Memory, cx: &mut App) {
+    let mut list = WindowList::default();
+    list.wait(memory.windows.clone());
     cx.set_global(Windows {
         core,
-        list: WindowList::default(),
+        list,
         saver: Saver::new(),
         saved: memory.clone(),
     });
@@ -43,12 +45,47 @@ pub fn restore(core: Entity<Core>, memory: Memory, cx: &mut App) {
         async {}
     })
     .detach();
-    if memory.windows.is_empty() {
-        return open(WindowMemory::default(), cx);
+}
+
+/// Brings the window used last in front, or opens the ones that wait.
+pub fn show(cx: &mut App) {
+    if let Some(id) = cx.global::<Windows>().list.last_normal() {
+        return activate(id, cx);
     }
-    for window in memory.windows {
+    let waiting = cx.update_global(|windows: &mut Windows, _| windows.list.take_waiting());
+    if waiting.is_empty() {
+        open(WindowMemory::default(), cx);
+    }
+    for window in waiting {
         open(window, cx);
     }
+    cx.set_quit_mode(QuitMode::Default);
+}
+
+/// Hides the app when it is in front, else shows it. Wayland cannot hide a window: they close, and
+/// the app goes on without them. The server has all that they show.
+pub fn toggle_visibility(cx: &mut App) {
+    let list = &cx.global::<Windows>().list;
+    let front = cx.active_window().map(|window| window.window_id());
+    if !list.normal().any(|(id, _)| Some(*id) == front) {
+        return show(cx);
+    }
+    let open: Vec<_> = list.normal().cloned().collect();
+    let (ids, memories) = open.into_iter().unzip::<_, _, Vec<_>, _>();
+    cx.set_quit_mode(QuitMode::Explicit);
+    cx.update_global(|windows: &mut Windows, _| windows.list.wait(memories));
+    for id in ids {
+        close(id, cx);
+    }
+}
+
+/// The panel of the Quick Terminal, when it is open.
+pub fn quick(cx: &App) -> Option<WindowId> {
+    cx.global::<Windows>().list.quick()
+}
+
+pub fn core(cx: &App) -> Entity<Core> {
+    cx.global::<Windows>().core.clone()
 }
 
 fn open(memory: WindowMemory, cx: &mut App) {
@@ -127,6 +164,16 @@ fn tell_all(cx: &mut App) {
 /// The window used last.
 pub fn last(cx: &App) -> Option<AnyWindowHandle> {
     let id = cx.global::<Windows>().list.last()?;
+    handle(id, cx)
+}
+
+/// The same, but never the panel of the Quick Terminal.
+pub fn last_normal(cx: &App) -> Option<AnyWindowHandle> {
+    let id = cx.global::<Windows>().list.last_normal()?;
+    handle(id, cx)
+}
+
+fn handle(id: WindowId, cx: &App) -> Option<AnyWindowHandle> {
     let mut windows = cx.windows().into_iter();
     windows.find(|window| window.window_id() == id)
 }

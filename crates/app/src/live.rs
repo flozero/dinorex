@@ -88,7 +88,8 @@ impl<'a> TestApp<'a> {
                 windows,
                 ..Memory::default()
             };
-            windows::restore(core.clone(), memory, cx);
+            windows::init(core.clone(), memory, cx);
+            windows::show(cx);
             core
         });
         let windows = cx.windows();

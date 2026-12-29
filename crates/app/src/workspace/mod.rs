@@ -17,6 +17,7 @@ mod panes;
 mod placement;
 mod places;
 mod popup;
+mod quick;
 mod rename;
 mod selection;
 
@@ -102,6 +103,7 @@ pub struct Workspace {
     folded: bool,
     /// See `WindowMemory::only_tab`.
     only_tab: bool,
+    quick: Option<quick::Quick>,
     /// Where the tabs go when they leave the sidebar, and when they come back.
     bar: ToolbarPlacement,
     sidebar: ToolbarPlacement,
@@ -124,6 +126,8 @@ pub struct Workspace {
     fullscreen: bool,
     remembered: WindowMemory,
 }
+
+use quick::in_a_window;
 
 impl Workspace {
     pub fn new(
@@ -200,6 +204,7 @@ impl Workspace {
             collapsed: remembered.collapsed_sessions.clone(),
             folded: remembered.sidebar_folded,
             only_tab: remembered.only_tab,
+            quick: remembered.quick.then(quick::Quick::default),
             bar: match placement.is_sidebar() {
                 true => ToolbarPlacement::Above,
                 false => placement,
@@ -352,6 +357,9 @@ impl Workspace {
         if self.only_tab && !self.follow_only_tab(cx) {
             return window.remove_window();
         }
+        if self.quick.is_some() && !self.follow_quick(cx) {
+            return window.remove_window();
+        }
         self.follow_sent(cx);
         self.drop_old_undo(cx);
         self.recent.retain(|id| state.session(id).is_some());
@@ -376,7 +384,7 @@ impl Workspace {
             .session
             .as_ref()
             .is_none_or(|id| state.session(id).is_none());
-        if gone && state.is_connected() {
+        if gone && state.is_connected() && self.quick.is_none() {
             let next = self.recent.pop();
             self.session = next.or_else(|| Some(state.sessions.first()?.id.clone()));
             let core = self.core.read(cx);
@@ -386,7 +394,7 @@ impl Workspace {
                 self.new_session(None, cx);
             }
         }
-        if state.is_connected() && !self.only_tab {
+        if state.is_connected() && !self.only_tab && self.quick.is_none() {
             let folder = self.core.update(cx, |core, _| core.folder_to_open.take());
             if let Some(folder) = folder {
                 self.open_folder(folder, cx);
@@ -507,6 +515,10 @@ impl Workspace {
 
     /// Shows a pane and gives it the focus, whatever tab it is in.
     pub fn go_to_pane(&mut self, session: &SessionId, pane: &BlockId, cx: &mut Context<Self>) {
+        if self.is_only_elsewhere(session) {
+            let (session, pane) = (session.clone(), pane.clone());
+            return in_a_window(cx, move |other, cx| other.go_to_pane(&session, &pane, cx));
+        }
         let found = self.find(session, cx);
         let tab = found.as_ref().and_then(|session| session.window_of(pane));
         if let Some(tab) = tab {
@@ -524,6 +536,10 @@ impl Workspace {
 
     /// Shows a session, on a tab that waits for the user if there is one.
     pub fn show_session(&mut self, id: &SessionId, cx: &mut Context<Self>) {
+        if self.is_only_elsewhere(id) {
+            let id = id.clone();
+            return in_a_window(cx, move |other, cx| other.show_session(&id, cx));
+        }
         if self.session.as_ref() == Some(id) || self.only_tab {
             return;
         }
@@ -553,6 +569,10 @@ impl Workspace {
 
     /// Shows a tab, whatever session it is in.
     pub fn go_to(&mut self, session: &SessionId, tab: &WindowId, cx: &mut Context<Self>) {
+        if self.is_only_elsewhere(session) {
+            let (session, tab) = (session.clone(), tab.clone());
+            return in_a_window(cx, move |other, cx| other.go_to(&session, &tab, cx));
+        }
         if self.only_tab {
             return;
         }
@@ -668,6 +688,7 @@ impl Workspace {
             sidebar_folded: self.folded,
             fullscreen: self.fullscreen,
             only_tab: self.only_tab,
+            quick: self.quick.is_some(),
         };
         if memory != self.remembered {
             self.remembered = memory.clone();

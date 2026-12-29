@@ -36,6 +36,9 @@ pub struct WindowMemory {
     pub fullscreen: bool,
     /// The window was made for this tab: it shows no other, and has no bar nor sidebar.
     pub only_tab: bool,
+    /// The panel of the Quick Terminal. It never comes back by itself.
+    #[serde(skip)]
+    pub quick: bool,
 }
 
 /// `None` in tests: they must not write over the file of the user.

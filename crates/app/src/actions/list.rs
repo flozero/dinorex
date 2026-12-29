@@ -9,10 +9,12 @@ use crate::blocks::{self, NewBlock};
 use crate::files;
 use crate::look;
 use crate::palette::{ActionList, BlockActions, GoTo, InsertPath, Scope};
+use crate::quick_terminal;
 use crate::settings::{Route, copy_debug_info};
 use crate::sound;
 use crate::tunnels;
 use crate::welcome;
+use crate::windows;
 use crate::workspace::Workspace;
 use dinorex_term_view::{self as term, TerminalView};
 use dinorex_ui::{ActivityGrouping, update_settings};
@@ -112,6 +114,8 @@ pub const ACTIONS: &[Action] = &[
     action("client.window.new", "New Window", Category::Window, "create open another", |w, _, _, cx| w.new_window(cx)),
     action("client.window.close", "Close Window", Category::Window, "quit remove", |_, _, window, _| window.remove_window()),
     action("client.window.fullscreen.toggle", "Toggle Full Screen", Category::Window, "fullscreen maximize", |_, _, window, _| window.toggle_fullscreen()),
+    action("client.visibility.toggle", "Toggle Visibility", Category::Window, "hide show app", |_, _, _, cx| cx.defer(windows::toggle_visibility)),
+    action("client.quick_terminal.toggle", "Toggle Quick Terminal", Category::Window, "quake dropdown panel show hide", |_, _, _, cx| quick_terminal::toggle(cx)),
     action("client.close", "Close", Category::Window, "quit pane tab window", |w, _, window, cx| w.close_current_pane(window, cx)).asks(),
 
     // App
