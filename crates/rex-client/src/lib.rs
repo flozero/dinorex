@@ -95,6 +95,7 @@ mod requests;
 mod rex;
 mod shared;
 mod socket;
+mod sound;
 mod spec;
 mod state;
 mod status;
@@ -121,6 +122,7 @@ pub use requests::{
 pub use rex::{API_REVISION, Options, Reply, Rex, Updates};
 pub use shared::Update;
 pub use socket::default_socket;
+pub use sound::{Device, Microphone, SoundFollower, SoundInUse, SoundState, Speaker, UserAgreed};
 pub use spec::{BlockSpec, NewSplit, TermSize, Theme};
 pub use state::{ConnectionState, Server, State};
 pub use status::{BlockStatus, Process, Processes, Program, ProgramState, Progress};

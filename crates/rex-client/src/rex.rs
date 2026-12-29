@@ -203,6 +203,10 @@ impl Updates {
 pub struct Reply<T>(oneshot::Receiver<Result<T>>);
 
 impl<T> Reply<T> {
+    pub(crate) fn new(answer: oneshot::Receiver<Result<T>>) -> Self {
+        Reply(answer)
+    }
+
     /// Waits for the answer on this thread. Do not call it on the thread that draws.
     pub fn wait(self) -> Result<T> {
         self.0.blocking_recv().unwrap_or(Err(Error::Closed))

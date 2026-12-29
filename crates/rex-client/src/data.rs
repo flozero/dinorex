@@ -128,6 +128,8 @@ fn closed(frame: Option<CloseFrame>) -> Result<Received> {
         Some(1008) => "this block has no such stream",
         Some(1011) => "it could not read or write a file",
         Some(4000) => "its block was closed",
+        // Seen when another client takes a microphone or a speaker.
+        Some(4257) => "another device took it over",
         Some(4006) => "it did not accept the content",
         Some(code) => return Err(Error::Stopped(format!("code {code}"))),
     };

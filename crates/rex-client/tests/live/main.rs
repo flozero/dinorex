@@ -11,5 +11,6 @@ mod panes;
 mod reconnect;
 mod server;
 mod sessions;
+mod sound;
 mod terminal;
 mod tunnel;

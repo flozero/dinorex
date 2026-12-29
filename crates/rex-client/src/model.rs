@@ -13,6 +13,7 @@ use serde_json::Value;
 use crate::change::{Change, Names};
 use crate::events::SessionInfo;
 use crate::ids::*;
+use crate::sound::SoundInUse;
 use crate::state::{ConnectionState, Server, State};
 use crate::status::{Part, Tracked};
 use crate::view::Session;
@@ -184,6 +185,10 @@ impl Model {
 
     pub fn set_connection(&mut self, connection: ConnectionState) {
         self.state_mut().connection = connection;
+    }
+
+    pub fn set_sound<T>(&mut self, change: impl FnOnce(&mut SoundInUse) -> T) -> T {
+        change(&mut self.state_mut().sound)
     }
 
     fn entry(&mut self, id: &SessionId) -> Option<&mut Entry> {

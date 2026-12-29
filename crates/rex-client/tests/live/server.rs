@@ -26,6 +26,13 @@ impl Server {
     }
 
     pub fn with(options: &'static [&'static str]) -> Self {
+        let mut server = Self::prepare(options);
+        server.run();
+        server
+    }
+
+    /// The folder of a server that does not run yet.
+    pub fn prepare(options: &'static [&'static str]) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("dinorex-test-{}-{number}", std::process::id());
@@ -41,13 +48,11 @@ impl Server {
                 .unwrap();
         }
         std::fs::write(folder.join("init.lua"), "-- empty\n").unwrap();
-        let mut server = Server {
+        Server {
             folder,
             options,
             process: None,
-        };
-        server.run();
-        server
+        }
     }
 
     pub fn socket(&self) -> PathBuf {

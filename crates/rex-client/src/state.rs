@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::ids::*;
+use crate::sound::SoundInUse;
 use crate::status::BlockStatus;
 use crate::view::Session;
 
@@ -16,6 +17,8 @@ pub struct State {
     pub sessions: Vec<Arc<Session>>,
     /// The status of each block that sent one.
     pub blocks: HashMap<BlockId, Arc<BlockStatus>>,
+    /// The microphone and the speaker of this computer that the client uses now.
+    pub sound: SoundInUse,
 }
 
 /// While it is not `Connected`, the last sessions stay in the state so the screen can keep them,

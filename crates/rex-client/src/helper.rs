@@ -11,8 +11,9 @@ use crate::outbox::Op;
 use crate::shared::{Shared, lock};
 use crate::{Error, Result};
 
-/// Closes its block when it is dropped, or when the client closes.
+/// Closes its block when it is dropped, or when the client closes. A borrowed one is given back.
 pub(crate) struct Helper {
+    borrowed: bool,
     pub shared: Arc<Shared>,
     pub session: SessionId,
     pub block: BlockId,
@@ -39,9 +40,26 @@ impl Helper {
         let made: Made = parse(METHOD, shared.call(METHOD, &request).await?.payload)?;
         lock(&shared.helpers).insert(made.block_id.clone(), session.clone());
         Ok(Helper {
+            borrowed: false,
             shared: shared.clone(),
             session: session.clone(),
             block: made.block_id,
+        })
+    }
+
+    /// Takes a block that is already there, from any other client.
+    pub async fn borrow(
+        shared: &Arc<Shared>,
+        session: &SessionId,
+        block: BlockId,
+    ) -> Result<Helper> {
+        let request = json!({"session_id": session, "block_ids": [block], "mode": "take"});
+        shared.call("session.own_block", &request).await?;
+        Ok(Helper {
+            borrowed: true,
+            shared: shared.clone(),
+            session: session.clone(),
+            block,
         })
     }
 
@@ -58,6 +76,15 @@ impl Helper {
 impl Drop for Helper {
     fn drop(&mut self) {
         let (shared, block) = (self.shared.clone(), self.block.clone());
+        lock(&shared.watchers).closed(&block);
+        if self.borrowed {
+            let request = json!({"session_id": self.session, "block_ids": [block]});
+            self.shared.runtime.spawn(async move {
+                // A client that is not connected owns nothing.
+                let _ = shared.call("session.disown_block", &request).await;
+            });
+            return;
+        }
         let request = json!({"session_id": self.session, "block_id": block});
         self.shared.runtime.spawn(async move {
             // The block outlives a lost connection.
