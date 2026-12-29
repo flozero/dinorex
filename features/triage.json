@@ -233,7 +233,7 @@
  "action:action-client-setting-developer-experimental-new-quick-switcher": {
   "lot": 2,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-developer-experimental-terminal-anchor": {
   "lot": 4,
@@ -241,9 +241,10 @@
   "status": "todo"
  },
  "action:action-client-setting-developer-mode-enabled": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "nothing is hidden behind it: every setting that works is on its page"
  },
  "action:action-client-setting-interface-active-panes-active-border": {
   "lot": 4,
@@ -414,9 +415,10 @@
   "why": "Hyprland sizes, places and moves the window"
  },
  "action:action-client-setting-notifications-activity-dock-badge": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the dock of Omarchy has no badge"
  },
  "action:action-client-setting-notifications-activity-idle-in-activity": {
   "lot": 4,
@@ -1014,7 +1016,7 @@
  "action:action-pane-insert-file": {
   "lot": 2,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-pane-insert-path": {
   "lot": 2,
@@ -1230,7 +1232,7 @@
  "block:com.superlogical.onboarding.onboarding": {
   "lot": 3,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "block:com.superlogical.terminal.shell": {
   "lot": 1,
@@ -1318,9 +1320,10 @@
   "status": "done"
  },
  "log:mac:03c7489ed6": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the compositor moves the window: Super and a drag"
  },
  "log:mac:0433867aa7": {
   "lot": "skip",
@@ -1450,7 +1453,7 @@
  "log:mac:0ab4231b5b": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:0ae7b5c234": {
   "lot": 1,
@@ -1520,7 +1523,7 @@
   "lot": 4,
   "same_as": "log:mac:c18d5a1296",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:0e7f9415c6": {
   "lot": "skip",
@@ -2043,7 +2046,7 @@
   "lot": 5,
   "same_as": "setting:setting-quick-terminal-shortcut",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:2d9fc1d050": {
   "lot": 4,
@@ -2084,9 +2087,10 @@
   "status": "skip"
  },
  "log:mac:3046068cb0": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a material of macOS"
  },
  "log:mac:304e211ead": {
   "lot": 4,
@@ -2118,7 +2122,7 @@
  "log:mac:3149f9a8e3": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:319d474f86": {
   "lot": "server",
@@ -2208,7 +2212,7 @@
  "log:mac:35aeb4afb8": {
   "lot": 3,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:360fc78202": {
   "lot": 4,
@@ -2235,7 +2239,7 @@
   "lot": 4,
   "same_as": "action:action-client-agents-setup",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:37b57f15d6": {
   "lot": "skip",
@@ -2546,10 +2550,11 @@
   "status": "done"
  },
  "log:mac:46f2f69f12": {
-  "lot": 4,
+  "lot": "skip",
   "same_as": "setting:setting-developer-developer-mode",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "nothing is hidden behind it: every setting that works is on its page"
  },
  "log:mac:46fd222a5d": {
   "lot": 1,
@@ -2582,7 +2587,7 @@
   "lot": 5,
   "same_as": "setting:setting-quick-terminal-shortcut",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:4954db82a8": {
   "lot": 5,
@@ -2609,7 +2614,7 @@
  "log:mac:4bd8218660": {
   "lot": 3,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:4c5cd4b549": {
   "lot": 1,
@@ -2746,7 +2751,7 @@
  "log:mac:530d3e7042": {
   "lot": 2,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:530e1a3f17": {
   "lot": 5,
@@ -2957,7 +2962,7 @@
  "log:mac:60b5bbe6dd": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:60ba1cfff7": {
   "lot": 1,
@@ -2985,7 +2990,7 @@
   "lot": 2,
   "same_as": "action:action-pane-insert-file",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:624c1e16c2": {
   "lot": 3,
@@ -3181,9 +3186,10 @@
   "status": "done"
  },
  "log:mac:6b590ca249": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the compositor moves the window: Super and a drag"
  },
  "log:mac:6b87426649": {
   "lot": 4,
@@ -3208,7 +3214,7 @@
  "log:mac:6d7ea9253d": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:6de089671b": {
   "lot": 4,
@@ -3672,7 +3678,7 @@
  "log:mac:88ae3190b5": {
   "lot": 3,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:88b1912c5f": {
   "lot": 4,
@@ -3754,7 +3760,7 @@
  "log:mac:8d31ff6925": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:8d695439ec": {
   "lot": "skip",
@@ -3983,10 +3989,11 @@
   "why": "Bug of the original app, nothing to copy"
  },
  "log:mac:9b20dcd2b3": {
-  "lot": 4,
+  "lot": "skip",
   "same_as": "setting:setting-inactive-panes-content-opacity",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the compositor dims the windows without focus"
  },
  "log:mac:9b29009073": {
   "lot": 1,
@@ -3995,9 +4002,10 @@
   "status": "done"
  },
  "log:mac:9b3c6d5fd0": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a material of macOS"
  },
  "log:mac:9b3df79a2b": {
   "lot": 4,
@@ -4132,7 +4140,7 @@
   "lot": 4,
   "same_as": "setting:setting-server-version-installed",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:a0e072079a": {
   "lot": "server",
@@ -4308,9 +4316,10 @@
   "status": "done"
  },
  "log:mac:ad5eb49384": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a material of macOS"
  },
  "log:mac:ad7da1b2ed": {
   "lot": "skip",
@@ -4344,7 +4353,7 @@
  "log:mac:ae9953b2fa": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:aeae007889": {
   "lot": 3,
@@ -4391,10 +4400,11 @@
   "status": "done"
  },
  "log:mac:b0be856b9a": {
-  "lot": 4,
+  "lot": "skip",
   "same_as": "setting:setting-experimental-features-advanced-appearance",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the compositor blurs, and has its own settings for it"
  },
  "log:mac:b0d9cb2393": {
   "lot": 4,
@@ -4569,7 +4579,7 @@
   "lot": 4,
   "same_as": "setting:setting-tab-icons-show-tab-icons",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:bdb0938e47": {
   "lot": "skip",
@@ -4623,7 +4633,7 @@
   "lot": 3,
   "same_as": "setting:setting-experimental-features-rex-microphone",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:c2b258a04a": {
   "lot": 1,
@@ -4637,9 +4647,10 @@
   "status": "done"
  },
  "log:mac:c320a2b8db": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the list fades in place of the tabs: a moving icon would add little"
  },
  "log:mac:c3c9715f9f": {
   "lot": "server",
@@ -4780,7 +4791,7 @@
  "log:mac:c9a7f77a4c": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:ca19925f05": {
   "lot": 5,
@@ -4890,7 +4901,7 @@
   "lot": 4,
   "same_as": "setting:setting-coding-agents-integrate-with-available-agents",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:d27aadad32": {
   "lot": "server",
@@ -5111,7 +5122,7 @@
   "lot": 4,
   "same_as": "log:mac:60b5bbe6dd",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:e09d216bf0": {
   "lot": 1,
@@ -5273,7 +5284,7 @@
  "log:mac:e809e2bb96": {
   "lot": 3,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:e8b6d36ab2": {
   "lot": "skip",
@@ -5290,7 +5301,7 @@
   "lot": 2,
   "same_as": "log:mac:530d3e7042",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:eb01b093a0": {
   "lot": 1,
@@ -5347,10 +5358,11 @@
   "status": "skip"
  },
  "log:mac:ec759b514d": {
-  "lot": 4,
+  "lot": "skip",
   "same_as": "log:mac:3046068cb0",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a material of macOS"
  },
  "log:mac:ec7bb1c78f": {
   "lot": "server",
@@ -5392,7 +5404,7 @@
   "lot": 4,
   "same_as": "setting:setting-agent-behavior-let-agents-name-sessions",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:ee2fe4ec1a": {
   "lot": "server",
@@ -5460,10 +5472,11 @@
   "status": "skip"
  },
  "log:mac:f285676436": {
-  "lot": 4,
+  "lot": "skip",
   "same_as": "action:action-client-sidebar-activity-toggle",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the list stays in its window, or opens in the sidebar"
  },
  "log:mac:f2a862ae46": {
   "lot": 1,
@@ -7842,10 +7855,11 @@
   "status": "done"
  },
  "log:windows:18853da4d9": {
-  "lot": 4,
+  "lot": "skip",
   "same_as": "setting:setting-server-version-installed",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server comes from the packages of the system"
  },
  "log:windows:1aec563801": {
   "lot": "server",
@@ -8137,7 +8151,7 @@
   "lot": 2,
   "same_as": "action:action-pane-insert-file",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:42ad9c7a02": {
   "lot": 3,
@@ -8297,9 +8311,10 @@
   "status": "done"
  },
  "log:windows:5d4058f8a1": {
-  "lot": 2,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "no published method lets a client send this event"
  },
  "log:windows:5e666c3cd6": {
   "lot": "skip",
@@ -8809,7 +8824,7 @@
  "log:windows:9ccd9dc1fe": {
   "lot": 2,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:9e250d25c5": {
   "lot": 4,
@@ -8849,7 +8864,7 @@
   "lot": 3,
   "same_as": "log:mac:35aeb4afb8",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:a38381f3d2": {
   "lot": "skip",
@@ -8972,9 +8987,10 @@
   "why": "Windows only"
  },
  "log:windows:b71c5e7ca6": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the lit edges come with the Glass style, without a setting of their own"
  },
  "log:windows:b74fc71e12": {
   "lot": 1,
@@ -9273,7 +9289,7 @@
   "lot": 4,
   "same_as": "setting:setting-coding-agents-integrate-with-available-agents",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:e3a2d7d455": {
   "lot": 1,
@@ -9336,7 +9352,7 @@
   "lot": 4,
   "same_as": "setting:setting-program-activity-working",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:f0a74da9c4": {
   "lot": 3,
@@ -9392,10 +9408,11 @@
   "why": "Small visual detail of the Windows app"
  },
  "log:windows:f78464775d": {
-  "lot": 4,
+  "lot": "skip",
   "same_as": "setting:setting-program-activity-badge-dock-icon",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the dock of Omarchy has no badge"
  },
  "log:windows:f79f457f69": {
   "lot": 1,
@@ -9487,9 +9504,10 @@
   "status": "done"
  },
  "setting:setting-advanced-customization-enable-advanced-customization": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "nothing to turn on: the transparency is on the page Interface"
  },
  "setting:setting-advanced-font-settings-bold-face": {
   "lot": 4,
@@ -9576,9 +9594,10 @@
   "status": "done"
  },
  "setting:setting-appearance-effects-specular-highlights": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the lit edges come with the Glass style, without a setting of their own"
  },
  "setting:setting-appearance-interface-style": {
   "lot": 4,
@@ -9591,14 +9610,15 @@
   "status": "done"
  },
  "setting:setting-client-info-label": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the name of the machine is the name of the client"
  },
  "setting:setting-client-info-remote-control": {
   "lot": 2,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-closing-confirm-before-closing": {
   "lot": 4,
@@ -9696,14 +9716,16 @@
   "status": "done"
  },
  "setting:setting-developer-developer-mode": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "nothing is hidden behind it: every setting that works is on its page"
  },
  "setting:setting-experimental-features-advanced-appearance": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "nothing to turn on: the transparency is on the page Interface"
  },
  "setting:setting-experimental-features-connect-through-this-server-s-tailscale": {
   "lot": 5,
@@ -9713,12 +9735,13 @@
  "setting:setting-experimental-features-new-quick-switcher": {
   "lot": 2,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-experimental-features-rex-microphone": {
-  "lot": 3,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the microphone and the speaker are in the palette: there is nothing to turn on first"
  },
  "setting:setting-experimental-features-terminal-anchoring": {
   "lot": 4,
@@ -9797,9 +9820,10 @@
   "status": "done"
  },
  "setting:setting-local-api-local-api-url": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server has a socket, and no address of its own"
  },
  "setting:setting-new-sessions-default-folder": {
   "lot": 4,
@@ -9807,24 +9831,28 @@
   "status": "done"
  },
  "setting:setting-override-window-appearance-background-blur": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the compositor blurs, and has its own settings for it"
  },
  "setting:setting-override-window-appearance-background-brightness": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the compositor blurs, and has its own settings for it"
  },
  "setting:setting-override-window-appearance-background-saturation": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the compositor blurs, and has its own settings for it"
  },
  "setting:setting-override-window-appearance-use-system-appearance-when-inactive": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "a material of macOS"
  },
  "setting:setting-override-window-appearance-window-transparency": {
   "lot": 4,
@@ -9892,9 +9920,10 @@
   "status": "done"
  },
  "setting:setting-program-activity-badge-dock-icon": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the dock of Omarchy has no badge"
  },
  "setting:setting-program-activity-blocked": {
   "lot": 4,
@@ -9954,7 +9983,7 @@
  "setting:setting-quick-terminal-shortcut": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-quick-terminal-window-height": {
   "lot": 5,
@@ -9962,19 +9991,21 @@
   "status": "done"
  },
  "setting:setting-quick-terminal-window-hide-during-screen-sharing": {
-  "lot": 5,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "Wayland has no way for an app to hide from a capture; a rule of the compositor can"
  },
  "setting:setting-quick-terminal-window-open-on": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-quick-terminal-window-pane-style": {
-  "lot": 5,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "one look for all windows, the Quick Terminal too"
  },
  "setting:setting-quick-terminal-window-pin-to": {
   "lot": 5,
@@ -9982,9 +10013,10 @@
   "status": "done"
  },
  "setting:setting-quick-terminal-window-style": {
-  "lot": 5,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "one look for all windows, the Quick Terminal too"
  },
  "setting:setting-quick-terminal-window-toolbar": {
   "lot": 5,
@@ -9992,9 +10024,10 @@
   "status": "done"
  },
  "setting:setting-quick-terminal-window-transparency": {
-  "lot": 5,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "one look for all windows, the Quick Terminal too"
  },
  "setting:setting-quick-terminal-window-width": {
   "lot": 5,
