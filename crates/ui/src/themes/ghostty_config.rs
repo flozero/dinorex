@@ -121,20 +121,16 @@ impl FromGhostty {
     pub fn apply(self, folder: &Path, cx: &mut App) -> Result<(), String> {
         let mut themes = Vec::new();
         for theme in self.themes {
-            themes.push((theme.is_dark(), keep(theme, folder, cx)?));
+            themes.push(keep(theme, folder, cx)?);
         }
         let mut fonts = self.fonts.iter().map(SharedString::from);
         let main = fonts.next();
         let others = self.fonts.get(1..).unwrap_or_default().join(", ");
-        // Two themes are for light and dark, even when both are dark.
-        let is_pair = themes.len() == 2;
         update_settings(cx, |settings| {
-            for (index, (is_dark, name)) in themes.iter().enumerate() {
-                let is_for_dark = if is_pair { index == 1 } else { *is_dark };
-                match is_for_dark {
-                    true => settings.dark_theme = name.clone(),
-                    false => settings.light_theme = name.clone(),
-                }
+            // As in Ghostty: one theme is for light and dark windows, dark or not.
+            if let (Some(light), Some(dark)) = (themes.first(), themes.last()) {
+                settings.light_theme = light.clone();
+                settings.dark_theme = dark.clone();
                 settings.follow_omarchy = false;
             }
             if let Some(font) = &main {
@@ -334,6 +330,31 @@ mod tests {
             assert_eq!(keep(nord, &folder, cx).unwrap(), "Nord");
         });
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[gpui::test]
+    fn one_theme_shows_in_every_window(cx: &mut gpui::TestAppContext) {
+        let folder = test_folder("ghostty-one");
+        std::fs::create_dir_all(&folder).unwrap();
+        let found = |names: &[&str]| FromGhostty {
+            themes: names
+                .iter()
+                .map(|name| ghostty::parse(name, "background = #111\nforeground = #fff").unwrap())
+                .collect(),
+            ..FromGhostty::default()
+        };
+        cx.update(|cx| {
+            crate::init(crate::Settings::default(), cx);
+            for (names, light, dark) in [(&["A"][..], "A", "A"), (&["B", "C"], "B", "C")] {
+                found(names).apply(&folder, cx).unwrap();
+                let settings = crate::Settings::get(cx);
+                assert_eq!(
+                    (&*settings.light_theme, &*settings.dark_theme),
+                    (light, dark)
+                );
+            }
+        });
         std::fs::remove_dir_all(folder).unwrap();
     }
 
