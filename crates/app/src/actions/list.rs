@@ -125,6 +125,7 @@ pub const ACTIONS: &[Action] = &[
     // Settings
     action("client.settings", "Settings…", Category::Settings, "preferences options configure", open_settings).takes(&[may_have("page", Kind::Text)]).only_if(no_such_page),
     action("client.diagnostics", "Server and Diagnostics…", Category::Settings, "status logs mistakes problems", |w, _, window, cx| w.open_settings(Route::named("server"), window, cx)),
+    action("client.agents.setup", "Set Up Rex for Agents…", Category::Settings, "claude codex opencode pi antigravity skill hook install remove integrations", |w, _, window, cx| w.open_settings(Route::named("integrations"), window, cx)),
     action("client.debug.copy", "Copy Debug Info", Category::Settings, "report bug versions clipboard", |w, _, _, cx| copy_debug_info(&w.core().clone(), cx)),
     action("client.theme.change", "Change Theme…", Category::Settings, "colors palette choose", change_theme).takes(&[may_have("name", Kind::Text)]).only_if(no_such_theme).opens_page(),
     action("client.theme.import", "Import Theme", Category::Settings, "ghostty iterm file colors", import_theme).takes(&[needs("path", Kind::Text)]),

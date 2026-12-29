@@ -6,6 +6,7 @@ use super::route::{History, Route};
 use super::server_page::ServerPage;
 use super::shortcuts_page::ShortcutsPage;
 use super::theme_editor::ThemeEditor;
+use crate::agents;
 use crate::core::Core;
 use crate::window_frame::content_size;
 use crate::workspace::Workspace;
@@ -117,6 +118,8 @@ impl Screen {
             .detach();
         // The list of pages says whether the server is there.
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
+        let agents = agents::shared(cx).clone();
+        cx.observe(&agents, |_, _, cx| cx.notify()).detach();
         let screen = cx.weak_entity();
         let shortcuts = cx.new(|cx| ShortcutsPage::new(screen, window, cx));
         cx.observe(&shortcuts, |_, _, cx| cx.notify()).detach();
@@ -195,6 +198,10 @@ impl Screen {
         self.problem = None;
         if self.page() == Page::Server {
             self.server.update(cx, |page, cx| page.ask(cx));
+        }
+        if self.page() == Page::Integrations {
+            let agents = agents::shared(cx).clone();
+            agents.update(cx, |agents, cx| agents.look(cx));
         }
     }
 

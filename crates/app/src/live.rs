@@ -79,6 +79,10 @@ impl<'a> TestApp<'a> {
             crate::files::init(places, cx);
             crate::tunnels::init(cx);
             crate::sound::init(cx);
+            let tool = crate::agents::Tool {
+                home: Some(copies.join("home")),
+            };
+            crate::agents::init(tool, Some(copies.join("kept")), cx);
             let core = Core::start(options, Default::default(), cx).unwrap();
             crate::keymap::start(&core, file, cx);
             crate::remote::start(&core, cx);

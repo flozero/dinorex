@@ -2,6 +2,7 @@
 
 mod actions;
 mod activity;
+mod agents;
 mod bar;
 mod blocks;
 mod calm;
@@ -108,6 +109,11 @@ struct Start {
     is_first_run: bool,
 }
 
+/// The copies of the files of other programs, from before dinorex had them changed.
+fn kept_files() -> Option<PathBuf> {
+    Some(windows::state_folder()?.join("kept"))
+}
+
 fn open(memory: Memory, server: rex_client::Options, start: Start, cx: &mut App) {
     drag::init(cx);
     files::init(files::Places::of_the_user(), cx);
@@ -120,6 +126,7 @@ fn open(memory: Memory, server: rex_client::Options, start: Start, cx: &mut App)
                 core.is_first_run = start.is_first_run;
             });
             notify::start(&core, cx);
+            agents::init(agents::Tool::default(), kept_files(), cx);
             keymap::start(&core, keymap::own_path(), cx);
             remote::start(&core, cx);
             prompts::start(&core, cx);

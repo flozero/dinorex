@@ -105,6 +105,9 @@ impl Screen {
         if page == Page::Server {
             cards.push(self.server.clone().into_any_element());
         }
+        if page == Page::Integrations {
+            cards.extend(self.agents(cx));
+        }
         cards
     }
 

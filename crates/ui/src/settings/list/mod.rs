@@ -30,6 +30,7 @@ pub enum Page {
     Fonts,
     /// Every action and its keys. It has no settings.
     Shortcuts,
+    /// Rex for the coding agents. It has no settings: the agents keep theirs.
     Integrations,
     Notifications,
     QuickTerminal,
@@ -68,7 +69,8 @@ impl Page {
 
     /// Whether there is something on it now.
     pub fn is_ready(self) -> bool {
-        matches!(self, Self::Server | Self::Shortcuts) || settings_of(self).next().is_some()
+        matches!(self, Self::Server | Self::Shortcuts | Self::Integrations)
+            || settings_of(self).next().is_some()
     }
 
     /// For links and scripts.
@@ -471,6 +473,7 @@ mod tests {
             "transparency is always there",
         ),
         ("coding-agents-", "a list of agents"),
+        ("agent-behavior-", "each agent keeps it"),
         ("rex-server-", "a state"),
         ("server-version-", "a state"),
         ("local-api-", "a state"),
