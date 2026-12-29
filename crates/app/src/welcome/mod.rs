@@ -1,8 +1,10 @@
 //! The onboarding block. The server only keeps the step, for every client: the pages are ours.
 
+mod pairs;
 mod view;
 
 use crate::actions::Args;
+use crate::agents;
 use crate::core::kinds;
 use crate::files::Place;
 use crate::workspace::Workspace;
@@ -15,17 +17,20 @@ use serde_json::{Value, json};
 enum Step {
     Hello,
     Look,
+    /// Rex for the coding agents.
+    Agents,
     Keys,
 }
 
 impl Step {
-    const ALL: [Self; 3] = [Self::Hello, Self::Look, Self::Keys];
+    const ALL: [Self; 4] = [Self::Hello, Self::Look, Self::Agents, Self::Keys];
 
     /// The first step has no name on the server.
     fn name(self) -> &'static str {
         match self {
             Self::Hello => "",
             Self::Look => "look",
+            Self::Agents => "agents",
             Self::Keys => "keys",
         }
     }
@@ -70,6 +75,9 @@ impl Welcome {
             sent: 0,
             focus: cx.focus_handle(),
         };
+        let agents = agents::shared(cx).clone();
+        agents.update(cx, |agents, cx| agents.look(cx));
+        cx.observe(&agents, |_, _, cx| cx.notify()).detach();
         this.ask("state", json!({}), cx);
         this
     }
@@ -200,7 +208,7 @@ mod tests {
         assert_eq!(Step::Hello.previous(), None);
         assert_eq!(Step::Hello.next(), Some(Step::Look));
         assert_eq!(Step::Keys.next(), None);
-        assert_eq!(Step::Keys.previous(), Some(Step::Look));
+        assert_eq!(Step::Keys.previous(), Some(Step::Agents));
         for step in Step::ALL {
             assert_eq!(Step::read(step.name()), step);
         }

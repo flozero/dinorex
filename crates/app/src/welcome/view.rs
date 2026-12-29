@@ -1,7 +1,10 @@
 //! The pages of the onboarding.
 
+use super::pairs;
 use super::{SCHEMES, Step, Welcome};
 use crate::actions::shortcut;
+use crate::agents;
+use dinorex_ui::controls::card as card_of_rows;
 use dinorex_ui::{
     ColorScheme, Icon, PillKind, Settings, TextRole, Theme, ToolbarPlacement, Typography,
     pill_button, update_settings,
@@ -39,6 +42,13 @@ impl Welcome {
                 "Choose How It Looks",
                 "Everything changes at once. You can come back to it later.",
                 self.look(cx).into_any_element(),
+            ),
+            Step::Agents => (
+                "Coding Agents",
+                "They can learn to use Rex. You choose which ones, now or in the settings.",
+                card_of_rows()
+                    .children(agents::list(None, cx))
+                    .into_any_element(),
             ),
             Step::Keys => (
                 "A Few Useful Keys",
@@ -82,6 +92,8 @@ impl Welcome {
             .gap(px(8.))
             .child(heading("Colors", cx))
             .child(row().children(schemes))
+            .child(heading("Themes", cx).mt(px(8.)))
+            .child(pairs::grid(cx))
             .child(heading("Tabs", cx).mt(px(8.)))
             .child(row().children(places))
     }

@@ -33,6 +33,7 @@ pub use files::{copy_debug_info, import_theme, open_file, short};
 pub use mistakes::follow as follow_mistakes;
 pub use route::Route;
 pub use screen::Screen;
+pub use themes::preview as theme_preview;
 
 use crate::window_frame::content_size;
 use crate::workspace::Workspace;
