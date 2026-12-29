@@ -210,21 +210,14 @@ impl Key {
 
     /// `ctrl+b>c` is two keys, pressed one after the other.
     pub fn parse_all(text: &str) -> Option<Vec<Self>> {
-        // `>` can also be the last key.
-        let mut parts = vec![String::new()];
-        for part in text.split_inclusive('>') {
-            let last = parts.last_mut().expect("there is always one");
-            match part.strip_suffix('>') {
-                Some("") => last.push('>'),
-                Some(key) if key.ends_with('+') => last.push_str(part),
-                Some(key) => {
-                    last.push_str(key);
-                    parts.push(String::new());
-                }
-                None => last.push_str(part),
-            }
+        let mut keys = Vec::new();
+        let mut rest = text;
+        while let Some(end) = end_of_first(rest) {
+            keys.push(Self::parse(&rest[..end])?);
+            rest = &rest[end + 1..];
         }
-        parts.iter().map(|part| Self::parse(part)).collect()
+        keys.push(Self::parse(rest)?);
+        Some(keys)
     }
 
     /// As people read it: `Ctrl+Shift+Page Up`.
@@ -240,6 +233,11 @@ impl Key {
         }
     }
 
+    /// Whether the file of shortcuts can have this key: some are not on the lists of names.
+    pub fn is_known(&self) -> bool {
+        Self::parse(&self.to_string()).as_ref() == Some(self)
+    }
+
     pub fn is_plain_escape(&self) -> bool {
         self.mods == Mods::default() && self.name == Name::Named("esc")
     }
@@ -249,6 +247,18 @@ impl Key {
 pub fn readable(keys: &[Key]) -> String {
     let keys: Vec<_> = keys.iter().map(Key::readable).collect();
     keys.join(" ")
+}
+
+/// Where the `>` after the first key of a sequence is. `>` is also a key, alone or after the `+` of
+/// a modifier, and `+` is one too: `ctrl++>c` starts with Ctrl and plus.
+fn end_of_first(text: &str) -> Option<usize> {
+    let is_key = |at: usize| {
+        let before = text[..at].trim();
+        let has_plus_key = before == "+" || before.ends_with("++");
+        before.is_empty() || (before.ends_with('+') && !has_plus_key)
+    };
+    let mut arrows = text.match_indices('>').map(|(at, _)| at);
+    arrows.find(|at| !is_key(*at))
 }
 
 fn parse_name(name: &str) -> Option<Name> {
@@ -378,6 +388,48 @@ mod tests {
         assert_eq!(keys("ctrl+x>ctrl+k>s"), 3);
         assert_eq!(keys("ctrl+>"), 1);
         assert_eq!(keys("ctrl+b>>"), 2);
+        assert_eq!(keys("ctrl+b > shift+> > +"), 3);
+    }
+
+    /// Whatever the recorder writes in the file must be read back.
+    #[test]
+    fn every_key_is_read_as_it_was_written() {
+        let characters = (' '..='~').chain("éßıµ€яю≠".chars());
+        let characters = characters.filter(|character| {
+            *character != ' ' && !character.is_uppercase()
+        });
+        let names = NAMES.iter().map(|(name, _)| *name);
+        let names = names.chain(FUNCTION_KEYS).chain(SPECIAL_KEYS);
+        let names = names.map(Name::Named).chain(characters.map(Name::Char));
+        let mods = [Mods::default(), Mods { ctrl: true, shift: true, ..Mods::default() }];
+        let keys: Vec<_> = names
+            .flat_map(|name| mods.map(|mods| Key { mods, name: name.clone() }))
+            .collect();
+        for first in &keys {
+            assert!(first.is_known(), "{first}");
+            for second in &keys {
+                let both = [first.clone(), second.clone()];
+                let written = format!("{first}>{second}");
+                assert_eq!(Key::parse_all(&written).as_deref(), Some(&both[..]), "{written}");
+            }
+        }
+        for place in ["key_d", "digit_1", "numpad_7", "numpad_add", "intl_ro", "f5"] {
+            let name = Name::Place(place.to_owned());
+            assert!(Key { mods: mods[1], name }.is_known(), "{place}");
+        }
+    }
+
+    #[test]
+    fn a_key_without_a_name_is_not_known() {
+        for name in [
+            Name::Place("unidentified".to_owned()),
+            Name::Place("launch_app_2".to_owned()),
+            Name::Char(' '),
+            Name::Char('İ'),
+        ] {
+            let mods = Mods { ctrl: true, ..Mods::default() };
+            assert!(!Key { mods, name: name.clone() }.is_known(), "{name:?}");
+        }
     }
 
     #[test]
