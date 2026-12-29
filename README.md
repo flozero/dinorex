@@ -12,14 +12,16 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Terminals with colors, mouse, images, links, dead keys and input methods
 - What each program is doing: working, waiting for you, finished
 - A question before a working program is closed, and Undo Close
+- Search, jumps between prompts, and copy mode with the keys of vim
+- Your own shortcuts, from `init.lua` or a file of the app, and `rex do`
 - Your windows come back at the next start, and the screen stays when the server restarts
 - Light and dark, as the desktop
 
 ## Not there yet
 
-- Command palette, search, activity panel, notifications
+- Command palette, activity panel, notifications
 - Floating panes
-- Settings, themes, your own shortcuts
+- Settings, themes, a window to change shortcuts
 - Remote servers
 
 ## Install
@@ -39,6 +41,7 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | --- | --- |
 | `--light`, `--dark` | Does not follow the desktop |
 | `--tabs above`, `below`, `left` or `right` | Where the tabs are. The app remembers it. |
+| `FOLDER` | Opens a new tab there, also when dinorex is already running |
 
 ## Shortcuts
 
@@ -69,6 +72,7 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | Split where there is the most room | `Ctrl+Shift+D` |
 | Go to the pane on a side | `Ctrl+Alt+Arrow` |
 | Next, previous | `Alt+]`, `Alt+[` |
+| Back to the pane you were in, forward | `Ctrl+Alt+[`, `Ctrl+Alt+]` |
 | Move the pane | `Ctrl+Alt+Shift+Arrow`, or hold `Ctrl` and drag it |
 | Zoom | `Ctrl+Shift+Enter` |
 | Close | `Alt+W` |
@@ -80,6 +84,24 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | Scroll by a page | `Shift+Page Up`, `Shift+Page Down` |
 | Scroll to the top, to the bottom | `Ctrl+Shift+Home`, `Ctrl+Shift+End` |
 | Text size | `Ctrl+=`, `Ctrl+-`, `Ctrl+0`. Add `Alt` for all panes. |
+| Find, next match, previous match | `Ctrl+Shift+F`, `Alt+G`, `Ctrl+Shift+G` |
+| Previous prompt, next prompt | `Ctrl+Shift+Up`, `Ctrl+Shift+Down` |
+| Copy mode | `Ctrl+Shift+M` |
+
+### Your own
+
+`init.lua` works as in the Rex app for Mac: `rex.bind`, `rex.unbind`, sequences, modes, your own actions. A shortcut with `cmd` gets a key that Linux programs do not need: `cmd+t` is `Alt+T`. `crates/app/src/keymap/mac.rs` has the whole rule. The Super key works too.
+
+dinorex also reads `~/.config/dinorex/shortcuts.json`, that comes before `init.lua`:
+
+```json
+{
+  "shortcuts": [{ "keys": "ctrl+b>c", "action": "client.tab.new" }],
+  "removed": [{ "keys": "alt+t" }]
+}
+```
+
+`rex client ls` gives the name of the app, and `rex -C <name> actions` lists its actions.
 
 ## For developers
 
