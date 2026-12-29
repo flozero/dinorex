@@ -291,3 +291,18 @@ fn every_setting_changes_and_comes_back(cx: &mut TestAppContext) {
     test.app.rest();
     test.types_in_the_terminal("ok");
 }
+
+/// With a wrong file: the test does not write in the folder of the user.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_theme_is_dropped_on_the_settings(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let file = test.folder().join("Wrong");
+    std::fs::write(&file, "background = nothing\n").unwrap();
+    test.press("ctrl-,");
+    test.draw();
+    test.drop_files(&[file]);
+    test.is_on_settings(Page::Themes);
+    let problem = test.screen_of_settings(|screen, _| screen.problem.clone());
+    assert!(problem.flatten().unwrap().contains("Wrong"));
+}

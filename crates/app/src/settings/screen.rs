@@ -81,7 +81,7 @@ pub struct Screen {
     pub(super) shortcuts: Entity<ShortcutsPage>,
     pub(super) editor: Option<Entity<ThemeEditor>>,
     /// Why an import or a file did not work.
-    pub(super) problem: Option<SharedString>,
+    pub(crate) problem: Option<SharedString>,
 }
 
 impl Focusable for Screen {

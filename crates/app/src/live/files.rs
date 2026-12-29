@@ -40,7 +40,7 @@ impl Keyboard<'_> {
     }
 
     /// Another program drops these files on the pane.
-    fn drop_files(&mut self, paths: &[PathBuf]) {
+    pub fn drop_files(&mut self, paths: &[PathBuf]) {
         let position = self.middle();
         let paths = ExternalPaths(paths.to_vec().into());
         self.input(PlatformInput::FileDrop(FileDropEvent::Entered {
