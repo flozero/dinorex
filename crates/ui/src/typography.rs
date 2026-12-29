@@ -37,7 +37,7 @@ pub trait Typography: Styled + Sized {
             TextRole::Row => (13., 18., FontWeight::NORMAL),
             TextRole::SessionName => (13., 18., FontWeight::SEMIBOLD),
             TextRole::Title => (15., 20., FontWeight::SEMIBOLD),
-            TextRole::PaneTitle => (12., 16., FontWeight::MEDIUM),
+            TextRole::PaneTitle => (13., 16., FontWeight::MEDIUM),
             TextRole::Heading => (11., 14., FontWeight::MEDIUM),
             TextRole::Shortcut => (12., 16., FontWeight::NORMAL),
             TextRole::Caption => (11., 14., FontWeight::NORMAL),

@@ -52,7 +52,7 @@ svg_set! { Icon in "icons" {
     Command => "command",
     Done => "circle-check",
     Filter => "filter-circle",
-    Float => "picture-in-picture-2",
+    Float => "float",
     Globe => "globe",
     HostPlus => "globe-plus",
     Info => "info",
@@ -64,7 +64,7 @@ svg_set! { Icon in "icons" {
     Pencil => "pencil",
     Plug => "plug",
     Plus => "plus",
-    Restore => "minimize-2",
+    Restore => "restore",
     Search => "search",
     Server => "server",
     Retry => "rotate-cw",
@@ -72,11 +72,11 @@ svg_set! { Icon in "icons" {
     SessionPlus => "session-plus",
     Sidebar => "panel-left",
     SidebarRight => "panel-right",
-    SplitDown => "rows-2",
-    SplitRight => "columns-2",
+    SplitDown => "split-down",
+    SplitRight => "split-right",
     Terminal => "square-terminal",
     Warning => "triangle-alert",
-    Zoom => "maximize-2",
+    Zoom => "zoom",
 }}
 
 svg_set! { Glyph in "glyphs" {
