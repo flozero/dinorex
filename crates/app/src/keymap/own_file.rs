@@ -140,6 +140,15 @@ impl Own {
             .retain(|removed| removed.action.as_deref() != Some(action));
     }
 
+    pub fn reset_all(&mut self) {
+        self.shortcuts.clear();
+        self.removed.clear();
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.shortcuts.is_empty() && self.removed.is_empty()
+    }
+
     /// Whether the user has changed something for this action.
     pub fn changes(&self, action: &str) -> bool {
         let mut shortcuts = self.shortcuts.iter();

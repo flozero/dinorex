@@ -14,6 +14,9 @@
 //! ```
 
 use super::value::{Choice, Stored};
+use crate::Theme;
+use crate::color::hue;
+use gpui::Hsla;
 use serde_json::Value;
 
 macro_rules! choices {
@@ -30,6 +33,8 @@ macro_rules! choices {
         }
 
         impl $kind {
+            pub const ALL: &[Self] = &[$(Self::$variant,)+];
+            /// The same, in the same order, as a list shows them.
             pub const CHOICES: &[Choice] = &[$(Choice { name: $name, label: $label },)+];
 
             pub fn name(self) -> &'static str {
@@ -91,6 +96,29 @@ choices! {
         Below = "below", "Below";
         Left = "left", "Left";
         Right = "right", "Right";
+    }
+
+    /// When the bar of tabs and the headers of panes are on screen.
+    pub enum ShownWhen {
+        #[default]
+        Always = "always_show", "Always";
+        /// While the pointer is where they are.
+        OnHover = "on_hover", "On hover";
+        /// Only for a moment, after the action that reveals them.
+        Hidden = "hidden", "Never";
+    }
+
+    /// Accent and text are the ones of the interface, the others the ones of the theme.
+    pub enum HighlightColor {
+        #[default]
+        Accent = "accent", "Accent";
+        Red = "red", "Red";
+        Blue = "blue", "Blue";
+        Green = "green", "Green";
+        Yellow = "yellow", "Yellow";
+        Cyan = "cyan", "Cyan";
+        Magenta = "magenta", "Magenta";
+        Text = "text", "Text";
     }
 
     pub enum HighlightAnimation {
@@ -166,6 +194,22 @@ choices! {
         Theme = "theme", "Theme";
         CellForeground = "cell_foreground", "Text color";
         CellBackground = "cell_background", "Background color";
+    }
+}
+
+impl HighlightColor {
+    pub fn color(self, theme: &Theme) -> Hsla {
+        let ansi = |index: usize| hue(theme.terminal.ansi[index]);
+        match self {
+            Self::Accent => theme.palette.accent,
+            Self::Red => ansi(1),
+            Self::Green => ansi(2),
+            Self::Yellow => ansi(3),
+            Self::Blue => ansi(4),
+            Self::Magenta => ansi(5),
+            Self::Cyan => ansi(6),
+            Self::Text => theme.palette.content,
+        }
     }
 }
 

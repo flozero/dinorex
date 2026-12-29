@@ -7,12 +7,15 @@ use crate::drag;
 use crate::hints;
 use crate::palette;
 use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
+use crate::reveal::floating_bar;
 use crate::server_view::{empty_view, lost_connection};
+use crate::settings;
 use crate::sidebar::Sidebar;
 use crate::sound::signs;
 use crate::window_frame::{FLOATING_INSET, content_size, window_frame};
 use crate::windows::{self, WindowMemory};
 use crate::workspace::{Popup, Workspace};
+use dinorex_ui::settings::ShownWhen;
 use dinorex_ui::{
     Icon, Metrics, Motion, Notice, Settings, Theme, ToolbarPlacement, Tooltip,
     follow_system_appearance, icon_button,
@@ -64,6 +67,22 @@ pub fn notify(notice: Notice, cx: &mut App) {
                 shell
                     .workspace
                     .update(cx, |workspace, cx| workspace.notify(notice, cx))
+            });
+        }
+    });
+}
+
+/// What the notices on this topic said is over, in every window.
+pub fn dismiss(topic: &'static str, cx: &mut App) {
+    cx.defer(move |cx| {
+        for window in cx.windows() {
+            let Some(window) = window.downcast::<Shell>() else {
+                continue;
+            };
+            // It fails only when the window has just closed.
+            let _ = window.update(cx, |shell, _, cx| {
+                let notices = shell.workspace.read(cx).notices().clone();
+                notices.update(cx, |notices, cx| notices.dismiss_topic(topic, cx));
             });
         }
     });
@@ -237,7 +256,13 @@ impl Shell {
             .top(margins.top)
             .bottom(margins.bottom)
             .left(margins.left)
-            .right(margins.right);
+            .right(margins.right)
+            .child(notices);
+        // A question must stay over the settings, that can ask it.
+        let over = match self.workspace.read(cx).settings().is_some() {
+            true => deferred(over).with_priority(1).into_any_element(),
+            false => over.into_any_element(),
+        };
         div()
             .relative()
             .flex_none()
@@ -250,7 +275,7 @@ impl Shell {
             .child(content)
             .children(lost)
             .children(signs)
-            .child(over.child(notices))
+            .child(over)
             .when(folded, |view| view.child(self.unfold_button(cx)))
             .into_any_element()
     }
@@ -355,8 +380,11 @@ impl Render for Shell {
         let placement = settings.toolbar_placement;
         let has_tabs = !workspace.is_for_one_tab();
         let folded = has_tabs && workspace.is_folded() && placement.is_sidebar();
+        // Over the panes, the bar takes no room.
+        let is_hidden = settings.toolbar_shown != ShownWhen::Always;
+        let floats = has_tabs && is_hidden && !placement.is_sidebar();
         // Where the tabs are.
-        let shown = (has_tabs && !folded).then_some(placement);
+        let shown = (has_tabs && !folded && !floats).then_some(placement);
         let shares = Shares::now(shown, window, cx);
 
         let panes = self.panes(full, &shares, &Shares::last(shown), folded, window, cx);
@@ -389,7 +417,14 @@ impl Render for Shell {
                     .child(self.sidebar.clone().cached(filled()))
             })
         };
-        let bar = bar(shares.above, true).or_else(|| bar(shares.below, false));
+        let docked = bar(shares.above, true).or_else(|| bar(shares.below, false));
+        let bar = match floats {
+            true => {
+                let bar = self.bar.clone().cached(filled());
+                Some(floating_bar(&self.workspace, bar, window, cx))
+            }
+            false => docked.map(IntoElement::into_any_element),
+        };
         let side = side(shares.left, true).or_else(|| side(shares.right, false));
         let popup = self.popup(window, cx);
         // Over the panes only.
@@ -401,6 +436,7 @@ impl Render for Shell {
         };
         let hints = hints::layer(&self.workspace, around_panes, window, cx);
         let palette = palette::layer(&self.workspace, window, cx);
+        let settings = settings::layer(&self.workspace, window, cx);
 
         let content = div()
             .id("workspace")
@@ -415,6 +451,7 @@ impl Render for Shell {
             )
             .children(side)
             .children(bar)
+            .children(settings)
             .children(hints)
             .children(popup)
             .children(palette)

@@ -9,6 +9,8 @@
 //!    act is grey in menus, its shortcut does nothing, and `rex do` hears why.
 //! 3. If it has a default shortcut, add a line to `keymap/defaults.rs`.
 //!
+//! The settings need nothing: `settings.rs` makes an action for each one.
+//!
 //! A held key runs it once, unless it has `.repeats()`.
 //!
 //! # To use one
@@ -30,17 +32,20 @@ pub mod copy_mode;
 mod do_it;
 mod list;
 mod needs;
+mod settings;
 
 pub use args::Args;
-pub use list::ACTIONS;
 
 use crate::keymap;
 use crate::remote;
 use crate::workspace::Workspace;
 use args::Param;
+use dinorex_ui::settings::list::Setting;
 use gpui::{App, Context, SharedString, Window};
+use list::ACTIONS;
 use needs::Need;
 use serde_json::{Value, json};
+use std::sync::LazyLock;
 
 /// What `rex actions` and the palette group by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,12 +57,14 @@ pub enum Category {
     Pane,
     Keys,
     View,
+    Settings,
 }
 
 type Run = fn(&mut Workspace, &Args, &mut Window, &mut Context<Workspace>);
 /// Says why the action cannot act with these arguments.
 type Refuse = fn(&Args, &Workspace, &App) -> Option<&'static str>;
 
+#[derive(Clone)]
 pub struct Action {
     pub name: &'static str,
     pub title: &'static str,
@@ -79,6 +86,8 @@ pub struct Action {
     needs: &'static [Need],
     refuse: Option<Refuse>,
     run: Run,
+    /// The setting that it changes, instead of `run`.
+    pub setting: Option<&'static Setting>,
 }
 
 /// An action with its arguments.
@@ -113,6 +122,13 @@ pub enum NotDone {
     Wrong(String),
 }
 
+/// The ones of `list.rs`, then one for each setting.
+fn all() -> &'static [Action] {
+    static ALL: LazyLock<Vec<Action>> =
+        LazyLock::new(|| ACTIONS.iter().cloned().chain(settings::actions()).collect());
+    &ALL
+}
+
 impl Action {
     /// The JSON Schema of its arguments, if it takes any.
     pub fn schema(&self) -> Option<Value> {
@@ -142,12 +158,12 @@ impl Action {
 
 /// An action of this app. `None` for one of the server, or for a wrong name.
 pub fn find(name: &str) -> Option<&'static Action> {
-    ACTIONS.iter().find(|action| action.name == name)
+    all().iter().find(|action| action.name == name)
 }
 
 /// The actions that can be found and bound to keys.
 pub fn for_people() -> impl Iterator<Item = &'static Action> {
-    ACTIONS.iter().filter(|action| !action.menu_only)
+    all().iter().filter(|action| !action.menu_only)
 }
 
 /// The ones to run from a list. One for each side takes the place of the one that asks which side.
@@ -157,7 +173,7 @@ pub fn for_palette() -> impl Iterator<Item = &'static Action> {
             let end = other.name.strip_prefix(action.name);
             end.is_some_and(|end| end.starts_with('.'))
         };
-        action.needs_arguments() && ACTIONS.iter().any(is_side)
+        action.needs_arguments() && all().iter().any(is_side)
     };
     for_people().filter(move |action| !action.keys_only && !has_sides(action))
 }
@@ -259,6 +275,10 @@ pub fn perform_from(
         workspace.cancel_question(window, cx);
     }
     match action {
+        Some(Action {
+            setting: Some(setting),
+            ..
+        }) => settings::perform(setting, &call.args, cx).map_err(NotDone::Wrong)?,
         Some(action) if origin == rex_client::Origin::Api && action.name == "pane.paste" => {
             do_it::paste_for_script(workspace, window, cx)
         }
@@ -316,9 +336,9 @@ mod tests {
 
     #[test]
     fn names_are_unique() {
-        let names: HashSet<_> = ACTIONS.iter().map(|action| action.name).collect();
-        assert_eq!(names.len(), ACTIONS.len());
-        assert!(ACTIONS.iter().all(|action| action.name.contains('.')));
+        let names: HashSet<_> = all().iter().map(|action| action.name).collect();
+        assert_eq!(names.len(), all().len());
+        assert!(all().iter().all(|action| action.name.contains('.')));
     }
 
     #[test]

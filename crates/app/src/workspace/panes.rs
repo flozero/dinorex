@@ -67,7 +67,7 @@ impl Workspace {
         toward: Toward,
         cx: &mut Context<Self>,
     ) {
-        let shell = self.core.read(cx).shell_beside(Some(block));
+        let shell = self.core.read(cx).shell_beside(Some(block), cx);
         self.split_with(session, block, toward, shell, cx);
     }
 

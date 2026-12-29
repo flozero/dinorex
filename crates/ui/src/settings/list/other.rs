@@ -25,6 +25,7 @@ pub const SECTIONS: &[Section] = &[
                 .words("startup launch hidden")
                 .feature("startup-show-a-window-when-rex-opens"),
         ],
+        more: None,
     },
     Section {
         page: Page::Notifications,
@@ -38,6 +39,7 @@ pub const SECTIONS: &[Section] = &[
         .words("notification corner toast")
         .feature("in-app-notifications-notification-position")
         .ready(field!(notice_position))],
+        more: None,
     },
     Section {
         page: Page::Notifications,
@@ -122,6 +124,7 @@ pub const SECTIONS: &[Section] = &[
                 .feature("system-notifications-tailscale-sign-in")
                 .later(5),
         ],
+        more: None,
     },
     Section {
         page: Page::Integrations,
@@ -132,6 +135,7 @@ pub const SECTIONS: &[Section] = &[
                 .feature("agent-behavior-let-agents-name-sessions")
                 .checked("the changelog of the Mac app"),
         ],
+        more: None,
     },
     Section {
         page: Page::RemoteHosts,
@@ -157,6 +161,7 @@ pub const SECTIONS: &[Section] = &[
                 .feature("ssh-ssh-agent-socket")
                 .later(5),
         ],
+        more: None,
     },
     Section {
         page: Page::QuickTerminal,
@@ -218,6 +223,7 @@ pub const SECTIONS: &[Section] = &[
             .feature("floating-windows-minimized-floating-windows")
             .later(5),
         ],
+        more: None,
     },
     Section {
         page: Page::Developer,
@@ -248,5 +254,6 @@ pub const SECTIONS: &[Section] = &[
             .feature("experimental-features-rex-microphone")
             .later(3),
         ],
+        more: None,
     },
 ];

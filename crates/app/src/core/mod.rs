@@ -85,14 +85,19 @@ pub enum ServerStart {
 impl EventEmitter<Update> for Core {}
 
 /// A shell that knows where this app is: `rex app` runs it from there.
-pub fn shell() -> BlockSpec {
+pub fn shell(cx: &App) -> BlockSpec {
     static APP: LazyLock<Option<String>> = LazyLock::new(|| {
         let path = std::env::current_exe().ok()?;
         path.into_os_string().into_string().ok()
     });
+    // A shell reads the line, as the user would type it.
+    let shell = match Settings::get(cx).shell_command.trim() {
+        "" => BlockSpec::shell(),
+        line => BlockSpec::command(&["sh", "-c", line]),
+    };
     match &*APP {
-        Some(app) => BlockSpec::shell().with_env("REX_APP", app),
-        None => BlockSpec::shell(),
+        Some(app) => shell.with_env("REX_APP", app),
+        None => shell,
     }
 }
 
@@ -150,6 +155,10 @@ impl Core {
 
     pub fn state(&self) -> &Arc<State> {
         &self.state
+    }
+
+    pub fn socket(&self) -> &Path {
+        &self.socket
     }
 
     pub fn rex(&self) -> &Rex {
@@ -227,7 +236,7 @@ impl Core {
         beside: Option<&BlockId>,
         cx: &mut Context<Self>,
     ) {
-        self.open_tab(session, &self.shell_beside(beside), cx);
+        self.open_tab(session, &self.shell_beside(beside, cx), cx);
     }
 
     pub fn open_tab(&mut self, session: &SessionId, spec: &BlockSpec, cx: &mut Context<Self>) {
@@ -252,10 +261,10 @@ impl Core {
     }
 
     /// A shell in the folder of this pane.
-    pub fn shell_beside(&self, block: Option<&BlockId>) -> BlockSpec {
+    pub fn shell_beside(&self, block: Option<&BlockId>, cx: &App) -> BlockSpec {
         match block.and_then(|block| self.folder(block)) {
-            Some(folder) => shell().in_folder(&folder),
-            None => shell(),
+            Some(folder) => shell(cx).in_folder(&folder),
+            None => shell(cx),
         }
     }
 

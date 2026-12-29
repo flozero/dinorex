@@ -389,6 +389,18 @@ impl Shortcuts {
             let notice = Notice::new(NoticeKind::Error, "Mistake in Shortcuts")
                 .detail(detail)
                 .about(TOPIC);
+            // Only a mistake in one of these files has a place to go to.
+            let file = match first.source.split(':').next() {
+                Some("shortcuts.json") => self.path.clone(),
+                Some("init.lua") => self.config.path.clone(),
+                _ => None,
+            };
+            let notice = match file.filter(|file| file.exists()) {
+                Some(file) => notice.button("Open File", move |_, cx| {
+                    crate::settings::open_file(&file, cx)
+                }),
+                None => notice,
+            };
             crate::shell::notify(notice, cx);
         }
         self.told = errors;
@@ -454,6 +466,16 @@ impl Shortcuts {
     /// Forgets what the user has changed for this action.
     pub fn reset(&mut self, action: &str, cx: &mut Context<Self>) -> Result<(), String> {
         self.change_own(|own| own.reset(action), cx)
+    }
+
+    /// Forgets everything that the user has changed.
+    pub fn reset_all(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        self.change_own(Own::reset_all, cx)
+    }
+
+    /// Whether the user has changed anything.
+    pub fn has_changes(&self) -> bool {
+        !self.own.is_empty()
     }
 
     /// Whether there is something to reset.

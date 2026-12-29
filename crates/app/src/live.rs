@@ -17,6 +17,7 @@ mod hints;
 mod keys;
 mod palette;
 mod remote;
+mod settings;
 mod sound;
 mod tunnels;
 mod welcome;

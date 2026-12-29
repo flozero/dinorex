@@ -163,5 +163,6 @@ impl Workspace {
     /// The popup has faded out.
     pub fn drop_popup(&mut self) {
         self.popup.take_if(|open| open.closing);
+        self.toolbar.let_go();
     }
 }

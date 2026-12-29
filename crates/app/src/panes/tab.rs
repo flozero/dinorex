@@ -91,6 +91,7 @@ impl TabPanes {
                 zoomed: self.zoomed.as_ref() == Some(block),
                 alone,
                 asked: workspace.read(cx).asked_about(&named).is_some(),
+                revealed: focused && workspace.read(cx).pane_header.is_on(),
             };
             let state = PaneState {
                 session: session.clone(),

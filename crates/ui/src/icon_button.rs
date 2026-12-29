@@ -1,5 +1,6 @@
 //! A round button with one icon.
 
+use crate::controls::focus_ring;
 use crate::{AnimationStyle, Icon, Metrics, Motion, Theme, Tooltip};
 use gpui::{
     App, ClickEvent, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -7,11 +8,12 @@ use gpui::{
 };
 use gpui_base::motion::transition;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Place {
     Bar,
     Sidebar,
     PaneHeader,
+    Page,
 }
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -53,6 +55,12 @@ impl IconButton {
         self
     }
 
+    /// As small, beside the controls of a page. Tab reaches it.
+    pub fn page(mut self) -> Self {
+        self.place = Place::Page;
+        self
+    }
+
     /// Whether what the button opens is open.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
@@ -82,7 +90,7 @@ impl RenderOnce for IconButton {
             Place::Bar => (Metrics::get(cx).bar_button, px(16.), 1., Motion::Hover),
             Place::Sidebar => (Metrics::get(cx).sidebar_button, px(15.), 1., Motion::Hover),
             // Drawn at 14, these icons are as large as the Mac's at 11.
-            Place::PaneHeader => (px(22.), px(14.), 0.7, Motion::PaneHeaderButton),
+            Place::PaneHeader | Place::Page => (px(22.), px(14.), 0.7, Motion::PaneHeaderButton),
         };
         let hover_id = ElementId::from((self.id.clone(), "hover"));
         let hovered = window.use_keyed_state(hover_id, cx, |_, _| false);
@@ -99,7 +107,7 @@ impl RenderOnce for IconButton {
         let theme = Theme::get(cx);
         let color = match (self.active, self.place) {
             (true, _) => theme.surfaces.text,
-            (false, Place::Bar | Place::Sidebar) => theme.surfaces.bar_icon,
+            (false, Place::Bar | Place::Sidebar | Place::Page) => theme.surfaces.bar_icon,
             (false, Place::PaneHeader) => theme.palette.content_secondary,
         };
         let icon_opacity = match self.disabled {
@@ -120,6 +128,11 @@ impl RenderOnce for IconButton {
             .size(size)
             .rounded(size / 2.)
             .bg(fill)
+            .when(self.place == Place::Page && !self.disabled, |button| {
+                button
+                    .tab_index(0)
+                    .focus_visible(|button| button.shadow(focus_ring(cx)))
+            })
             .child(
                 self.icon
                     .view(icon_size)

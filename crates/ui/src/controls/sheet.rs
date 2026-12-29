@@ -22,6 +22,7 @@ pub fn sheet(title: impl Into<SharedString>, focus: &FocusHandle) -> Sheet {
         cancel: None,
         main: None,
         is_ready: true,
+        is_done: false,
     }
 }
 
@@ -33,6 +34,7 @@ pub struct Sheet {
     cancel: Option<OnClick>,
     main: Option<(SharedString, OnClick)>,
     is_ready: bool,
+    is_done: bool,
 }
 
 impl Sheet {
@@ -50,6 +52,13 @@ impl Sheet {
     ) -> Self {
         self.main = Some((label.into(), Rc::new(f)));
         self
+    }
+
+    /// A sheet whose changes are already done: there is nothing to cancel. Escape and the main
+    /// button only close it.
+    pub fn done(mut self, f: impl Fn(&mut Window, &mut App) + Clone + 'static) -> Self {
+        self.is_done = true;
+        self.on_cancel(f.clone()).main("Done", f)
     }
 
     /// False while something is missing: the main button does nothing.
@@ -77,7 +86,8 @@ impl RenderOnce for Sheet {
         let dimmed = shade(if theme.dark { 0.35 } else { 0.2 });
         let line = || div().h(px(1.)).bg(line);
         let is_ready = self.is_ready;
-        let cancel: Option<Button> = self.cancel.as_ref().map(|cancel| {
+        let cancel = self.cancel.as_ref().filter(|_| !self.is_done);
+        let cancel: Option<Button> = cancel.map(|cancel| {
             button("cancel", "Cancel", PillKind::Tinted)
                 .large()
                 .on_click(act(cancel))

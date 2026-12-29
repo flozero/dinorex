@@ -64,15 +64,20 @@ impl ActionKeys {
     }
 
     fn bindings(&self, cx: &App) -> Vec<Binding> {
-        let keymap = keymap::get(cx).keymap().clone();
-        let bindings = keymap.bindings.iter();
-        let own = bindings.filter(|binding| binding.action == *self.call.name);
-        own.cloned().collect()
+        bindings_of(&self.call.name, cx)
     }
 
     fn needs_arguments(&self) -> bool {
         actions::find(&self.call.name).is_some_and(|action| action.needs_arguments())
     }
+}
+
+/// The shortcuts of an action, in every mode.
+pub fn bindings_of(action: &str, cx: &App) -> Vec<Binding> {
+    let keymap = keymap::get(cx).keymap().clone();
+    let bindings = keymap.bindings.iter();
+    let own = bindings.filter(|binding| binding.action == action);
+    own.cloned().collect()
 }
 
 /// What a row is about. Its place in the list would be the one of another shortcut once this one is
@@ -86,7 +91,7 @@ fn id(binding: &Binding) -> String {
 }
 
 /// Who gave this shortcut.
-fn origin(binding: &Binding) -> String {
+pub fn origin(binding: &Binding) -> String {
     match binding.source.as_str() {
         keymap::DEFAULT => "Default".to_owned(),
         keymap::SETTINGS => "Yours".to_owned(),

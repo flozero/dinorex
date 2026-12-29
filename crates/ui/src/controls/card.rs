@@ -2,16 +2,16 @@
 
 use crate::{InterfaceStyle, Settings, TextRole, Theme, Typography};
 use gpui::{
-    AnyElement, App, Div, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
-    div, prelude::FluentBuilder, px,
+    AnyElement, App, Div, IntoElement, ParentElement, RenderOnce, Styled, Window, div,
+    prelude::FluentBuilder, px,
 };
 
 /// The title over a card, and the card.
-pub fn card_section(title: impl Into<SharedString>, card: Card) -> Div {
+pub fn card_section(title: impl IntoElement, card: Card) -> Div {
     let title = div()
         .px(px(10.))
         .text_role(TextRole::CardTitle)
-        .child(title.into());
+        .child(title);
     div()
         .flex()
         .flex_col()
@@ -54,73 +54,5 @@ impl RenderOnce for Card {
             })
             .bg(surfaces.page_card)
             .children(rows)
-    }
-}
-
-/// A row of a card: the name of a setting, and its control on the right.
-pub fn setting_row(title: impl Into<SharedString>) -> SettingRow {
-    SettingRow {
-        title: title.into(),
-        about: None,
-        control: None,
-        below: None,
-    }
-}
-
-#[derive(IntoElement)]
-pub struct SettingRow {
-    title: SharedString,
-    about: Option<SharedString>,
-    control: Option<AnyElement>,
-    below: Option<AnyElement>,
-}
-
-impl SettingRow {
-    /// A second line, smaller. Nothing for an empty text.
-    pub fn about(mut self, about: impl Into<SharedString>) -> Self {
-        self.about = Some(about.into()).filter(|about| !about.is_empty());
-        self
-    }
-
-    pub fn control(mut self, control: impl IntoElement) -> Self {
-        self.control = Some(control.into_any_element());
-        self
-    }
-
-    /// Something as wide as the row, under it.
-    pub fn below(mut self, below: impl IntoElement) -> Self {
-        self.below = Some(below.into_any_element());
-        self
-    }
-}
-
-impl RenderOnce for SettingRow {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let surfaces = &Theme::get(cx).surfaces;
-        let about = self.about.map(|about| {
-            div()
-                .text_role(TextRole::Caption)
-                .text_color(surfaces.text_secondary)
-                .child(about)
-        });
-        let text = div()
-            .flex_1()
-            .min_w_0()
-            .child(div().text_role(TextRole::Row).child(self.title))
-            .children(about);
-        let row = div()
-            .flex()
-            .items_center()
-            .gap(px(16.))
-            .min_h(px(38.))
-            .py(px(6.))
-            .child(text)
-            .children(self.control.map(|control| div().flex_none().child(control)));
-        let below = self.below.map(|below| div().pb(px(10.)).child(below));
-        div()
-            .px(px(10.))
-            .text_color(surfaces.text)
-            .child(row)
-            .children(below)
     }
 }

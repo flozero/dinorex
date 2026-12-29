@@ -9,6 +9,7 @@ use crate::blocks::{self, NewBlock};
 use crate::files;
 use crate::look;
 use crate::palette::{ActionList, BlockActions, GoTo, InsertPath};
+use crate::settings::{Route, copy_debug_info};
 use crate::sound;
 use crate::tunnels;
 use crate::welcome;
@@ -28,6 +29,17 @@ const fn action(
         title,
         category,
         keywords,
+        run,
+        ..Action::EMPTY
+    }
+}
+
+impl Action {
+    pub(super) const EMPTY: Self = Self {
+        name: "",
+        title: "",
+        category: Category::App,
+        keywords: "",
         params: &[],
         repeats: false,
         asks: false,
@@ -36,11 +48,10 @@ const fn action(
         opens_page: false,
         needs: &[],
         refuse: None,
-        run,
-    }
-}
+        run: |_, _, _, _| {},
+        setting: None,
+    };
 
-impl Action {
     const fn takes(mut self, params: &'static [Param]) -> Self {
         self.params = params;
         self
@@ -110,6 +121,14 @@ pub const ACTIONS: &[Action] = &[
     action("client.url.open", "Open URL", Category::App, "link web browser address", open_url).takes(&[needs("url", Kind::Text)]).only_if(no_address),
     action("client.version.copy", "Copy Version Info", Category::App, "about build number release", copy_version),
 
+    // Settings
+    action("client.settings", "Settings…", Category::Settings, "preferences options configure", open_settings).takes(&[may_have("page", Kind::Text)]).only_if(no_such_page),
+    action("client.diagnostics", "Server and Diagnostics…", Category::Settings, "status logs mistakes problems", |w, _, window, cx| w.open_settings(Route::named("server"), window, cx)),
+    action("client.debug.copy", "Copy Debug Info", Category::Settings, "report bug versions clipboard", |w, _, _, cx| copy_debug_info(&w.core().clone(), cx)),
+    action("client.theme.change", "Change Theme…", Category::Settings, "colors palette choose", change_theme).takes(&[may_have("name", Kind::Text)]).only_if(no_such_theme).opens_page(),
+    action("client.theme.import", "Import Theme", Category::Settings, "ghostty iterm file colors", import_theme).takes(&[needs("path", Kind::Text)]),
+    action("client.appearance.switch_mode", "Switch between Light and Dark", Category::Settings, "appearance night day scheme", switch_mode).takes(&[may_have("mode", Kind::OneOf(&["light", "dark", "toggle"]))]),
+
     // Session
     action("session.new", "New Session", Category::Session, "create add", |w, _, _, cx| w.new_session(None, cx)).needs(&[Server, AllTabs]),
     action("session.switch", "Change Session…", Category::Session, "go switch jump list choose", |w, _, window, cx| w.toggle_sessions(window, cx)).needs(&[AllTabs]).opens_page(),
@@ -163,6 +182,8 @@ pub const ACTIONS: &[Action] = &[
     action("pane.focus.down", "Focus Pane Down", Category::Pane, "go select below", |w, _, _, cx| w.focus_toward(Down, true, cx)).needs(&[Panes]).repeats(),
     action("pane.focus_next", "Focus Next Pane", Category::Pane, "cycle forward", |w, _, _, cx| w.step_pane(true, cx)).needs(&[Panes]).repeats(),
     action("pane.focus_previous", "Focus Previous Pane", Category::Pane, "cycle back", |w, _, _, cx| w.step_pane(false, cx)).needs(&[Panes]).repeats(),
+    action("client.toolbar.reveal", "Reveal Toolbar", Category::View, "show peek tab bar hidden", |w, _, _, cx| w.reveal_toolbar(cx)).only_if(no_hidden_toolbar),
+    action("client.pane_header.reveal", "Reveal Pane Header", Category::View, "show peek title hidden", |w, _, _, cx| w.reveal_pane_header(cx)).only_if(no_hidden_header),
     action("client.navigate.back", "Navigate Back", Category::Pane, "history before return", |w, _, _, cx| w.navigate(false, cx)).only_if(|_, w, cx| no_place(w, false, cx)).repeats(),
     action("client.navigate.forward", "Navigate Forward", Category::Pane, "history after", |w, _, _, cx| w.navigate(true, cx)).only_if(|_, w, cx| no_place(w, true, cx)).repeats(),
     action("pane.move", "Move Pane", Category::Pane, "place swap order", |w, args, _, cx| move_pane(w, args.direction(), cx)).takes(&[SIDE]).needs(&[Server, Panes]).repeats(),
