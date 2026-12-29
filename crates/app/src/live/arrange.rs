@@ -72,3 +72,23 @@ fn a_refresh_changes_nothing_that_is_right(cx: &mut TestAppContext) {
     assert_eq!(after.sessions, before.sessions);
     assert_eq!(app.tab(0).as_ref(), Some(&tabs[0]));
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_tab_closes_on_both_sides_right_after_a_split(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (session, _) = session(&rex, 2);
+    let mut app = TestApp::open(&server.socket(), vec![showing(&session)], cx);
+    app.rest();
+    let first = app.tab(0).unwrap();
+    // The server has not answered the split when the panes close.
+    app.press(0, "pane.split.right");
+    app.press(0, "pane.close");
+    app.press(0, "pane.close");
+    app.rest();
+    let tabs = TestApp::server_tabs(&rex, &session).unwrap();
+    assert!(!tabs.contains(&first), "{first:?} is still in {tabs:?}");
+    assert_eq!(tabs.len(), 1);
+    assert_eq!(app.tab(0).as_ref(), Some(&tabs[0]));
+}
