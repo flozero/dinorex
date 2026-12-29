@@ -274,7 +274,7 @@ fn propose(core: &Entity<Core>, asked: &Perform, cx: &mut App) -> Result<(), Ref
     // First: the address can be longer than the notice.
     let detail = match port {
         Some(port) => format!(
-            "Opens port {port} here for {} minutes, to come back: {url}",
+            "Opens port {port} here for {} minutes at most, to come back.\n{url}",
             tunnels::LONGEST.as_secs() / 60
         ),
         None => url.to_owned(),

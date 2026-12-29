@@ -47,7 +47,7 @@ impl Notice {
         }
     }
 
-    /// A second line. It ends in "…" when it is too long.
+    /// Up to two lines under the title. Each one ends in "…" when it is too long.
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
         self
@@ -76,10 +76,16 @@ impl Notice {
         }
     }
 
+    fn lines(&self) -> Vec<SharedString> {
+        let detail = self.detail.as_deref().unwrap_or_default();
+        let lines = detail.lines().filter(|line| !line.trim().is_empty());
+        lines.take(2).map(SharedString::new).collect()
+    }
+
     fn height(&self) -> Pixels {
-        match self.detail {
-            Some(_) => px(56.),
-            None => px(40.),
+        match self.lines().len() {
+            0 => px(40.),
+            count => px(40. + 16. * count as f32),
         }
     }
 
@@ -103,8 +109,9 @@ impl Notice {
     /// As wide as the text, up to `widest`.
     pub(crate) fn size(&self, widest: Pixels, window: &Window) -> Size<Pixels> {
         let title = text_width(&self.title, TextRole::NoticeTitle, window);
-        let detail = self.detail.as_ref();
-        let detail = detail.map_or(px(0.), |text| text_width(text, TextRole::Caption, window));
+        let lines = self.lines().into_iter();
+        let detail = lines.map(|line| text_width(&line, TextRole::Caption, window));
+        let detail = detail.fold(px(0.), Pixels::max);
         let button = self.button.as_ref().map_or(px(0.), |(label, _)| {
             text_width(label, TextRole::CardButton, window) + BUTTON_PADDING * 2. + BUTTON_GAP
         });
@@ -139,13 +146,13 @@ impl Notice {
                     .truncate()
                     .child(self.title.clone()),
             )
-            .children(self.detail.clone().map(|detail| {
+            .children(self.lines().into_iter().map(|line| {
                 div()
                     .mt(px(1.))
                     .text_role(TextRole::Caption)
                     .text_color(surfaces.text_secondary)
                     .truncate()
-                    .child(detail)
+                    .child(line)
             }));
         let button = self.button.clone().map(|(label, run)| {
             let close = close.clone();
