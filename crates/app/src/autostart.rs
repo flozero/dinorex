@@ -246,6 +246,8 @@ mod tests {
 
     #[gpui::test]
     fn nothing_changes_while_the_settings_are_wrong(cx: &mut TestAppContext) {
+        // A thread watches the file.
+        cx.executor().allow_parking();
         let ours = entry("/old/dinorex", false, false);
         let wrong = [
             "{ \"interface.launch.login\": true,",
