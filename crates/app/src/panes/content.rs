@@ -11,13 +11,14 @@
 //! - The press that gives the focus to a pane never arrives here, but the release after it does.
 
 use crate::core::{Core, kinds};
+use crate::files::{self, Place};
 use crate::server_view::message;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::{Target, TerminalEvent, TerminalView};
 use dinorex_ui::{Icon, Notice, NoticeKind};
 use gpui::{
-    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Subscription, Window, div,
-    prelude::*,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Pixels, Point, Subscription,
+    Window, div, prelude::*,
 };
 use rex_client::{BlockId, Needs, SessionId, Update};
 
@@ -103,10 +104,19 @@ impl PaneContent {
         }
     }
 
-    /// Another program has dropped this on the pane.
-    pub fn drop_item(&self, item: ClipboardItem, cx: &mut Context<Self>) {
-        if let Some(terminal) = self.terminal() {
-            terminal.update(cx, |terminal, cx| terminal.drop_item(item, cx));
+    /// This was dropped on the pane, there in the window.
+    pub fn drop_item(&self, item: ClipboardItem, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(terminal) = self.terminal() else {
+            return;
+        };
+        let item = self.workspace.read(cx).item_for(&self.place(), item, cx);
+        terminal.update(cx, |terminal, cx| terminal.drop_item(item, Some(at), cx));
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            session: self.state.session.clone(),
+            block: self.state.block.clone(),
         }
     }
 
@@ -178,6 +188,28 @@ impl PaneContent {
         match event {
             TerminalEvent::Open(Target::Address(address)) => cx.open_url(address),
             TerminalEvent::Open(Target::File { path, .. }) => cx.open_with_system(path),
+            TerminalEvent::OpenElsewhere(path) => {
+                let place = self.place();
+                self.workspace
+                    .update(cx, |workspace, cx| workspace.open_in_app(&place, path, cx));
+            }
+            TerminalEvent::Preview(links, first) => {
+                let (place, links) = (self.place(), links.clone());
+                self.workspace.update(cx, |workspace, cx| {
+                    workspace.look(place, links, *first, window, cx)
+                });
+            }
+            TerminalEvent::Sending(sending) => {
+                let title = files::title("Sending", sending.count, sending.first.as_deref());
+                let (block, control) = (self.state.block.clone(), sending.control.clone());
+                files::follow(title, Some(block), control, cx);
+            }
+            TerminalEvent::DragOut(items) => {
+                let (place, items) = (self.place(), items.clone());
+                self.workspace.update(cx, |workspace, cx| {
+                    workspace.drag_out(place, items, window, cx)
+                });
+            }
             TerminalEvent::Menu { position, link } => {
                 let named = Named::Pane(self.state.session.clone(), self.state.block.clone());
                 self.workspace.update(cx, |workspace, cx| {
@@ -204,7 +236,9 @@ impl PaneContent {
                     workspace.copy_mode_character(*character, window, cx)
                 });
             }
-            TerminalEvent::PasteFailed(error) => crate::failure::tell(error, cx),
+            TerminalEvent::PasteFailed(error) => {
+                crate::failure::tell_copy("Nothing Arrived", error, cx)
+            }
             // Titles, bells and ends of programs are in the state of the core.
             _ => {}
         }

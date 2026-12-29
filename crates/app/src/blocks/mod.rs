@@ -71,7 +71,9 @@ pub fn cannot_open(args: &Args, w: &Workspace, cx: &App) -> Option<&'static str>
 
 pub fn no_actions(_: &Args, w: &Workspace, cx: &App) -> Option<&'static str> {
     let actions = remote::block_actions(w, cx);
-    actions.is_empty().then_some("This block has no actions of its own.")
+    actions
+        .is_empty()
+        .then_some("This block has no actions of its own.")
 }
 
 /// Opens a block, with the options of its type.

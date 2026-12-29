@@ -325,6 +325,12 @@ impl TerminalView {
         }
     }
 
+    /// The middle of a cell, in the window. `None` until it is drawn.
+    pub fn cell_center(&self, column: u16, row: u16) -> Option<Point<Pixels>> {
+        let grid = self.grid.as_ref()?;
+        Some(grid.place(f32::from(column) + 0.5, f32::from(row) + 0.5))
+    }
+
     pub fn block(&self) -> &BlockId {
         &self.block
     }

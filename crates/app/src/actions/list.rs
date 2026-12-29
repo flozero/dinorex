@@ -6,6 +6,8 @@ use super::do_it::*;
 use super::needs::Need::{self, *};
 use super::{Action, Category, Refuse, Run};
 use crate::blocks::{self, NewBlock};
+use crate::files;
+use crate::look;
 use crate::palette::{ActionList, BlockActions, GoTo, InsertPath};
 use crate::workspace::Workspace;
 use dinorex_term_view::{self as term, TerminalView};
@@ -171,6 +173,11 @@ pub const ACTIONS: &[Action] = &[
     action("pane.go_to_directory", "Go to Directory…", Category::Pane, "cd folder new tab open path", go_to_directory).needs(&[Server, Pane]).opens_page(),
     action("pane.insert_path", "Insert Path…", Category::Pane, "file folder name write", InsertPath::open).needs(&[Server, Terminal]).opens_page(),
     action("pane.insert_file", "Insert File…", Category::Pane, "path choose attach upload", insert_file).needs(&[Terminal]),
+    action("client.quick_look", "Quick Look", Category::Pane, "preview show file image link", look::toggle).needs(&[Terminal]),
+    action("dinorex.file.open", "Open File…", Category::Pane, "folder viewer browser path show", files::open).needs(&[Server, Pane]).opens_page(),
+    action("dinorex.file.download", "Download File…", Category::Pane, "copy save folder", files::download).needs(&[Server, Pane]).only_if(files::same_computer).opens_page(),
+    action("dinorex.file.upload", "Upload Files…", Category::Pane, "copy send folder", files::upload).needs(&[Server, Pane]).only_if(files::same_computer),
+    action("dinorex.transfers.show", "Transfers…", Category::Pane, "copy upload download progress cancel stop", |w, _, window, cx| files::show_transfers(w, window, cx)).only_if(files::nothing_moves).opens_page(),
     action("pane.resize", "Resize Pane", Category::Pane, "divider larger smaller wider taller", resize).takes(&[SIDE, may_have("amount", Kind::Size)]).needs(&[Server, Panes, NoZoom]).only_if(no_divider).repeats(),
     action("pane.balance", "Balance Splits", Category::Pane, "even equal size", |w, _, _, cx| w.balance(cx)).needs(&[Server, Panes, NoZoom]),
     action("pane.zoom", "Zoom Pane", Category::Pane, "maximize fill restore", |w, _, _, cx| w.with_pane(cx, Workspace::toggle_zoom)).needs(&[Server, Panes]),
@@ -192,6 +199,9 @@ pub const ACTIONS: &[Action] = &[
     action("client.scroll.bottom", "Scroll to Bottom", Category::Pane, "history end last newest", |w, _, window, cx| to_terminal(w, &term::ScrollToBottom, window, cx)).needs(&[Terminal]),
     // About the link of the menu over the text.
     action("dinorex.link.open", "Open Link", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::OpenLink, window, cx)).needs(&[Terminal]).menu_only(),
+    action("dinorex.link.look", "Quick Look", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::PreviewLink, window, cx)).needs(&[Terminal]).menu_only(),
+    action("dinorex.link.open_in_pane", "Open in Pane", Category::Pane, "", |w, _, _, cx| files::link_in_pane(w, cx)).needs(&[Terminal]).menu_only(),
+    action("dinorex.link.download", "Download", Category::Pane, "", |w, _, _, cx| files::download_link(w, cx)).needs(&[Terminal]).only_if(files::same_computer).menu_only(),
     action("dinorex.link.copy", "Copy Link", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::CopyLink, window, cx)).needs(&[Terminal]).menu_only(),
     action("dinorex.link.reveal", "Show in File Manager", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::RevealLink, window, cx)).needs(&[Terminal]).menu_only(),
 

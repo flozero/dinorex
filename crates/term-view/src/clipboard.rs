@@ -1,6 +1,7 @@
 //! Copy and paste.
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use dinorex_term::ScrollTo;
@@ -164,9 +165,14 @@ impl TerminalView {
     fn give_files(&mut self, files: Vec<Dropped>, at: Option<Cell>, cx: &mut Context<Self>) {
         self.before_typing(cx);
         let count = files.len();
+        let first = match files.first() {
+            Some(Dropped::Path(path)) => Some(path.clone()),
+            _ => None,
+        };
         let given = self.rex.drop_on(&self.session, &self.block, at, files);
         cx.emit(TerminalEvent::Sending(Sending {
             count,
+            first,
             control: given.control(),
         }));
         let (done, is_done) = oneshot::channel::<()>();
@@ -251,6 +257,8 @@ const MOST_HELD: Duration = Duration::from_millis(500);
 #[derive(Clone)]
 pub struct Sending {
     pub count: usize,
+    /// The first one, if it is a file of this computer.
+    pub first: Option<PathBuf>,
     pub control: TransferControl,
 }
 

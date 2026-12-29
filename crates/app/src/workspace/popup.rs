@@ -1,8 +1,9 @@
-//! The popup of the window: a menu, or the question before closing.
+//! The popup of the window: a menu, the question before closing, or Quick Look.
 
 use super::{Named, Workspace};
 use crate::actions::{self, Call, NotDone};
 use crate::close_card::CloseCard;
+use crate::look::QuickLook;
 use crate::menu::{Item, Menu};
 use dinorex_term_view::Target;
 use gpui::{AppContext, Context, Entity, Pixels, Point, Window};
@@ -18,6 +19,7 @@ pub struct OpenPopup {
 pub enum Popup {
     Menu(Entity<Menu>),
     Close(Entity<CloseCard>),
+    Look(Entity<QuickLook>),
 }
 
 impl Workspace {
@@ -25,7 +27,7 @@ impl Workspace {
         self.popup.as_ref()
     }
 
-    pub(super) fn open_popup(&mut self, popup: Popup, cx: &mut Context<Self>) {
+    pub(crate) fn open_popup(&mut self, popup: Popup, cx: &mut Context<Self>) {
         self.popup = Some(OpenPopup {
             popup,
             closing: false,

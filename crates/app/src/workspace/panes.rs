@@ -4,7 +4,9 @@ use super::{Named, Workspace};
 use crate::panes::{Places, split_around};
 use dinorex_ui::Metrics;
 use gpui::{App, ClipboardItem, Context};
-use rex_client::{Anchor, Block, BlockId, BlockSpec, Direction, NewSplit, Rect, SessionId, Side, SplitId, Toward};
+use rex_client::{
+    Anchor, Block, BlockId, BlockSpec, Direction, NewSplit, Rect, SessionId, Side, SplitId, Toward,
+};
 
 impl Workspace {
     /// The pane an action is about: the target, else the one that has the focus in the current tab.

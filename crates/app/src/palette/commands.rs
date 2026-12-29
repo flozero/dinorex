@@ -46,9 +46,8 @@ impl Content for Commands {
             .collect();
         let theirs = keymap::get(cx).server_actions().iter();
         // Those without title are for scripts. The ones of blocks are apart, for this pane only.
-        let is_lua = |action: &&ServerAction| {
-            !action.title.is_empty() && action.block_type().is_none()
-        };
+        let is_lua =
+            |action: &&ServerAction| !action.title.is_empty() && action.block_type().is_none();
         let theirs = theirs.filter(is_lua);
         commands.extend(theirs.map(|action| server_item(action, workspace, cx)));
 
@@ -95,7 +94,9 @@ fn block_section(workspace: &Workspace, cx: &App) -> Section {
         None => SharedString::default(),
     };
     let actions = remote::block_actions(workspace, cx);
-    let items = actions.into_iter().map(|action| server_item(action, workspace, cx));
+    let items = actions
+        .into_iter()
+        .map(|action| server_item(action, workspace, cx));
     Section::titled(title, items.collect())
 }
 
@@ -109,10 +110,14 @@ impl Content for BlockActions {
             Heading::Text(title) => title.clone(),
             _ => SharedString::default(),
         };
-        Page::new("block-actions", "Search actions…", vec![Section::new(section.items)])
-            .titled(title)
-            .action("keys", "Change Shortcut", "ctrl-enter")
-            .enter("Run")
+        Page::new(
+            "block-actions",
+            "Search actions…",
+            vec![Section::new(section.items)],
+        )
+        .titled(title)
+        .action("keys", "Change Shortcut", "ctrl-enter")
+        .enter("Run")
     }
 
     fn choose(&mut self, choice: Choice, w: &mut Workspace, cx: &mut Context<Workspace>) -> Then {

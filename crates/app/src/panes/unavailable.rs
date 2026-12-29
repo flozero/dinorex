@@ -77,7 +77,10 @@ mod tests {
             message: message.into(),
             retry_at: None,
         };
-        assert_eq!(sentence(&why("on_fire", "the block burns")), "The block burns.");
+        assert_eq!(
+            sentence(&why("on_fire", "the block burns")),
+            "The block burns."
+        );
         assert!(!sentence(&why("on_fire", "")).is_empty());
         assert!(is_passing(&why("plugin_restarting", "")));
     }

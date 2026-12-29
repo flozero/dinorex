@@ -10,7 +10,7 @@ use crate::remote;
 use dinorex_term_view::{FindShortcuts, TerminalView};
 use gpui::{App, Context, Entity, KeyDownEvent, Window};
 use gpui_base::input;
-use rex_client::{KeyAction, Origin};
+use rex_client::{BlockId, KeyAction, Origin, SessionId};
 use std::sync::Arc;
 
 /// What the shortcuts need to know of the window.
@@ -70,8 +70,18 @@ impl Workspace {
     /// The terminal of the current pane.
     pub fn terminal(&self, cx: &App) -> Option<Entity<TerminalView>> {
         let (session, block) = self.current_pane(cx)?;
+        self.terminal_of(&session, &block, cx)
+    }
+
+    /// The terminal of a block, if its pane was on screen once.
+    pub fn terminal_of(
+        &self,
+        session: &SessionId,
+        block: &BlockId,
+        cx: &App,
+    ) -> Option<Entity<TerminalView>> {
         let rex = self.core.read(cx).rex();
-        let pane = Named::Pane(session, block).known(rex);
+        let pane = Named::Pane(session.clone(), block.clone()).known(rex);
         self.terminals().into_iter().find(|terminal| {
             let terminal = terminal.read(cx);
             let session = terminal.session().clone();

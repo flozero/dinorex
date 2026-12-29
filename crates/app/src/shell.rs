@@ -276,6 +276,7 @@ impl Shell {
         let id = match &popup {
             Popup::Menu(menu) => menu.entity_id(),
             Popup::Close(card) => card.entity_id(),
+            Popup::Look(look) => look.entity_id(),
         };
         let motion = if closing {
             Motion::PopupOut
@@ -293,6 +294,10 @@ impl Shell {
         let shown = presence.progress;
         let view = match popup {
             Popup::Menu(menu) => div().opacity(shown).child(menu).into_any_element(),
+            Popup::Look(look) => {
+                let place = div().size_full().opacity(shown);
+                place.child(look).into_any_element()
+            }
             Popup::Close(card) => {
                 card.update(cx, |card, _| card.shown = shown);
                 card.into_any_element()

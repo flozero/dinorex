@@ -4,6 +4,7 @@
 mod sessions;
 
 use crate::actions::{self, Call};
+use crate::files;
 use crate::keymap::ServerAction;
 use crate::remote;
 use crate::workspace::{Named, Workspace};
@@ -107,10 +108,16 @@ pub fn text_items(link: Option<&Target>, workspace: &Workspace, cx: &App) -> Vec
     let mut items = Vec::new();
     if let Some(link) = link {
         items.push(menu.item("dinorex.link.open", "Open Link"));
-        items.push(menu.item("dinorex.link.copy", "Copy Link"));
+        items.push(menu.item("dinorex.link.look", "Quick Look"));
         if let Target::File { .. } = link {
-            items.push(menu.item("dinorex.link.reveal", "Show in File Manager"));
+            items.push(menu.item("dinorex.link.open_in_pane", "Open in Pane"));
+            let is_here = files::same_computer(&Default::default(), workspace, cx).is_some();
+            items.push(match is_here {
+                true => menu.item("dinorex.link.reveal", "Show in File Manager"),
+                false => menu.item("dinorex.link.download", "Download"),
+            });
         }
+        items.push(menu.item("dinorex.link.copy", "Copy Link"));
         items.push(Item::Line);
     }
     items.push(menu.item("pane.copy", "Copy"));
@@ -336,7 +343,13 @@ impl Menu {
         });
     }
 
-    fn row(&self, index: usize, item: &Item, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn row(
+        &self,
+        index: usize,
+        item: &Item,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (title, shortcut) = match item {
             Item::Line => {
                 return div()
@@ -380,7 +393,9 @@ impl Menu {
             .child(title)
             .children(shortcut.map(|keys| {
                 let color = line_color(selected, enabled, cx);
-                let keys = div().text_color(color.opacity(SHORTCUT_OPACITY)).child(keys);
+                let keys = div()
+                    .text_color(color.opacity(SHORTCUT_OPACITY))
+                    .child(keys);
                 div().flex_1().flex().justify_end().pl(px(24.)).child(keys)
             }))
             .when(has_list, |row| {

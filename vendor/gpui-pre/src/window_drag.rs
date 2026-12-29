@@ -44,6 +44,13 @@ impl Window {
             && self.platform_window.start_external_drag(&files)
     }
 
+    /// For tests: the files of every drag that this window has started.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn dragged_files(&mut self) -> Vec<(std::path::PathBuf, bool)> {
+        let window = self.platform_window.as_test();
+        window.map(|window| window.external_drag_files()).unwrap_or_default()
+    }
+
     /// A picture of a part of the last frame, with round corners. `from_pointer` is the place of
     /// its top left corner.
     #[cfg(feature = "render-to-image")]

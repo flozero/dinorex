@@ -4,13 +4,15 @@ use dinorex_ui::{ColorScheme, ToolbarPlacement};
 use std::path::PathBuf;
 
 pub const USAGE: &str =
-    "usage: dinorex [--light | --dark] [--tabs above|below|left|right] [FOLDER]";
+    "usage: dinorex [--light | --dark] [--tabs above|below|left|right] [--remote] [FOLDER]";
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Options {
     pub color_scheme: ColorScheme,
     /// Where the tabs go. Without it, they stay where they were the last time.
     pub tabs: Option<ToolbarPlacement>,
+    /// The server is on another computer: its files are copied, and its ports forwarded.
+    pub remote: bool,
     /// Opens a new tab there, also when dinorex is already running.
     pub folder: Option<PathBuf>,
 }
@@ -23,6 +25,7 @@ impl Options {
             match arg.as_str() {
                 "--light" => options.color_scheme = ColorScheme::Light,
                 "--dark" => options.color_scheme = ColorScheme::Dark,
+                "--remote" => options.remote = true,
                 "--tabs" => {
                     let place = args.next().unwrap_or_default();
                     let known = placement(&place);
@@ -79,6 +82,7 @@ mod tests {
         let options = parse(&["--tabs", "right"]).unwrap();
         assert_eq!(options.tabs, Some(ToolbarPlacement::Right));
         assert!(parse(&["--tabs"]).is_err());
+        assert!(parse(&["--remote"]).unwrap().remote);
         assert_eq!(parse(&["/"]).unwrap().folder, Some(PathBuf::from("/")));
         assert!(parse(&["/no/such/folder"]).is_err());
     }

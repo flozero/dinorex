@@ -20,6 +20,8 @@ pub struct Mouse {
     pub pane: Bounds<Pixels>,
     /// Steps of the wheel for the size of the text, not used yet.
     font_steps: f32,
+    /// The left button is down since a press here.
+    held: bool,
 }
 
 /// Listens to the whole window: a drag can go out of the view.
@@ -80,6 +82,7 @@ impl TerminalView {
         self.claim_if_lost(cx);
         self.glide.stop();
         if event.button == MouseButton::Left {
+            self.mouse.held = true;
             if self.hold_scrollbar(event.position, cx) || self.links.press() {
                 return;
             }
@@ -134,6 +137,7 @@ impl TerminalView {
 
     fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
         self.drag_out = None;
+        self.mouse.held &= event.button != MouseButton::Left;
         if self.scrollbar.held.take().is_some() {
             return self.show_scrollbar(cx);
         }
@@ -147,6 +151,11 @@ impl TerminalView {
         if self.terminal.mouse_up(button, at, mods(event.modifiers)) {
             self.copy_to_primary(cx);
         }
+    }
+
+    /// Whether the left button is still down after a press here.
+    pub fn is_held(&self) -> bool {
+        self.mouse.held
     }
 
     /// Forgets the buttons that are down. For a view that will not see their release: it is

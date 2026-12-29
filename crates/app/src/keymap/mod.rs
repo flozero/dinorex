@@ -117,7 +117,10 @@ impl ServerAction {
     }
 
     pub fn needs_arguments(&self) -> bool {
-        let required = self.args.as_ref().and_then(|args| args["required"].as_array());
+        let required = self
+            .args
+            .as_ref()
+            .and_then(|args| args["required"].as_array());
         required.is_some_and(|names| !names.is_empty())
     }
 

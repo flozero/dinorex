@@ -20,6 +20,16 @@ pub struct Keyboard<'a> {
 
 impl<'a> Keyboard<'a> {
     pub fn start(init_lua: &str, tabs: usize, cx: &'a mut TestAppContext) -> Self {
+        Self::start_with(init_lua, tabs, true, cx)
+    }
+
+    /// `same_computer`: whether the app is told that the server is on this computer.
+    pub fn start_with(
+        init_lua: &str,
+        tabs: usize,
+        same_computer: bool,
+        cx: &'a mut TestAppContext,
+    ) -> Self {
         let server = Server::start();
         std::fs::write(server.folder.join("init.lua"), init_lua).unwrap();
         let rex = TestApp::other(&server);
@@ -27,7 +37,11 @@ impl<'a> Keyboard<'a> {
         let (session, tabs) = session(&rex, tabs);
         let file = server.folder.join("config/shortcuts.json");
         let windows = vec![showing(&session)];
-        let mut app = TestApp::open_with(&server.socket(), Some(file), windows, cx);
+        let options = Options {
+            same_computer,
+            ..options(&server.socket())
+        };
+        let mut app = TestApp::open_with(options, Some(file), windows, cx);
         app.rest();
         Self {
             server,

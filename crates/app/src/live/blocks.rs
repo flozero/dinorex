@@ -58,7 +58,10 @@ impl Keyboard<'_> {
             .app
             .workspace(0, |workspace, _, cx| workspace.current_pane(cx).unwrap());
         let screen = self.rex.call_block(&session, &pane, "format", json!({}));
-        screen.wait().unwrap()["content"].as_str().unwrap().to_owned()
+        screen.wait().unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     }
 
     #[track_caller]
@@ -149,9 +152,8 @@ fn a_type_that_cannot_open_says_why(cx: &mut TestAppContext) {
     let mut test = Keyboard::with_plugin(cx);
     let why_not = |test: &mut Keyboard, flavor: &'static str| {
         let call = Call::from("dinorex.block.open").with("type", flavor);
-        test.app.workspace(0, |workspace, _, cx| {
-            actions::why_not(&call, workspace, cx)
-        })
+        test.app
+            .workspace(0, |workspace, _, cx| actions::why_not(&call, workspace, cx))
     };
     assert_eq!(why_not(&mut test, NOTES), None);
     assert!(why_not(&mut test, "com.example.none").is_some());
@@ -162,7 +164,11 @@ fn a_type_that_cannot_open_says_why(cx: &mut TestAppContext) {
     let broken = format!("{PLUGIN}\nerror('no')");
     std::fs::write(test.folder().join("notes.lua"), broken).unwrap();
     let restart = json!({ "name": "notes" });
-    drop(test.rex.call("server.plugin_restart", restart.clone()).wait());
+    drop(
+        test.rex
+            .call("server.plugin_restart", restart.clone())
+            .wait(),
+    );
     test.app.wait("the failure", |state| {
         let kind = state.catalog.block_type(NOTES);
         kind.is_some_and(|kind| kind.unavailable.is_some())
@@ -178,7 +184,10 @@ fn a_type_that_cannot_open_says_why(cx: &mut TestAppContext) {
 
     // The same pane goes on once the plugin works again.
     std::fs::write(test.folder().join("notes.lua"), PLUGIN).unwrap();
-    test.rex.call("server.plugin_restart", restart).wait().unwrap();
+    test.rex
+        .call("server.plugin_restart", restart)
+        .wait()
+        .unwrap();
     test.app.rest_for(Duration::from_secs(1));
     assert_eq!(reason(&mut test), None);
     test.shows("notes 0");
