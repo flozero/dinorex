@@ -87,11 +87,14 @@ fn open(memory: Memory, cx: &mut App) {
 
 /// Launching dinorex again shows the window used last.
 async fn follow_launches(mut launches: Launches, cx: &mut AsyncApp) {
-    while launches.next().await {
+    while let Some(launch) = launches.next().await {
         cx.update(|cx| {
-            if let Some(window) = windows::last(cx) {
-                // It fails only when the window has just closed.
-                let _ = window.update(cx, |_, window, _| window.activate_window());
+            let window = windows::last(cx);
+            let shown =
+                window.map(|window| window.update(cx, |_, window, _| window.activate_window()));
+            // Without a window the app is stopping: the other one takes its place.
+            if let Some(Ok(())) = shown {
+                launch.answer();
             }
         });
     }
