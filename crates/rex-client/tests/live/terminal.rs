@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use rex_client::*;
 
 use crate::client::*;
+use crate::folder::soon;
 use crate::server::Server;
 
 const SIZE: TermSize = TermSize {
@@ -268,14 +269,10 @@ fn a_terminal_goes_on_in_another_session() {
     }
     let mut last = readers.pop().unwrap();
     drop(readers);
+    let text = || rex.text(&b, &block).wait().unwrap();
     rex.input(&b, &block, &Input::Text("moved".into())).unwrap();
-    let mut text = String::new();
-    while !text.contains("moved") {
-        match next(&mut last) {
-            TerminalOutput::Bytes(bytes) => text += &String::from_utf8_lossy(&bytes),
-            TerminalOutput::Snapshot(bytes) => text = String::from_utf8_lossy(&bytes).into(),
-            TerminalOutput::Ended(error) => panic!("ended: {error:?}"),
-            _ => {}
-        }
-    }
+    soon("what was typed", || text().contains("moved"));
+    assert!(matches!(next(&mut last), TerminalOutput::Snapshot(_)));
+    rex.input(&b, &block, &Input::Text("again".into())).unwrap();
+    read_until(&mut last, "again");
 }
