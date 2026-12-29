@@ -24,7 +24,7 @@ use crate::core::Core;
 use crate::failure;
 use crate::windows::{self, WindowMemory};
 use dinorex_ui::{Notice, NoticeArea, Settings, Target, ToolbarPlacement};
-use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Window};
+use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Task, Window};
 use rename::{Rename, known_tab};
 use rex_client::{BlockId, BlockSpec, Made, Server, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
@@ -52,6 +52,8 @@ pub struct Workspace {
     popup: Option<OpenPopup>,
     /// What the question on screen is about, and where its button is.
     asked: Option<(Named, Target)>,
+    /// Finds out whether a close needs a question.
+    asking: Option<Task<()>>,
     notices: Entity<NoticeArea>,
     /// What the notice with the Undo button is about. See `Core::last_close`.
     undoable: Option<Instant>,
@@ -112,6 +114,7 @@ impl Workspace {
             rename: None,
             popup: None,
             asked: None,
+            asking: None,
             notices: cx.new(|_| NoticeArea::new(shortcut)),
             undoable: None,
             filter: Filter::new(window, cx),

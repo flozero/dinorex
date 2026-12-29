@@ -19,6 +19,8 @@ pub struct CloseCard {
     concerns: Vec<Concern>,
     target: Target,
     focus: FocusHandle,
+    /// It has been on screen in full, and has the keyboard.
+    visible: bool,
     /// From 0 to 1 while it opens, set by the window.
     pub shown: f32,
 }
@@ -29,23 +31,34 @@ impl CloseCard {
         closing: Closing,
         concerns: Vec<Concern>,
         target: Target,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let focus = cx.focus_handle();
-        focus.focus(window, cx);
         Self {
             workspace,
             closing,
             concerns,
             target,
-            focus,
+            focus: cx.focus_handle(),
+            visible: false,
             shown: 0.,
         }
     }
 
     pub fn closing(&self) -> &Closing {
         &self.closing
+    }
+
+    pub fn is_visible(&self) -> bool {
+        self.visible
+    }
+
+    /// The keys typed before the user can see the question are for the terminal.
+    fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.workspace.read(cx).close_card();
+        if open.is_some_and(|card| card == cx.entity()) {
+            self.visible = true;
+            self.focus.focus(window, cx);
+        }
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -104,7 +117,10 @@ impl CloseCard {
 }
 
 impl Render for CloseCard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.shown >= 1. && !self.visible {
+            cx.defer_in(window, Self::take_keyboard);
+        }
         let surfaces = Theme::get(cx).surfaces.clone();
         let name = self.closing.name();
         let this = match name.starts_with(char::is_numeric) {

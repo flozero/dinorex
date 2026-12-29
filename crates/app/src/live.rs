@@ -151,6 +151,15 @@ impl<'a> TestApp<'a> {
         self.cx.windows().len()
     }
 
+    /// Lets the animations end.
+    fn animate(&mut self, window: Place) {
+        for _ in 0..2 {
+            self.workspace(window, |_, window, _| window.refresh());
+            self.cx.run_until_parked();
+            self.cx.executor().advance_clock(Duration::from_millis(500));
+        }
+    }
+
     /// The question on screen.
     fn asked(&mut self, window: Place) -> Option<Closing> {
         self.workspace(window, |workspace, _, cx| {
@@ -436,4 +445,75 @@ fn several_windows_open_one_first_session(cx: &mut TestAppContext) {
     for window in 0..3 {
         assert_eq!(app.tab(window), sessions[0].active_window);
     }
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn another_action_cancels_the_question(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (session, tabs) = session(&rex, 2);
+    let mut app = TestApp::open(&server.socket(), vec![showing(&session)], cx);
+    app.change_settings(|settings| settings.confirm_close = ConfirmClose::Always);
+    app.rest();
+
+    app.run(0, "tab.close");
+    let first = Closing::Tabs(session.clone(), vec![tabs[0].clone()]);
+    assert_eq!(app.asked(0), Some(first));
+    app.run(0, "tab.next");
+    assert_eq!(app.asked(0), None);
+    app.key(0, "enter");
+    app.rest();
+    assert_eq!(TestApp::server_tabs(&rex, &session).unwrap(), tabs);
+
+    // A question about one thing does not close another one.
+    app.run(0, "tab.close");
+    app.run(0, "session.close");
+    assert_eq!(app.asked(0), Some(Closing::Session(session.clone())));
+    app.rest();
+    assert_eq!(TestApp::server_tabs(&rex, &session).unwrap(), tabs);
+    // The same shortcut again is the answer.
+    app.animate(0);
+    app.run(0, "session.close");
+    app.rest();
+    assert_eq!(TestApp::server_tabs(&rex, &session), None);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_question_takes_the_keys_only_once_it_is_visible(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (session, tabs) = session(&rex, 2);
+    let mut app = TestApp::open(&server.socket(), vec![showing(&session)], cx);
+    app.change_settings(|settings| settings.confirm_close = ConfirmClose::Always);
+    app.rest();
+    app.run(0, "tab.close");
+    app.key(0, "enter");
+    app.run(0, "tab.close");
+    app.rest();
+    assert_eq!(TestApp::server_tabs(&rex, &session).unwrap(), tabs);
+
+    app.animate(0);
+    app.key(0, "enter");
+    app.rest();
+    assert_eq!(TestApp::server_tabs(&rex, &session).unwrap(), tabs[1..]);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn another_action_stops_a_close_that_looks_for_a_reason(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (session, tabs) = session(&rex, 2);
+    let mut app = TestApp::open(&server.socket(), vec![showing(&session)], cx);
+    app.rest();
+    let hidden = Closing::Tabs(session.clone(), vec![tabs[1].clone()]);
+    app.workspace(0, |workspace, window, cx| {
+        workspace.ask_close(hidden, window, cx)
+    });
+    app.run(0, "tab.next");
+    app.rest();
+    assert_eq!(app.asked(0), None);
+    assert_eq!(TestApp::server_tabs(&rex, &session).unwrap(), tabs);
 }

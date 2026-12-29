@@ -118,21 +118,28 @@ impl Closing {
 
 impl Workspace {
     /// Closes these things, after a question if something would be lost. Asked again while the
-    /// question is open, it is the answer.
+    /// question is on screen, it is the answer.
     pub fn ask_close(&mut self, closing: Closing, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(card) = self.close_card() {
-            let asked = card.read(cx).closing().clone();
-            self.close_popup(window, cx);
-            return self.close(asked, cx);
-        }
+        self.asking = None;
         let Some(session) = self.find(closing.session(), cx) else {
             return;
         };
         if closing.count() == 0 {
             return;
         }
-        let closing = closing.known(self.core.read(cx).rex());
-        let closing = closing.or_tab(&session);
+        let rex = self.core.read(cx).rex().clone();
+        let closing = closing.known(&rex).or_tab(&session);
+        if let Some(card) = self.close_card() {
+            let card = card.read(cx);
+            let is_same = card.closing().clone().known(&rex) == closing;
+            if is_same && !card.is_visible() {
+                return;
+            }
+            self.close_popup(window, cx);
+            if is_same {
+                return self.close(closing, cx);
+            }
+        }
         let when = Settings::get(cx).confirm_close;
         if when == ConfirmClose::Never {
             return self.close(closing, cx);
@@ -142,7 +149,7 @@ impl Workspace {
         let core = self.core.clone();
         let concerns = core.update(cx, |core, cx| core.concerns(&ids, cx));
         if !concerns.is_empty() || when == ConfirmClose::Always {
-            return self.open_question(closing, concerns, window, cx);
+            return self.open_question(closing, concerns, cx);
         }
         let hidden = blocks.into_iter().filter(|(_, shown)| !shown);
         let hidden: Vec<_> = hidden.map(|(block, _)| block).collect();
@@ -150,30 +157,31 @@ impl Workspace {
             return self.close(closing, cx);
         }
         let unseen = core.update(cx, |core, cx| core.unseen(&hidden, cx));
-        cx.spawn_in(window, async move |this, cx| {
+        self.asking = Some(cx.spawn(async move |this, cx| {
             let concerns = unseen.await;
             // It fails only when the window has closed.
-            let _ = this.update_in(cx, |this, window, cx| match concerns.is_empty() {
+            let _ = this.update(cx, |this, cx| match concerns.is_empty() {
                 true => this.close(closing, cx),
-                false => this.open_question(closing, concerns, window, cx),
+                false => this.open_question(closing, concerns, cx),
             });
-        })
-        .detach();
+        }));
     }
 
-    fn open_question(
-        &mut self,
-        closing: Closing,
-        concerns: Vec<Concern>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// The user has gone on to something else.
+    pub fn cancel_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.asking = None;
+        if self.close_card().is_some() {
+            self.close_popup(window, cx);
+        }
+    }
+
+    fn open_question(&mut self, closing: Closing, concerns: Vec<Concern>, cx: &mut Context<Self>) {
         self.asked = closing.first().map(|named| (named, Target::default()));
         let target = self.asked.as_ref().map(|(_, target)| target.clone());
         let workspace = cx.entity();
         let card = cx.new(|cx| {
             let target = target.unwrap_or_default();
-            CloseCard::new(workspace, closing, concerns, target, window, cx)
+            CloseCard::new(workspace, closing, concerns, target, cx)
         });
         self.open_popup(Popup::Close(card), cx);
     }
