@@ -1,17 +1,31 @@
 //! dinorex, a Linux client for the Rex terminal server.
 
+mod actions;
+mod bar;
+mod core;
 mod demo;
-mod empty_state;
 mod grid;
 mod instance;
+mod memory;
+mod menu;
+mod notice_view;
 mod options;
+mod panes;
+mod rename_field;
+mod reorder;
+mod session_popup;
 mod shell;
-mod toolbar;
+mod sidebar;
+mod tab_parts;
 mod window_frame;
+mod window_mover;
+mod workspace;
 
+use crate::core::Core;
 use dinorex_ui::{Assets, Settings};
 use gpui::{App, AsyncApp};
 use instance::{Instance, Launches};
+use memory::Memory;
 use options::Options;
 
 fn main() {
@@ -29,7 +43,7 @@ fn main() {
     match instance::claim() {
         Instance::AlreadyRunning => println!("dinorex is already running."),
         Instance::First(launches) => start(options, move |cx| {
-            shell::open(cx);
+            open(cx);
             cx.spawn(async move |cx| follow_launches(launches, cx).await)
                 .detach();
         }),
@@ -39,13 +53,31 @@ fn main() {
 fn start(options: Options, open: impl FnOnce(&mut App) + 'static) {
     let app = gpui_platform::application().with_assets(Assets);
     app.run(move |cx| {
+        let remembered = Memory::load();
+        let defaults = Settings::default();
+        let place = remembered.tabs.as_deref().and_then(options::placement);
         let settings = Settings {
             color_scheme: options.color_scheme,
-            ..Default::default()
+            toolbar_placement: options.tabs.or(place).unwrap_or_default(),
+            sidebar_width: remembered
+                .sidebar_width
+                .map_or(defaults.sidebar_width, gpui::px),
+            ..defaults
         };
         dinorex_ui::init(settings, cx);
         open(cx);
     });
+}
+
+fn open(cx: &mut App) {
+    actions::bind_keys(cx);
+    match Core::start(cx) {
+        Ok(core) => shell::open(core, cx),
+        Err(error) => {
+            eprintln!("dinorex: {error}");
+            std::process::exit(1);
+        }
+    }
 }
 
 /// Launching dinorex again shows the window that is already open.

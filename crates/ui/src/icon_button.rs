@@ -10,6 +10,7 @@ use gpui_base::motion::transition;
 #[derive(Clone, Copy)]
 enum Place {
     Bar,
+    Sidebar,
     PaneHeader,
 }
 
@@ -40,6 +41,12 @@ pub struct IconButton {
 }
 
 impl IconButton {
+    /// The button above and below the list of the sidebar.
+    pub fn sidebar(mut self) -> Self {
+        self.place = Place::Sidebar;
+        self
+    }
+
     /// The smaller, quieter button of pane headers.
     pub fn pane_header(mut self) -> Self {
         self.place = Place::PaneHeader;
@@ -73,6 +80,7 @@ impl RenderOnce for IconButton {
         // `rest_opacity` is the icon's while the pointer is away.
         let (size, icon_size, rest_opacity, motion) = match self.place {
             Place::Bar => (Metrics::get(cx).bar_button, px(16.), 1., Motion::Hover),
+            Place::Sidebar => (Metrics::get(cx).sidebar_button, px(15.), 1., Motion::Hover),
             Place::PaneHeader => (px(22.), px(11.), 0.7, Motion::PaneHeaderButton),
         };
         let hover_id = ElementId::from((self.id.clone(), "hover"));
@@ -90,7 +98,7 @@ impl RenderOnce for IconButton {
         let theme = Theme::get(cx);
         let color = match (self.active, self.place) {
             (true, _) => theme.surfaces.text,
-            (false, Place::Bar) => theme.surfaces.bar_icon,
+            (false, Place::Bar | Place::Sidebar) => theme.surfaces.bar_icon,
             (false, Place::PaneHeader) => theme.palette.content_secondary,
         };
         let icon_opacity = match self.disabled {

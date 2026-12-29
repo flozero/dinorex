@@ -1,6 +1,7 @@
 //! Fonts and icons, built into the program.
 
-use crate::Icon;
+use crate::program_tile::Layer;
+use crate::{Glyph, Icon};
 use anyhow::Result;
 use gpui::{AssetSource, SharedString};
 use std::borrow::Cow;
@@ -10,7 +11,10 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        Ok(Icon::load(path).map(Cow::Borrowed))
+        let svg = Icon::load(path)
+            .or_else(|| Glyph::load(path))
+            .or_else(|| Layer::load(path));
+        Ok(svg.map(Cow::Borrowed))
     }
 
     fn list(&self, _path: &str) -> Result<Vec<SharedString>> {

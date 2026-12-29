@@ -1,0 +1,287 @@
+//! One tab of the sidebar, and the heading of a session.
+
+use super::Sidebar;
+use super::mouse::Dragged;
+use crate::core::Tab;
+use crate::tab_parts::{Ink, activity, close_button, deck, deck_extra, part, title_or_message};
+use crate::workspace::Named;
+use dinorex_ui::{
+    AnimationStyle, Icon, Metrics, Motion, Settings, TextRole, Theme, Tooltip, Typography,
+    fading_text, text_field, ui_font_size,
+};
+use gpui::{
+    AnyElement, App, BoxShadow, Context, Hsla, MouseButton, MouseDownEvent, Pixels, SharedString,
+    Transformation, Window, black, div, prelude::*, px, radians,
+};
+use gpui_base::motion::transition;
+use rex_client::{Session, SessionId};
+
+const CLOSE: Pixels = px(20.);
+
+pub struct RowState {
+    pub selected: bool,
+    pub picked: bool,
+    pub hovered: bool,
+    pub width: Pixels,
+}
+
+fn hover_share(key: &SharedString, hovered: bool, window: &mut Window, cx: &mut App) -> f32 {
+    let policy = Motion::Hover.transition(AnimationStyle::Snappy);
+    transition(
+        part(key, "row-hover"),
+        if hovered { 1. } else { 0. },
+        policy,
+        window,
+        cx,
+    )
+}
+
+impl Sidebar {
+    pub fn tab_row(
+        &self,
+        session: &SessionId,
+        tab: &Tab,
+        state: RowState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let metrics = Metrics::get(cx);
+        let hover = hover_share(&tab.key, state.hovered && !state.selected, window, cx);
+        let named = Named::Tab(session.clone(), tab.id.clone());
+        let field = self.workspace.read(cx).rename_field(&named).cloned();
+        let renaming = field.is_some();
+
+        let surfaces = &Theme::get(cx).surfaces;
+        let ink = Ink::of_tab(state.selected || state.picked, cx);
+        let fill = div()
+            .absolute()
+            .size_full()
+            .rounded(metrics.sidebar_row_height / 2.);
+        let fill = if state.selected {
+            let lift = BoxShadow::new(px(0.), px(1.), black().opacity(0.1)).blur_radius(px(2.));
+            fill.bg(surfaces.tab_selected)
+                .border_1()
+                .border_color(surfaces.tab_selected_border)
+                .when(!Theme::get(cx).dark, |fill| fill.shadow(vec![lift]))
+        } else if state.picked {
+            fill.bg(surfaces.tab_hover)
+                .border_1()
+                .border_color(surfaces.tab_selected_border)
+        } else {
+            fill.bg(surfaces.tab_hover.opacity(hover))
+        };
+
+        let icon = metrics.sidebar_icon;
+        let text_x = metrics.sidebar_title_x + deck_extra(tab, icon, cx);
+        let show_close = state.hovered && !renaming;
+        let working = if show_close || renaming {
+            None
+        } else {
+            activity(tab, ink.text)
+        };
+        let text_end = match show_close || working.is_some() {
+            true => CLOSE + px(8.),
+            false => px(10.),
+        };
+        let text = match field {
+            Some(input) => {
+                crate::rename_field::rename_field(&self.workspace, text_field(&input, cx))
+            }
+            None => title_or_message(tab, ink, (state.width - text_x - text_end).max(px(0.)), cx),
+        };
+        let end = div()
+            .absolute()
+            .right(px(5.))
+            .top((metrics.sidebar_row_height - CLOSE) / 2.)
+            .size(CLOSE)
+            .flex()
+            .items_center()
+            .justify_center();
+        let end = match show_close {
+            true => end.child(self.close_tab(&named, &tab.key, ink.text, cx)),
+            false => end.children(working),
+        };
+
+        let row = div()
+            .id(part(&tab.key, "row"))
+            .relative()
+            .size_full()
+            .child(fill)
+            .child(
+                div()
+                    .absolute()
+                    .left(px(9.5))
+                    .top((metrics.sidebar_row_height - icon - px(2.)) / 2.)
+                    .child(deck(tab, icon, cx)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(text_x)
+                    .right(text_end)
+                    .top((metrics.sidebar_row_height - px(18.)) / 2.)
+                    .text_role(TextRole::Row)
+                    .text_size(ui_font_size(Settings::get(cx).sidebar_text_size.into()))
+                    .text_color(ink.text)
+                    .child(text),
+            )
+            .child(end)
+            .on_hover(self.follow_hover(&tab.key, cx));
+        if renaming {
+            return row
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .into_any_element();
+        }
+        let (press, menu) = (named.clone(), named.clone());
+        row.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event, window, cx| {
+                this.press(Dragged::Tab, press.clone(), event, window, cx)
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener(move |this, _, _, cx| this.close(&named, cx)),
+        )
+        .on_mouse_down(MouseButton::Right, self.open_menu(menu))
+        .into_any_element()
+    }
+
+    fn close_tab(
+        &self,
+        named: &Named,
+        key: &SharedString,
+        color: Hsla,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let named = named.clone();
+        close_button(part(key, "close-row"), CLOSE, color, cx)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| this.close(&named, cx)))
+    }
+
+    pub fn heading(
+        &self,
+        session: &Session,
+        collapsed: bool,
+        hovered: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key: SharedString = session.id.to_string().into();
+        let hover = hover_share(&key, hovered, window, cx);
+        let policy = Motion::Chevron.transition(Settings::get(cx).animation);
+        let turned = transition(
+            part(&key, "chevron"),
+            if collapsed { 1. } else { 0. },
+            policy,
+            window,
+            cx,
+        );
+        let named = Named::Session(session.id.clone());
+        let field = self.workspace.read(cx).rename_field(&named).cloned();
+        let renaming = field.is_some();
+        let name = match field {
+            Some(input) => {
+                crate::rename_field::rename_field(&self.workspace, text_field(&input, cx))
+            }
+            None => fading_text(session.label.clone()).into_any_element(),
+        };
+
+        let surfaces = Theme::get(cx).surfaces.clone();
+        let color = surfaces.text.opacity(0.5 + 0.2 * hover);
+        let turn = Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2 * turned));
+        let id = session.id.clone();
+        let heading = div()
+            .id(part(&key, "heading"))
+            .size_full()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .pl(px(9.5))
+            .pr(px(4.))
+            .pb(px(3.))
+            .text_role(TextRole::Heading)
+            .text_color(color)
+            .child(
+                div()
+                    .flex_shrink_1()
+                    .min_w_0()
+                    .when(renaming, |name| name.flex_1())
+                    .child(name),
+            )
+            .child(
+                Icon::ChevronDown
+                    .view(px(10.))
+                    .text_color(color.opacity(hover.max(turned.min(1.))))
+                    .with_transformation(turn),
+            )
+            .on_hover(self.follow_hover(&key, cx));
+        if renaming {
+            return heading.into_any_element();
+        }
+        let press = named.clone();
+        heading
+            .child(div().flex_1())
+            .child(
+                div()
+                    .id(part(&key, "new-tab"))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(20.))
+                    .rounded_full()
+                    .opacity(hover)
+                    .hover(move |button| button.bg(surfaces.button_hover))
+                    .tooltip(Tooltip::new("New Tab").build())
+                    .child(Icon::Plus.view(px(12.)).text_color(surfaces.text))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.workspace.update(cx, |workspace, cx| {
+                            workspace.set_collapsed(&id, false, cx);
+                            workspace.new_tab(&id, cx);
+                        });
+                    })),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event, window, cx| {
+                    this.press(Dragged::Session, press.clone(), event, window, cx)
+                }),
+            )
+            .on_mouse_down(MouseButton::Right, self.open_menu(named))
+            .into_any_element()
+    }
+
+    fn follow_hover(
+        &self,
+        key: &SharedString,
+        cx: &Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static + use<> {
+        let (sidebar, key) = (cx.entity(), key.clone());
+        move |hovered, _, cx| {
+            sidebar.update(cx, |this, cx| {
+                if *hovered {
+                    this.hovered = Some(key.clone());
+                } else if this.hovered.as_ref() == Some(&key) {
+                    this.hovered = None;
+                }
+                cx.notify();
+            })
+        }
+    }
+
+    fn open_menu(
+        &self,
+        about: Named,
+    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static + use<> {
+        let workspace = self.workspace.clone();
+        move |event, window, cx| {
+            cx.stop_propagation();
+            let (about, at) = (about.clone(), event.position);
+            workspace.update(cx, |workspace, cx| {
+                workspace.open_menu(about, at, window, cx)
+            });
+        }
+    }
+}

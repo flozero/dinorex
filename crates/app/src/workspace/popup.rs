@@ -1,0 +1,90 @@
+//! The popup of the window: the list of sessions, or a menu.
+
+use super::{Named, Workspace};
+use crate::menu::Menu;
+use crate::session_popup::SessionPopup;
+use gpui::{AppContext, Context, Entity, Pixels, Point, Window};
+
+/// A popup stays a little after it is closed, to fade out.
+pub struct OpenPopup {
+    pub popup: Popup,
+    pub closing: bool,
+}
+
+#[derive(Clone)]
+pub enum Popup {
+    Sessions(Entity<SessionPopup>),
+    Menu(Entity<Menu>),
+}
+
+impl Workspace {
+    pub fn popup(&self) -> Option<&OpenPopup> {
+        self.popup.as_ref()
+    }
+
+    pub(super) fn open_popup(&mut self, popup: Popup, cx: &mut Context<Self>) {
+        self.popup = Some(OpenPopup {
+            popup,
+            closing: false,
+        });
+        cx.notify();
+    }
+
+    /// Opens the list of sessions under its button, or closes it.
+    pub fn toggle_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sessions_are_open() {
+            return self.close_popup(window, cx);
+        }
+        let workspace = cx.entity();
+        let popup = cx.new(|cx| SessionPopup::new(workspace, window, cx));
+        self.open_popup(Popup::Sessions(popup), cx);
+    }
+
+    pub fn sessions_are_open(&self) -> bool {
+        matches!(
+            &self.popup,
+            Some(OpenPopup {
+                popup: Popup::Sessions(_),
+                closing: false
+            })
+        )
+    }
+
+    /// Opens the menu of a tab or of a session.
+    pub fn open_menu(
+        &mut self,
+        about: Named,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Named::Tab(_, tab) = &about
+            && !self.selection.contains(tab)
+        {
+            self.selection.clear();
+        }
+        self.target = Some(about.clone());
+        let workspace = cx.entity();
+        let items = crate::menu::items(&about, self, cx);
+        let menu = cx.new(|cx| Menu::new(workspace, items, position, window, cx));
+        self.open_popup(Popup::Menu(menu), cx);
+    }
+
+    pub fn close_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.target = None;
+        let Some(open) = &mut self.popup else { return };
+        if open.closing {
+            return;
+        }
+        open.closing = true;
+        if self.rename.is_none() {
+            self.take_focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The popup has faded out.
+    pub fn drop_popup(&mut self) {
+        self.popup.take_if(|open| open.closing);
+    }
+}

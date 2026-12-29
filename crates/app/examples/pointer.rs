@@ -1,10 +1,15 @@
 //! A mouse for scripts/shot.sh, whose hidden compositor has none.
 //!
-//! `pointer 1060x650 move 100 20 down move 200 20 up wait 500`
+//! `pointer 1060x650 move 100 20 down move 200 20 up wait 500 right key ctrl+shift+s shot a.png`
+//!
+//! `right` clicks with the right button, `key` presses keys with wtype, `hold` keeps a modifier
+//! down for two seconds, `type` writes a word, and `shot` takes a screenshot at that moment, for
+//! animations.
 //!
 //! It keeps the mouse plugged in until it is stopped, and says "done" when the
 //! moves are over.
 
+use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
@@ -16,6 +21,7 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
 };
 
 const LEFT_BUTTON: u32 = 0x110;
+const RIGHT_BUTTON: u32 = 0x111;
 /// Programs need time to see each step.
 const STEP: Duration = Duration::from_millis(60);
 
@@ -59,6 +65,20 @@ fn main() {
             }
             "down" => pointer.button(time, LEFT_BUTTON, ButtonState::Pressed),
             "up" => pointer.button(time, LEFT_BUTTON, ButtonState::Released),
+            "right" => {
+                pointer.button(time, RIGHT_BUTTON, ButtonState::Pressed);
+                pointer.frame();
+                pointer.button(time, RIGHT_BUTTON, ButtonState::Released);
+            }
+            "key" => run("wtype", &key_arguments(&args.next().expect("keys"))),
+            "hold" => {
+                // Two seconds, while the next steps click.
+                let name = args.next().expect("a modifier");
+                let hold = ["-M", &name, "-s", "2000", "-m", &name].map(str::to_owned);
+                std::thread::spawn(move || run("wtype", &hold));
+            }
+            "type" => run("wtype", &[args.next().expect("a word")]),
+            "shot" => run("grim", &[args.next().expect("a file")]),
             "wait" => {
                 let pause = number(&args.next().expect("milliseconds"));
                 sleep(Duration::from_millis(pause.into()));
@@ -73,6 +93,24 @@ fn main() {
     loop {
         std::thread::park();
     }
+}
+
+fn run(program: &str, arguments: &[String]) {
+    let status = Command::new(program).args(arguments).status();
+    assert!(
+        status.is_ok_and(|status| status.success()),
+        "{program} failed"
+    );
+}
+
+/// `ctrl+shift+s` is `-M ctrl -M shift -k s -m shift -m ctrl`.
+fn key_arguments(keys: &str) -> Vec<String> {
+    let mut modifiers: Vec<&str> = keys.split('+').collect();
+    let key = modifiers.pop().expect("a key");
+    let press = modifiers.iter().flat_map(|name| ["-M", name]);
+    let release = modifiers.iter().rev().flat_map(|name| ["-m", name]);
+    let arguments = press.chain(["-k", key]).chain(release);
+    arguments.map(str::to_owned).collect()
 }
 
 fn number(text: &str) -> u32 {

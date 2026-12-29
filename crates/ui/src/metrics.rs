@@ -16,6 +16,19 @@ pub struct Metrics {
     pub bar_button: Pixels,
     /// From the bar's buttons and tabs to the window's edge.
     pub bar_inset: Pixels,
+    pub sidebar_header: Pixels,
+    pub sidebar_button: Pixels,
+    /// From the top of the window to the first heading of the sidebar.
+    pub sidebar_list_top: Pixels,
+    pub sidebar_row_height: Pixels,
+    pub sidebar_row_gap: Pixels,
+    pub sidebar_inset: Pixels,
+    pub sidebar_heading_height: Pixels,
+    pub sidebar_session_gap: Pixels,
+    pub sidebar_icon: Pixels,
+    /// From the edge of a row to its title.
+    pub sidebar_title_x: Pixels,
+    pub sidebar_footer: Pixels,
 }
 
 impl Metrics {
@@ -34,6 +47,17 @@ impl Metrics {
             tab_icon: px(16.),
             bar_button: px(34.),
             bar_inset: px(6.),
+            sidebar_header: px(42.),
+            sidebar_button: px(28.),
+            sidebar_list_top: px(49.),
+            sidebar_row_height: px(30.),
+            sidebar_row_gap: px(2.),
+            sidebar_inset: px(10.),
+            sidebar_heading_height: px(25.),
+            sidebar_session_gap: px(5.),
+            sidebar_icon: px(14.),
+            sidebar_title_x: px(36.),
+            sidebar_footer: px(44.),
         };
         match density {
             Density::Comfortable => comfortable,
@@ -46,6 +70,10 @@ impl Metrics {
                 tab_height: px(28.),
                 tab_icon: px(14.),
                 bar_inset: px(4.),
+                sidebar_header: px(36.),
+                sidebar_list_top: px(38.),
+                sidebar_inset: px(6.),
+                sidebar_title_x: px(32.),
                 ..comfortable
             },
         }

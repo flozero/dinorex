@@ -18,6 +18,9 @@ pub enum Motion {
     PaneZoom,
     /// Tabs that move or change width.
     TabGeometry,
+    /// The tabs of the session that leaves the bar, then those of the next one.
+    TabsOut,
+    TabsIn,
     PopupIn,
     PopupOut,
     NoticeIn,
@@ -26,6 +29,10 @@ pub enum Motion {
     /// A floating window that comes back from its capsule.
     FloatRestore,
     SidebarFold,
+    /// A chevron that turns.
+    Chevron,
+    /// The filter of the sidebar that opens.
+    Filter,
 }
 
 impl Motion {
@@ -56,13 +63,16 @@ impl Motion {
             Self::PaneSplit => 180,
             Self::PaneZoom => 300,
             Self::TabGeometry => 280,
+            Self::TabsOut => 120,
+            Self::TabsIn => 200,
             Self::PopupIn => 120,
             Self::PopupOut => 100,
             Self::NoticeIn => 300,
             Self::NoticeReplace => 380,
             Self::NoticeOut => 210,
             Self::FloatRestore => 240,
-            Self::SidebarFold => 300,
+            Self::SidebarFold | Self::Filter => 300,
+            Self::Chevron => 180,
         })
     }
 

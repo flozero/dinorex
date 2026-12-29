@@ -1,0 +1,133 @@
+//! The sidebar: every session with its tabs.
+
+mod footer;
+mod list;
+mod mouse;
+mod row_view;
+mod rows;
+
+use crate::actions::{Run, shortcut};
+use crate::reorder::Reorder;
+use crate::window_mover::moves_window;
+use crate::workspace::{Named, Workspace};
+use dinorex_ui::{Icon, Metrics, Settings, Tooltip, fading_edges, icon_button};
+use gpui::{
+    Context, Edges, Entity, Pixels, ScrollHandle, SharedString, Window, div, prelude::*, px,
+};
+use mouse::Dragged;
+
+pub struct Sidebar {
+    workspace: Entity<Workspace>,
+    hovered: Option<SharedString>,
+    drag: Option<(Dragged, Reorder<Named>)>,
+    /// The width when the edge was pressed, and where the pointer was.
+    resize: Option<(Pixels, Pixels)>,
+    scroll: ScrollHandle,
+}
+
+impl Sidebar {
+    pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
+        Self {
+            workspace,
+            hovered: None,
+            drag: None,
+            resize: None,
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    fn header(&self, connected: bool) -> impl IntoElement + use<> {
+        let run = |id: &'static str| {
+            move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut gpui::App| {
+                window.dispatch_action(Box::new(Run(id)), cx)
+            }
+        };
+        div()
+            .flex()
+            .size_full()
+            .justify_between()
+            .child(
+                icon_button("fold", Icon::Sidebar)
+                    .sidebar()
+                    .tooltip(
+                        Tooltip::new("Toggle Sidebar").shortcut(shortcut("view.toggle_sidebar")),
+                    )
+                    .on_click(run("view.toggle_sidebar")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(2.))
+                    .child(
+                        icon_button("activity", Icon::Activity)
+                            .sidebar()
+                            .disabled(true)
+                            .tooltip(Tooltip::new("Activity")),
+                    )
+                    .child(
+                        icon_button("palette", Icon::Command)
+                            .sidebar()
+                            .disabled(true)
+                            .tooltip(Tooltip::new("Command Palette")),
+                    )
+                    .child(
+                        icon_button("new-tab", Icon::Plus)
+                            .sidebar()
+                            .disabled(!connected)
+                            .tooltip(Tooltip::new("New Tab").shortcut(shortcut("tab.new")))
+                            .on_click(run("tab.new")),
+                    ),
+            )
+    }
+}
+
+impl Render for Sidebar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        const FADE: Pixels = px(18.);
+        let metrics = Metrics::get(cx);
+        let width = Settings::get(cx).sidebar_width;
+        let workspace = self.workspace.clone();
+        let connected = workspace.read(cx).is_connected(cx);
+        let (rows, height) = self.list(width, window, cx);
+
+        // The fades grow with what is hidden above and below.
+        let hidden_above = -self.scroll.offset().y;
+        let hidden_below = self.scroll.max_offset().y - hidden_above;
+        let fade = Edges {
+            top: hidden_above.clamp(px(0.), FADE),
+            bottom: hidden_below.clamp(px(0.), FADE),
+            ..Default::default()
+        };
+        let list = div()
+            .id("sidebar-list")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(
+                div()
+                    .relative()
+                    .h(height + px(4.))
+                    .mt(metrics.sidebar_list_top - metrics.sidebar_header)
+                    .children(rows),
+            );
+        let buttons_y = (metrics.sidebar_header + px(8.) - metrics.sidebar_button) / 2.;
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(
+                moves_window("sidebar-header", window, cx)
+                    .flex_none()
+                    .h(metrics.sidebar_header)
+                    .pt(buttons_y)
+                    .px(metrics.sidebar_inset)
+                    .child(self.header(connected)),
+            )
+            .child(div().flex_1().min_h_0().child(fading_edges(list, fade)))
+            .child(footer::footer(&workspace, width, window, cx))
+            .child(self.edge(width, cx))
+            .child(self.follow_mouse(cx))
+    }
+}
