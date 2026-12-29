@@ -151,6 +151,22 @@ choices! {
         BottomRight = "bottom_right", "Bottom right";
     }
 
+    /// The edge of the screen that the Quick Terminal comes from.
+    pub enum QuickEdge {
+        #[default]
+        Top = "top", "Top";
+        Bottom = "bottom", "Bottom";
+        Left = "left", "Left";
+        Right = "right", "Right";
+    }
+
+    /// The screen that the Quick Terminal opens on.
+    pub enum QuickScreen {
+        #[default]
+        Current = "current", "The one in use";
+        First = "first", "The first one";
+    }
+
     /// Where notices show in the window.
     pub enum NoticePosition {
         TopLeft = "top_left", "Top left";

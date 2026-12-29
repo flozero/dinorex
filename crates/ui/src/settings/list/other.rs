@@ -1,7 +1,7 @@
 //! The other pages. Most of them come later.
 
 use super::{Control, Page, Section, choice, choices, field, setting, switch};
-use crate::settings::{ActivityGrouping, Density, NoticePosition, Sound};
+use crate::settings::{ActivityGrouping, Density, NoticePosition, QuickEdge, QuickScreen, Sound};
 
 pub const SECTIONS: &[Section] = &[
     Section {
@@ -283,32 +283,40 @@ pub const SECTIONS: &[Section] = &[
         page: Page::QuickTerminal,
         title: "Quick terminal",
         settings: &[
-            setting("quick_terminal.shortcut", "Shortcut", Control::Text)
-                .feature("quick-terminal-shortcut")
-                .later(5),
             setting("quick_terminal.host", "Host", Control::Text)
                 .feature("quick-terminal-host")
                 .later(5),
+            choices("quick_terminal.position", "Pin to", QuickEdge::CHOICES)
+                .about("The edge of the screen that it comes from.")
+                .words("position edge side")
+                .feature("quick-terminal-window-pin-to")
+                .ready(field!(quick_terminal.edge)),
+            setting("quick_terminal.width", "Width", Control::Share)
+                .about("Of the screen, without its bars.")
+                .words("size percent")
+                .feature("quick-terminal-window-width")
+                .ready(field!(quick_terminal.width)),
+            setting("quick_terminal.height", "Height", Control::Share)
+                .about("Of the screen, without its bars.")
+                .words("size percent")
+                .feature("quick-terminal-window-height")
+                .ready(field!(quick_terminal.height)),
+            choices("quick_terminal.screen", "Screen", QuickScreen::CHOICES)
+                .words("monitor display open on")
+                .feature("quick-terminal-window-open-on")
+                .ready(field!(quick_terminal.screen)),
             switch(
                 "quick_terminal.close_unfocused",
-                "Close it when another window is used",
+                "Hide it when another window is used",
             )
+            .words("close focus lost")
             .feature("quick-terminal-close-when-focus-is-lost")
-            .later(5),
-            setting("quick_terminal.width", "Width", Control::Share)
-                .feature("quick-terminal-window-width")
-                .later(5),
-            setting("quick_terminal.height", "Height", Control::Share)
-                .feature("quick-terminal-window-height")
-                .later(5),
-            setting("quick_terminal.position", "Position", Control::Text)
-                .words("pin edge")
-                .feature("quick-terminal-window-pin-to")
-                .later(5),
-            setting("quick_terminal.screen", "Screen", Control::Text)
-                .words("monitor display")
-                .feature("quick-terminal-window-open-on")
-                .later(5),
+            .ready(field!(quick_terminal.close_unfocused)),
+            switch("quick_terminal.toolbar", "Show the tabs")
+                .about("When it has more than one.")
+                .words("toolbar bar")
+                .feature("quick-terminal-window-toolbar")
+                .ready(field!(quick_terminal.toolbar)),
             switch(
                 "quick_terminal.hide_when_shared",
                 "Hide it when the screen is shared",
@@ -320,9 +328,6 @@ pub const SECTIONS: &[Section] = &[
                 .later(5),
             choices("quick_terminal.density", "Pane style", Density::CHOICES)
                 .feature("quick-terminal-window-pane-style")
-                .later(5),
-            switch("quick_terminal.toolbar", "Show the tabs")
-                .feature("quick-terminal-window-toolbar")
                 .later(5),
             setting(
                 "quick_terminal.transparency",
