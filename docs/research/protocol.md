@@ -2,7 +2,7 @@
 
 Tested on 2026-12-28 against a private server. Scripts: `docs/research/protocol/`.
 
-- **P** = proved by a script here. **D** = from Rex's docs only. **P/D** = documented, and seen working.
+- **P** = proved by a script here, or by the live tests of `crates/rex-client`. **D** = from Rex's docs only. **P/D** = documented, and seen working.
 - **Best source**: the server serves its own protocol manual. `curl --unix-socket SOCK http://rex/llms.txt` (526 KB: handshakes, close codes, every method and event) and `GET /api/help` (JSON Schemas, usable for code generation). Fetch both again at each Rex upgrade.
 
 ## 1. What still holds from 1.0.1, and what changed
@@ -86,17 +86,25 @@ Skip any message with another nonce: a program printed it (P).
 
 **Rule: if `ui` contains `terminal`, draw it as a terminal.** Do not test the flavor name.
 
-| Flavor | `ui` | Data ref / subprotocol | Client work | |
-| --- | --- | --- | --- | --- |
-| `terminal.shell` | terminal | `terminal` / `rex.data.terminal.v1` | Terminal | P |
-| `fs.browser` | terminal | same | Terminal, plus drag and drop | P |
-| `viewer.file` | terminal | same | Terminal, plus Kitty images | P |
-| Lua plugin (`rex.block_type`) | terminal | same | Terminal, plus `availability` | P |
-| `onboarding.onboarding` | none | none: `data.connect` gives `not_found` | **Draw it natively.** `state`, `set_step`, event `step_changed` | P |
-| `fs.fs` | none | `upload:UUID`, `download:UUID` / `rex.data.bytes.v1` | File copy | P |
-| `tunnel.dial`, `tunnel.listen` | none | `conn:…` / `rex.data.bytes.v1` | TCP or Unix socket on our side | P |
-| `audio.speaker`, `audio.microphone` | none | **unknown** | Play or record 16 kHz mono s16le (D, CLI help) | partly |
+| Flavor | `ui` | Data ref / subprotocol | What the client needs | `Needs::` | Works as a plain terminal |
+| --- | --- | --- | --- | --- | --- |
+| `terminal.shell` | terminal | `terminal` / `rex.data.terminal.v1` | Nothing more | `Terminal` | **Yes** |
+| `fs.browser` | terminal | same | For the mouse: `drag` out, `drop_on` in | `Terminal` | **Yes** |
+| `viewer.file` | terminal | same | Kitty images; `drop_on` | `Terminal` | **Yes** |
+| Plugin or Lua (`rex.block_type`) | terminal | same | Show `availability` when it is down | `Terminal` | **Yes** |
+| `onboarding.onboarding` | none | none | **A native screen**: `state`, `set_step`, event `step_changed` | `Welcome` | No |
+| `fs.fs` | none | `upload:UUID`, `download:UUID` / `rex.data.bytes.v1` | `Rex::upload`, `download`, `read_file`, `write_file` | `Files` | No window |
+| `tunnel.dial`, `tunnel.listen` | none | `conn:…` / `rex.data.bytes.v1` | `Rex::open_tunnel` | `Tunnel` | No window |
+| `audio.microphone` | none | `audio` / `rex.data.audio.microphone.pcm16k.v1` | `Rex::microphone` | `Microphone` | No window |
+| `audio.speaker` | none | `audio` / `rex.data.audio.speaker.pcm48k.stereo.v1` | `Rex::speaker` | `Speaker` | No window |
 
+All of this is P. `State::catalog` has the live list (`block_creator.list`), with the actions and the default keys of each type.
+
+- `block_creators_changed {generation}` says that the list changed. The generation starts again with the server (P).
+- A changed plugin file needs `server.plugin_restart`; a changed `init.lua` needs `server.config_reload` (P).
+- After a restart, the server lists a plugin with the title it had the first time (P).
+- A block drawn by the server starts to run when a client opens its stream. Before, its actions fail with `conflict` (P).
+- An action is `method.action`, or one of `method.actions` with fixed `args`. Its full name is `CREATOR.NAME` (P).
 - `resize`, `set_theme`, `size`, `modes`, `write`, `format` work on all terminal-UI blocks, even though the API lists them only for the shell (P).
 - Images are Kitty graphics with Unicode placeholders: `a=T,f=100,t=d,i=2,U=1,c=60,r=18` (P). No sixel seen.
 - Key hints and text fields are drawn in the grid by the block. The `shortcuts` method returns the same list as JSON for a native menu (P).
@@ -151,9 +159,55 @@ Binary messages of raw bytes both ways. **An empty message means "end of my inpu
 | `tunnel.dial` (ssh -L) | We listen. For each connection: `data.connect` with a new `conn:RANDOM` ref |
 | `tunnel.listen` (ssh -R) | Event `connection_requested {ref, peer, client}` → `data.connect` with that ref → we connect the target |
 
-- Only the block's **owner** may open tunnel streams; others get 4006 (P). A target that refuses the connection closes with 1001 (P).
+- Only the block's **owner** may open tunnel streams; others get 4006 (P).
 - These blocks are made with `session.new_block`, so they stay detached: list them with `session.list_blocks` (`placement: "detached"`), not `session.view` (P).
-- Audio: `status` and `status_changed` give `ready`, `backend`, `source`, `problems` (P). The CLI claims ownership with `own_block take`, then `disown_block` (P).
+- **No resume**: a cut stream cannot go on. Start the copy again (P). A data stream does survive the loss of the control connection.
+
+### Files (P)
+
+| Case | What the server does |
+| --- | --- |
+| Upload over an existing file | **Replaces it without a word**. Folders are merged. So the client drops the files on a hidden `fs.browser`, which numbers them (`a 2.txt`) |
+| Cut or cancelled upload | Nothing stays: it writes in a hidden folder first |
+| Path in the tar that is absolute, has `..`, or goes through a link | Refused, 4006. Also for hard links. A fifo is skipped |
+| Disk almost full | `too_large`: 2 GB must stay free |
+| `path` of a download | A **pattern**: escape `* ? [ {` with `\`. A folder needs `recursive`. A link at the top is followed |
+| Many copies | 16 can wait per block, then `conflict` |
+| Many small files | About 5 ms each on the server's side, with the `rex` command too |
+
+`list_dir` exists on terminal blocks only. It gives names and kinds, no sizes.
+
+### Drops (P)
+
+- They work on `fs.browser`, `terminal` and `viewer`. The server picks the folder, never replaces a file, quotes the paths and types them once, when all items are there.
+- At a shell prompt, the files go to the shell's folder. In front of a program, they go to a folder of the server, with 100 MB per file (`too_large`). Text: 2 MB.
+- `data` items are for text. Send a picture as a `file`.
+- At most 4096 items. The refs are given up after about 60 s without any activity.
+- The names that the server chose are not told.
+
+### Tunnels (P)
+
+- TCP and Unix sockets, plus the SSH agent (`ssh_agent: true`). No UDP.
+- `listen`: 127.0.0.1 unless `address` says more; port 0 takes a free one, and `info` says which. It is another one after a restart of the server. A busy port gives `conflict`.
+- Each direction ends alone (empty message ↔ FIN). After both, 1000. A reset, a refusal or an unknown host gives 1001; a stream that we cut gives a reset on the other side.
+- About 8 MB wait in the server when one side does not read, then the other side waits too.
+- 64 connections can wait for our answer to `connection_requested`.
+- The block outlives a lost connection, and a client that crashed. Take it again with `own_block`.
+
+### Audio (P)
+
+| | Microphone | Speaker |
+| --- | --- | --- |
+| We | send | receive |
+| Format | 16 kHz, mono, s16le | 48 kHz, stereo, s16le |
+| Messages | 640 bytes = 20 ms | up to 3840 bytes = 20 ms, only while something plays |
+| End | empty message, then 1000 | empty message from us, then 1000 |
+
+- Flow: find the block with `session.list_blocks`, or make it; `own_block take`; wait for `ready` in `status`; `data.connect` with the ref `audio`; at the end `disown_block`.
+- `status_changed`: `listening` = a program records, `playing` = a program plays (left out when false), `problems[].message` is for people.
+- When another client takes the block, the stream closes with 4257.
+- On Linux the server makes the devices `rex_microphone` and `rex_speaker` with `pactl`, and makes them the default ones while a client is connected. Our own stream went to `rex_speaker` even with another target. **With the client on the same computer, that is a loop**: `rex-client` refuses it.
+- The server looks for PipeWire when it starts.
 
 ## 6. Window, tab and pane model
 
@@ -226,7 +280,7 @@ Start with `session.bootstrap {event_scope:"session", attach_session_ids:[…], 
 
 ## 8. Unknown
 
-1. **Audio stream**: `data_ref_id` and subprotocol. The lab had no sound server, the CLI stops before opening the stream, and 24 guesses per block failed. Next step: run `rex speaker record` through `tap.py` on a server with PipeWire.
+1. **Audio**: only heard on a PipeWire without devices. The real delay between two computers, and other servers than Linux, are not tested. The server does not say how much sound it keeps waiting.
 2. **`fs.rename` without a name**: the docs say `client.action` makes the block ask. It returned `bad_request`. The `r` key works and asks inside the grid.
 3. A prompt sent by a block (`session.prompt`) was never triggered. Same event as `rex.ui`, plus `block_id` (D).
 4. Whether `ghostty-vt` restores images from a snapshot. Not tested here.
@@ -243,4 +297,4 @@ cd docs/research/protocol && mkdir -p $LAB/files/sub $LAB/up && cp plugin/*.lua 
 ./server.sh start && python3 03_data.py ; ./server.sh stop
 ```
 
-`04`, `05`, `09` and `12` also read `hello.txt`, `long.txt`, `t.csv` and `pic.png` in `$LAB/files`. `11` reads `$LAB/help.json` (`/api/help`). `tap.py SOCK LOG` is a logging proxy for our own `rex` CLI.
+`04`, `05`, `09` and `12` also read `hello.txt`, `long.txt`, `t.csv` and `pic.png` in `$LAB/files`. `11` reads `$LAB/help.json` (`/api/help`). `tap.py SOCK LOG` is a logging proxy for our own `rex` CLI. `sound.sh start` gives the lab a PipeWire without devices: run it before `server.sh start`.
