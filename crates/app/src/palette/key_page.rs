@@ -122,14 +122,20 @@ impl Content for ActionKeys {
         };
         let reset = Item::new(RESET, "Reset to Default").icon(Icon::Retry);
         let reset = match keymap::get(cx).is_changed(&self.call.name) {
-            true => match keymap::get(cx).in_the_way(&self.call.name).first() {
-                Some(other) => reset.subtitle(format!(
-                    "Takes {} back from {}",
-                    readable_keys(&other.keys),
-                    actions::title(&other.call(), cx)
-                )),
-                None => reset,
-            },
+            true => {
+                let others = keymap::get(cx).in_the_way(&self.call.name);
+                let taken = others.iter().map(|other| {
+                    let title = actions::title(&other.call(), cx);
+                    format!("{} from {title}", readable_keys(&other.keys))
+                });
+                match others.is_empty() {
+                    true => reset,
+                    false => {
+                        let taken: Vec<_> = taken.collect();
+                        reset.subtitle(format!("Takes back {}", taken.join(", ")))
+                    }
+                }
+            }
             false => reset.disabled("Nothing was changed."),
         };
         let sections = vec![
@@ -152,9 +158,10 @@ impl Content for ActionKeys {
             Choice::Item(item) if item == ADD => {
                 return Then::Record(Box::new(Recorder::new(self.call.clone(), None, cx)));
             }
-            Choice::Item(item) if item == RESET => {
-                shortcuts.update(cx, |shortcuts, cx| shortcuts.take_back(&self.call.name, cx))
-            }
+            Choice::Item(item) if item == RESET => shortcuts.update(cx, |shortcuts, cx| {
+                let others = shortcuts.in_the_way(&self.call.name);
+                shortcuts.take_back(&self.call.name, &others, cx)
+            }),
             Choice::Item(item) => {
                 return match binding(&item, cx) {
                     Some(old) => Then::Record(Box::new(Recorder::new(old.call(), Some(old), cx))),

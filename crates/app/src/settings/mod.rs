@@ -41,6 +41,8 @@ pub use mistakes::follow as follow_mistakes;
 pub use route::Route;
 pub use screen::Screen;
 pub use shortcuts_page::copy_as_lua;
+#[cfg(test)]
+pub use shortcuts_page::what_ends;
 pub use themes::preview as theme_preview;
 
 use crate::window_frame::content_size;

@@ -538,6 +538,94 @@ fn stopping_the_server_asks_and_tells_why_not(cx: &mut TestAppContext) {
     assert!(test.app.state().is_connected());
 }
 
+/// The folder of a server that `rex server start` has started: it ends with the test.
+struct Started(Server);
+
+impl Started {
+    fn rex(&self, command: &str) -> std::process::Command {
+        let mut rex = std::process::Command::new("rex");
+        let address = format!("unix://{}", self.0.socket().display());
+        rex.args(["--server", &address, "server", command]);
+        rex.stdout(std::process::Stdio::null());
+        rex
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let _ = self
+            .rex("stop")
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+/// The command keeps notes in the folders of the user, and the app gives it its own variables.
+/// So this test runs again in another process, whose folders are private.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_server_that_stops_can_be_started_again(cx: &mut TestAppContext) {
+    const PRIVATE: &str = "DINOREX_TEST_PRIVATE";
+    const NAME: &str = "live::settings::a_server_that_stops_can_be_started_again";
+    if std::env::var_os(PRIVATE).is_none() {
+        let private = Server::prepare(&[]);
+        let test = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([NAME, "--exact", "--ignored", "--nocapture"])
+            .env_clear()
+            .env(PRIVATE, "yes")
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("LANG", "C.UTF-8")
+            .env("SHELL", "/bin/sh")
+            .env("HOME", private.folder.join("home"))
+            .env("XDG_RUNTIME_DIR", private.folder.join("run"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&test.stdout);
+        let errors = String::from_utf8_lossy(&test.stderr);
+        assert!(test.status.success(), "{said}{errors}");
+        assert!(said.contains("1 passed"), "{said}");
+        return;
+    }
+
+    let started = Started(Server::prepare(&[]));
+    assert!(started.rex("start").status().unwrap().success());
+    let rex = TestApp::other(&started.0);
+    let (session, _) = session(&rex, 1);
+    let mut app = TestApp::open(&started.0.socket(), vec![showing(&session)], cx);
+    let change = |app: &mut TestApp, change: fn(&mut Core, &mut Context<Core>)| {
+        app.workspace(0, |workspace, _, cx| {
+            workspace.core().clone().update(cx, change);
+        });
+    };
+    let line = |app: &mut TestApp| {
+        let core = app.core.clone();
+        core.read_with(app.cx, |core, _| crate::server_view::shown_line(core))
+    };
+
+    change(&mut app, Core::stop_server);
+    let mut lines = Vec::new();
+    let end = Instant::now() + PATIENCE;
+    let stopped = ("The Rex server has stopped.".into(), Some("Start Server"));
+    while lines.last() != Some(&stopped) {
+        assert!(Instant::now() < end, "it only says {lines:?}");
+        app.settle();
+        // A short cut is not shown: that wait is on the clock of the tests.
+        let clock = app.cx.executor();
+        clock.advance_clock(Duration::from_millis(5));
+        lines.extend(line(&mut app).filter(|line| lines.last() != Some(line)));
+    }
+    // Nothing on the way says that it starts.
+    let wrong = |line: &(gpui::SharedString, _)| line.0.starts_with("Starting");
+    assert!(!lines.iter().any(wrong), "{lines:?}");
+    // It stays so: nothing starts it again by itself.
+    app.rest_for(Duration::from_secs(2));
+    assert_eq!(line(&mut app), Some(stopped));
+
+    change(&mut app, Core::start_server);
+    app.wait("the server", State::is_connected);
+    assert_eq!(line(&mut app), None);
+}
+
 #[gpui::test]
 #[ignore = "needs the rex command"]
 fn the_documentation_opens_in_the_browser(cx: &mut TestAppContext) {

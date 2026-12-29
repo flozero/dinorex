@@ -515,25 +515,24 @@ impl ShortcutsPage {
         });
     }
 
-    /// Asks first when its keys do something else now.
+    /// Asks first when its keys do something else now, and names all of it.
     fn reset(&mut self, action: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let others = keymap::get(cx).in_the_way(action);
-        let Some(other) = others.first() else {
+        if others.is_empty() {
             return self.act(cx, |shortcuts, cx| shortcuts.reset(action, cx));
-        };
-        let (keys, title) = (
-            readable_keys(&other.keys),
-            actions::title(&other.call(), cx),
-        );
+        }
+        let text = what_ends(&others, cx);
         let (page, action) = (cx.weak_entity(), action.clone());
         let question = Question {
             title: "Reset This Shortcut?".into(),
-            text: format!("{keys} runs \"{title}\" now. It will no longer.").into(),
+            text: text.into(),
             button: "Reset".into(),
             act: Rc::new(move |_, cx| {
                 // It fails when the window has closed.
                 let _ = page.update(cx, |page, cx| {
-                    page.act(cx, |shortcuts, cx| shortcuts.take_back(&action, cx))
+                    page.act(cx, |shortcuts, cx| {
+                        shortcuts.take_back(&action, &others, cx)
+                    })
                 });
             }),
         };
@@ -610,6 +609,20 @@ pub fn copy_as_lua(cx: &mut App) {
         }
     };
     crate::shell::notify(notice, cx);
+}
+
+/// What the user loses when these keys go back to another action.
+pub fn what_ends(others: &[Binding], cx: &App) -> String {
+    let runs = |other: &Binding| {
+        let title = actions::title(&other.call(), cx);
+        format!("{} runs \"{title}\"", readable_keys(&other.keys))
+    };
+    let all: Vec<_> = others.iter().map(runs).collect();
+    let end = match others.len() {
+        1 => "It will no longer.",
+        _ => "They will no longer.",
+    };
+    format!("{} now. {end}", all.join(", "))
 }
 
 fn is_of_config(binding: &Binding) -> bool {

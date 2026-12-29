@@ -758,34 +758,53 @@ fn a_letter_with_shift_does_not_run_the_shortcut_without(cx: &mut TestAppContext
 #[gpui::test]
 #[ignore = "needs the rex command"]
 fn a_reset_takes_the_keys_back(cx: &mut TestAppContext) {
-    let mut test = Keyboard::start("", 1, cx);
-    let keys = Key::parse_all("alt+t").unwrap();
+    let init = r#"rex.bind("ctrl+alt+y", "client.tab.new")"#;
+    let mut test = Keyboard::start(init, 1, cx);
+    let action = "client.tab.new";
     let in_the_way = |test: &mut Keyboard| {
         test.app.cx.update(|cx| {
-            let others = keymap::get(cx).in_the_way("client.tab.new").into_iter();
-            others.map(|other| other.action).collect::<Vec<_>>()
+            let others = keymap::get(cx).in_the_way(action);
+            let text = crate::settings::what_ends(&others, cx);
+            (others, text)
         })
     };
-    assert!(in_the_way(&mut test).is_empty());
-    // As the recorder does when the user gives the keys to another action.
-    let given = test.change_shortcuts(|shortcuts, cx| {
-        let new_tab = Call::from("client.tab.new");
-        let mut bindings = shortcuts.keymap().bindings.iter();
-        let old = bindings.find(|binding| binding.call() == new_tab);
-        let old = old.cloned().unwrap();
-        shortcuts.remove(&old, cx)?;
-        shortcuts.set(&keys, &Call::from("pane.zoom"), None, cx)
-    });
-    assert_eq!(given, Ok(()));
-    assert_eq!(in_the_way(&mut test), ["pane.zoom"]);
+    assert!(in_the_way(&mut test).0.is_empty());
+    let has = |test: &mut Keyboard, keys: &str| {
+        let keys = Key::parse_all(keys).unwrap();
+        test.app.cx.update(|cx| {
+            let mut bindings = keymap::get(cx).keymap().bindings.iter();
+            bindings.any(|it| it.keys == keys && it.action == action)
+        })
+    };
+    assert!(has(&mut test, "alt+t") && has(&mut test, "ctrl+alt+y"));
+    // As the recorder does when the user gives the keys to other actions: a default one, and one
+    // of `init.lua`.
+    for (keys, other) in [("alt+t", "pane.zoom"), ("ctrl+alt+y", "pane.close")] {
+        let keys = Key::parse_all(keys).unwrap();
+        let given = test.change_shortcuts(|shortcuts, cx| {
+            let mut bindings = shortcuts.keymap().bindings.iter();
+            let old = bindings.find(|it| it.keys == keys && it.action == action);
+            let old = old.cloned().unwrap();
+            shortcuts.remove(&old, cx)?;
+            shortcuts.set(&keys, &Call::from(other), None, cx)
+        });
+        assert_eq!(given, Ok(()));
+    }
+    let (others, text) = in_the_way(&mut test);
+    assert_eq!(others.len(), 2, "{text}");
+    for part in ["Alt+T runs", "Ctrl+Alt+Y runs", "They will no longer."] {
+        assert!(text.contains(part), "{text}");
+    }
 
-    let back = test.change_shortcuts(|shortcuts, cx| shortcuts.take_back("client.tab.new", cx));
+    let back = test.change_shortcuts(|shortcuts, cx| shortcuts.take_back(action, &others, cx));
     assert_eq!(back, Ok(()));
-    assert!(in_the_way(&mut test).is_empty());
-    assert_eq!(test.shortcut("client.tab.new").as_deref(), Some("Alt+T"));
-    test.press("alt-t");
-    let tabs = TestApp::server_tabs(&test.rex, &test.session).unwrap();
-    assert_eq!(tabs.len(), 2);
+    assert!(in_the_way(&mut test).0.is_empty());
+    assert!(has(&mut test, "alt+t") && has(&mut test, "ctrl+alt+y"));
+    for (count, keys) in [(2, "alt-t"), (3, "ctrl-alt-y")] {
+        test.press(keys);
+        let tabs = TestApp::server_tabs(&test.rex, &test.session).unwrap();
+        assert_eq!(tabs.len(), count, "{keys}");
+    }
 }
 
 #[gpui::test]

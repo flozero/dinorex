@@ -96,6 +96,7 @@ pub enum ServerStart {
     /// The question before a restart is on screen.
     RestartAsked,
     Starting,
+    Stopping,
     Failed(SharedString),
 }
 
@@ -368,7 +369,7 @@ impl Core {
     }
 
     pub fn start_server(&mut self, cx: &mut Context<Self>) {
-        self.run_server(server::start, cx);
+        self.run_server(ServerStart::Starting, server::start, cx);
     }
 
     /// Asks before, or takes the question back.
@@ -381,19 +382,20 @@ impl Core {
     }
 
     pub fn restart_server(&mut self, cx: &mut Context<Self>) {
-        self.run_server(server::restart, cx);
+        self.run_server(ServerStart::Starting, server::restart, cx);
     }
 
     pub fn stop_server(&mut self, cx: &mut Context<Self>) {
-        self.run_server(server::stop, cx);
+        self.run_server(ServerStart::Stopping, server::stop, cx);
     }
 
     fn run_server(
         &mut self,
+        meanwhile: ServerStart,
         command: fn(&Path) -> std::result::Result<(), String>,
         cx: &mut Context<Self>,
     ) {
-        self.server_start = ServerStart::Starting;
+        self.server_start = meanwhile;
         let socket = self.socket.clone();
         cx.notify();
         let start = cx.background_spawn(async move { command(&socket) });
@@ -436,7 +438,8 @@ impl Core {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.state, self.rex.state());
-        if self.state.is_connected() {
+        // One that stops still answers for a moment.
+        if self.state.is_connected() && self.server_start != ServerStart::Stopping {
             self.server_start = ServerStart::NotAsked;
         }
         self.name_tabs();
