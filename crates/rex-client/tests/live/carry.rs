@@ -1,26 +1,28 @@
 //! Carrying panes and windows: what the client shows, what the server has, and what stays when
 //! the server refuses.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rex_client::*;
 
 use crate::client::*;
 use crate::panes::beside;
-use crate::server::Server;
+use crate::server::{Proxy, Server};
 
 /// Sessions `a`, with a window of three panes and a window of one, and `b`, with one of two.
 struct Scene {
     client: Client,
     a: SessionId,
     b: SessionId,
+    proxy: Proxy,
     _server: Server,
 }
 
 impl Scene {
     fn new() -> Self {
         let server = Server::start();
-        let client = Client::connect(&server.socket());
+        let proxy = Proxy::start(&server);
+        let client = Client::connect(&proxy.socket);
         let cat = BlockSpec::command(&["cat"]);
         let (a, first) = client.session("a", &cat);
         let second = client.rex.split(&a, &beside(&first)).unwrap();
@@ -37,6 +39,7 @@ impl Scene {
             client,
             a,
             b,
+            proxy,
             _server: server,
         };
         scene.settle();
@@ -276,4 +279,30 @@ fn a_refused_move_leaves_everything_as_it_was() {
         let now: Vec<_> = scene.client.view(a).windows.len().to_string().into_bytes();
         assert_eq!(now, b"2", "{name}");
     }
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_session_is_not_settled_while_its_tabs_can_come_back() {
+    let scene = Scene::new();
+    let (rex, a, b) = (scene.rex(), &scene.a, &scene.b);
+    let windows: Vec<_> = scene.client.view(a).windows.iter().map(id_of).collect();
+    let gone = place(Anchor::Block(BlockId::new("block:gone")), Side::After);
+    // So that each step can be seen.
+    scene.proxy.slow_down(Duration::from_millis(10));
+    rex.carry_windows_into(a, &windows, b, &gone).unwrap();
+    let mut was_empty = false;
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let view = scene.client.view(a);
+        match (view.windows.is_empty(), view.settled) {
+            (is_empty, false) => was_empty |= is_empty,
+            (true, true) => panic!("the app would close it"),
+            (false, true) => break,
+        }
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(was_empty);
+    assert_eq!(scene.blocks(a).len(), 2);
 }

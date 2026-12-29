@@ -154,3 +154,34 @@ fn a_refused_drop_leaves_everything_as_it_was(cx: &mut TestAppContext) {
         assert_eq!(app.tab(0).as_ref(), Some(&tabs[0]), "back on its tab");
     }
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_session_that_gets_its_tab_back_stays(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (other, _) = session(&rex, 1);
+    let (session, _) = session(&rex, 1);
+    let proxy = Proxy::start(&server);
+    let mut app = TestApp::open(&proxy.socket, vec![showing(&session)], cx);
+    app.rest();
+    let tabs = TestApp::server_tabs(&rex, &session).unwrap();
+    let panes = TestApp::server_panes(&rex, &session);
+    // The app has the time to see that the session is empty.
+    proxy.slow_down(Duration::from_millis(20));
+    let gone = rex_client::Place {
+        anchor: Anchor::Block(BlockId::new("block:gone")),
+        direction: Direction::Horizontal,
+        side: Side::After,
+        ratio: 0.5,
+    };
+    let core = app.core.clone();
+    core.update(app.cx, |core, cx| {
+        core.act(cx, |rex| {
+            rex.carry_windows_into(&session, &tabs, &other, &gone)
+        })
+    });
+    app.rest();
+    assert_eq!(TestApp::server_tabs(&rex, &session), Some(tabs));
+    assert_eq!(TestApp::server_panes(&rex, &session), panes);
+}

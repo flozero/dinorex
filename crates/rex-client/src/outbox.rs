@@ -48,6 +48,8 @@ pub(crate) enum Task {
     Send(Box<Op>),
     /// Say when everything that holds the queue before it was answered.
     Mark(oneshot::Sender<()>),
+    /// After the last request of a chain.
+    EndChain(Arc<chain::Chain>),
     /// Close the client, after everything before it was answered.
     Close,
 }
@@ -96,6 +98,10 @@ pub(crate) async fn run(shared: Arc<Shared>, mut tasks: mpsc::UnboundedReceiver<
                 let _ = reached.send(());
                 continue;
             }
+            Task::EndChain(chain) => {
+                chain.end(&shared);
+                continue;
+            }
             Task::Close => {
                 // The server drops what it is still doing for a client that leaves.
                 answers.join_all().await;
@@ -108,7 +114,7 @@ pub(crate) async fn run(shared: Arc<Shared>, mut tasks: mpsc::UnboundedReceiver<
             continue;
         }
         if fill_ids(&shared, &mut op.payload).await.is_err() {
-            op.chain.iter().for_each(chain::Step::cut);
+            op.chain.iter().for_each(chain::Step::failed);
             forget(&shared, &op);
             continue;
         }
@@ -248,7 +254,10 @@ fn finish(shared: &Arc<Shared>, mut op: Op, result: Result<Answer>) {
     let answer = match result {
         Ok(answer) => answer,
         Err(error) => {
-            op.chain.iter().for_each(chain::Step::cut);
+            op.chain.iter().for_each(chain::Step::failed);
+            if matches!(error, Error::Timeout { .. }) {
+                op.chain.iter().for_each(chain::Step::had_no_answer);
+            }
             match op.shows() {
                 true => shared.fail(op.id, op.method, error),
                 // The refusal it follows was already told.

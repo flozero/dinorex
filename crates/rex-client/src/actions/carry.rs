@@ -23,17 +23,18 @@ impl Rex {
         before: Option<&WindowId>,
         focus: bool,
     ) -> Result<()> {
-        let chain = self.chained();
-        for window in windows {
-            match from == to {
-                true => chain.move_window(from, window, before)?,
-                false => chain.transfer_window(from, window, to, before, focus)?,
+        self.chained([from, to], |chain| {
+            for window in windows {
+                match from == to {
+                    true => chain.move_window(from, window, before)?,
+                    false => chain.transfer_window(from, window, to, before, focus)?,
+                }
             }
-        }
-        if let (Some(last), true) = (windows.last(), focus && from == to) {
-            chain.focus_window(to, last)?;
-        }
-        Ok(())
+            if let (Some(last), true) = (windows.last(), focus && from == to) {
+                chain.focus_window(to, last)?;
+            }
+            Ok(())
+        })
     }
 
     /// Moves a pane to a window of its own, just before another one or at the end. Returns the
@@ -46,19 +47,20 @@ impl Rex {
         before: Option<&WindowId>,
         focus: bool,
     ) -> Result<WindowId> {
-        let chain = self.chained();
         let block = &self.known(block);
         let origin = Origin::of(&*self.session(from)?, block)?;
-        let window = chain.take_out(from, block, &origin, focus)?;
-        match from == to {
-            true if before.is_some() || origin.place.is_none() => {
-                chain.move_window(from, &window, before)?;
+        self.chained([from, to], |chain| {
+            let window = chain.take_out(from, block, &origin, focus)?;
+            match from == to {
+                true if before.is_some() || origin.place.is_none() => {
+                    chain.move_window(from, &window, before)?;
+                }
+                true => {}
+                false => chain.transfer_window(from, &window, to, before, focus)?,
             }
-            true => {}
-            false => chain.transfer_window(from, &window, to, before, focus)?,
-        }
-        chain.repair().put_back(from, block, &origin)?;
-        Ok(window)
+            chain.repair().put_back(from, block, &origin)?;
+            Ok(window)
+        })
     }
 
     /// Moves a pane to a place among the panes of a window, which can be in another session.
@@ -69,20 +71,21 @@ impl Rex {
         to: &SessionId,
         place: &Place,
     ) -> Result<()> {
-        let chain = self.chained();
         let block = &self.known(block);
-        if from == to {
-            chain.put(to, block, place)?;
-            return chain.focus_block(to, block);
-        }
         let origin = Origin::of(&*self.session(from)?, block)?;
-        let window = chain.take_out(from, block, &origin, false)?;
-        chain.transfer_window(from, &window, to, None, false)?;
-        chain.put(to, block, place)?;
-        chain.focus_block(to, block)?;
-        let repair = chain.repair();
-        repair.transfer_back(to, &window, from, origin.next.as_ref())?;
-        repair.put_back(from, block, &origin)
+        self.chained([from, to], |chain| {
+            if from == to {
+                chain.put(to, block, place)?;
+                return chain.focus_block(to, block);
+            }
+            let window = chain.take_out(from, block, &origin, false)?;
+            chain.transfer_window(from, &window, to, None, false)?;
+            chain.put(to, block, place)?;
+            chain.focus_block(to, block)?;
+            let repair = chain.repair();
+            repair.transfer_back(to, &window, from, origin.next.as_ref())?;
+            repair.put_back(from, block, &origin)
+        })
     }
 
     /// Moves every pane of these windows to a place among the panes of another window, which can
@@ -95,35 +98,36 @@ impl Rex {
         place: &Place,
     ) -> Result<()> {
         let view = self.session(from)?;
-        let chain = self.chained();
-        let mut moved = Vec::new();
-        for window in windows {
-            let found = view.window(window).ok_or(Error::Unknown("window"))?;
-            moved.push((found, next_window(&view, window)));
+        self.chained([from, to], |chain| {
+            let mut moved = Vec::new();
+            for window in windows {
+                let found = view.window(window).ok_or(Error::Unknown("window"))?;
+                moved.push((found, next_window(&view, window)));
+                if from != to {
+                    chain.transfer_window(from, window, to, None, false)?;
+                }
+            }
+            // Each one goes next to the anchor, and pushes the ones before it away.
+            let mut order: Vec<_> = moved.iter().collect();
+            if place.side == Side::After {
+                order.reverse();
+            }
+            for (window, _) in order {
+                chain.put_window(to, window, place)?;
+            }
+            let last = moved.last();
+            if let Some(focused) = last.and_then(|(window, _)| window.focused_block.as_ref()) {
+                chain.focus_block(to, focused)?;
+            }
             if from != to {
-                chain.transfer_window(from, window, to, None, false)?;
+                for (window, next) in moved.iter().rev() {
+                    chain
+                        .repair()
+                        .transfer_back(to, &window.id, from, next.as_ref())?;
+                }
             }
-        }
-        // Each one goes next to the anchor, and pushes the ones before it away.
-        let mut order: Vec<_> = moved.iter().collect();
-        if place.side == Side::After {
-            order.reverse();
-        }
-        for (window, _) in order {
-            chain.put_window(to, window, place)?;
-        }
-        let last = moved.last();
-        if let Some(focused) = last.and_then(|(window, _)| window.focused_block.as_ref()) {
-            chain.focus_block(to, focused)?;
-        }
-        if from != to {
-            for (window, next) in moved.iter().rev() {
-                chain
-                    .repair()
-                    .transfer_back(to, &window.id, from, next.as_ref())?;
-            }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     fn put_window(&self, session: &SessionId, window: &Window, place: &Place) -> Result<()> {
