@@ -17,7 +17,7 @@
 //! this app to do is refused, or waits for the user: see `remote.rs`.
 
 pub mod actions;
-mod agent;
+pub mod agent;
 mod filter;
 mod found;
 mod identity;

@@ -147,6 +147,7 @@ impl Screen {
             Page::General => Some(self.about_app(cx)),
             Page::Themes => Some(self.theme_files(cx)),
             Page::QuickTerminal => Some(desktop_shortcuts()),
+            Page::RemoteHosts => Some(self.agent.clone().into_any_element()),
             _ => None,
         }
     }

@@ -1,6 +1,7 @@
 //! The panel: the list of pages, and the page.
 
 use super::access::Access;
+use super::agent_status::AgentStatus;
 use super::controls::Fields;
 use super::diagnostics_page::DiagnosticsPage;
 use super::hosts_page::HostsPage;
@@ -84,6 +85,7 @@ pub struct Screen {
     pub(super) server: Entity<ServerPage>,
     pub(super) access: Entity<Access>,
     pub(super) hosts: Entity<HostsPage>,
+    pub(super) agent: Entity<AgentStatus>,
     pub(super) diagnostics: Entity<DiagnosticsPage>,
     pub(super) shortcuts: Entity<ShortcutsPage>,
     pub(crate) editor: Option<Entity<ThemeEditor>>,
@@ -137,6 +139,7 @@ impl Screen {
             server: cx.new(|cx| ServerPage::new(workspace.clone(), core.clone(), cx)),
             access,
             hosts,
+            agent: cx.new(|_| AgentStatus::default()),
             diagnostics: cx.new(|_| DiagnosticsPage::new(core.clone())),
             shortcuts,
             workspace,
@@ -188,6 +191,7 @@ impl Screen {
         self.question = None;
         self.shortcuts.update(cx, |page, cx| page.stop(cx));
         self.hosts.update(cx, |page, cx| page.closed(cx));
+        self.agent.update(cx, |agent, _| agent.closed());
         self.access.update(cx, |page, cx| page.closed(cx));
         if let Some(editor) = &self.editor {
             editor.update(cx, |editor, cx| editor.hide(cx));

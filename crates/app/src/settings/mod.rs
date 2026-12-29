@@ -16,6 +16,7 @@
 //! is above or below them in `Screen::before` and `Screen::after`.
 
 mod access;
+mod agent_status;
 mod agents_page;
 mod compatibility;
 mod controls;
