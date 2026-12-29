@@ -106,7 +106,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let workspace = cx.entity();
-        let menu = cx.new(|cx| Menu::new(workspace, items, position, window, cx));
+        let here = self.target.as_ref().map(Named::session);
+        let sessions = self.core.read(cx).state().sessions.iter();
+        let others = sessions
+            .filter(|session| Some(&session.id) != here)
+            .map(|session| (session.id.clone(), session.label.clone().into()))
+            .collect();
+        let menu = cx.new(|cx| Menu::new(workspace, items, others, position, window, cx));
         self.open_popup(Popup::Menu(menu), cx);
     }
 

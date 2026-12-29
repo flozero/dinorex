@@ -1,19 +1,39 @@
 //! The menu of a tab, of a session or of a pane. Its lines are actions of the list in `actions.rs`.
 
+mod sessions;
+
 use crate::actions::{self, Run};
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::Target;
-use dinorex_ui::{Settings, TextRole, Theme, Typography, popup};
+use dinorex_ui::{Elevation, Icon, Settings, TextRole, Theme, Typography, popup};
 use gpui::{
-    App, Context, Entity, FocusHandle, KeyDownEvent, MouseButton, Pixels, Point, Window, anchored,
-    div, prelude::*, px,
+    AnyElement, App, Context, Div, Entity, FocusHandle, Hsla, KeyDownEvent, MouseButton,
+    MouseMoveEvent, Pixels, Point, SharedString, Stateful, Window, anchored, div, prelude::*, px,
 };
+use rex_client::SessionId;
+use sessions::SessionList;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Item {
-    Action { id: &'static str, enabled: bool },
+    Action {
+        id: &'static str,
+        enabled: bool,
+    },
+    /// Opens the list of the other sessions beside the menu.
+    MoveToSession {
+        enabled: bool,
+    },
     Line,
+}
+
+impl Item {
+    fn can_be_chosen(self) -> bool {
+        match self {
+            Self::Action { enabled, .. } | Self::MoveToSession { enabled } => enabled,
+            Self::Line => false,
+        }
+    }
 }
 
 const fn item(id: &'static str, enabled: bool) -> Item {
@@ -78,8 +98,9 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
             Item::Line,
             item("tab.move_backward", tabs > 1),
             item("tab.move_forward", tabs > 1),
-            item("tab.to_previous_session", sessions > 1),
-            item("tab.to_next_session", sessions > 1),
+            Item::MoveToSession {
+                enabled: sessions > 1,
+            },
             item("tab.merge", workspace.tabs_to_merge(cx).is_some()),
             item("tab.to_new_window", true),
             Item::Line,
@@ -122,14 +143,20 @@ pub struct Menu {
     items: Vec<Item>,
     position: Point<Pixels>,
     selected: Option<usize>,
+    /// The list of sessions beside the menu.
+    pub(super) sessions: SessionList,
+    /// Where the mouse was at its last move.
+    pointer_x: Pixels,
     focus: FocusHandle,
     opened: Instant,
 }
 
 impl Menu {
+    /// `sessions`: the ones that the tabs can go to.
     pub fn new(
         workspace: Entity<Workspace>,
         items: Vec<Item>,
+        sessions: Vec<(SessionId, SharedString)>,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -141,18 +168,26 @@ impl Menu {
             items,
             position,
             selected: None,
+            sessions: SessionList::new(sessions),
+            pointer_x: position.x,
             focus,
             opened: Instant::now(),
         }
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match event.keystroke.key.as_str() {
-            "escape" => self.close(window, cx),
-            "down" => self.selected = step(&self.items, self.selected, true),
-            "up" => self.selected = step(&self.items, self.selected, false),
-            "enter" | "space" => self.run(window, cx),
-            _ => return,
+        let key = event.keystroke.key.as_str();
+        if self.sessions.key(key) {
+            // The list has the arrows until it is left.
+        } else {
+            match key {
+                "escape" => self.close(window, cx),
+                "down" => self.select(step(&self.items, self.selected, true)),
+                "up" => self.select(step(&self.items, self.selected, false)),
+                "right" if self.is_on_sessions() => self.sessions.enter(),
+                "enter" | "space" => self.run(window, cx),
+                _ => return,
+            }
         }
         cx.stop_propagation();
         cx.notify();
@@ -163,51 +198,85 @@ impl Menu {
             .update(cx, |workspace, cx| workspace.close_popup(window, cx));
     }
 
-    fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn is_on_sessions(&self) -> bool {
         let selected = self.selected.and_then(|index| self.items.get(index));
-        let Some(Item::Action { id, enabled: true }) = selected else {
-            return;
+        matches!(selected, Some(Item::MoveToSession { enabled: true }))
+    }
+
+    fn select(&mut self, index: Option<usize>) {
+        self.selected = index;
+        self.sessions.close();
+    }
+
+    /// The mouse is on this line. On its way to the open list, it can cross other lines.
+    fn point_at(&mut self, index: usize, x: Pixels, window: &Window, cx: &mut Context<Self>) {
+        let moved = x - std::mem::replace(&mut self.pointer_x, x);
+        let goes_to_list = match self.sessions_are_on_left(window) {
+            true => moved < px(0.),
+            false => moved > px(0.),
         };
-        let run = actions::find(id).run;
+        if self.selected == Some(index) || (self.sessions.is_open() && goes_to_list) {
+            return;
+        }
+        self.select(Some(index));
+        if self.is_on_sessions() {
+            self.sessions.open();
+        }
+        cx.notify();
+    }
+
+    /// Beside the menu, where there is more room.
+    fn sessions_are_on_left(&self, window: &Window) -> bool {
+        self.position.x > window.viewport_size().width / 2.
+    }
+
+    pub(super) fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let session = self.sessions.chosen().cloned();
+        let selected = self.selected.and_then(|index| self.items.get(index));
+        let action = match selected {
+            Some(Item::Action { id, enabled: true }) => Some(actions::find(id).run),
+            _ => None,
+        };
+        if self.is_on_sessions() && session.is_none() {
+            self.sessions.enter();
+            return cx.notify();
+        }
         self.workspace.update(cx, |workspace, cx| {
             // The action is about the tab of the menu, so it runs before the menu forgets it.
-            run(workspace, window, cx);
+            match (session, action) {
+                (Some(session), _) => workspace.send_tabs_to(&session, cx),
+                (None, Some(run)) => run(workspace, window, cx),
+                (None, None) => return,
+            }
             workspace.close_menu(window, cx);
         });
     }
 
-    fn row(&self, index: usize, item: Item, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let surfaces = &Theme::get(cx).surfaces;
-        let Item::Action { id, enabled } = item else {
-            return div()
-                .h(px(1.))
-                .mx(px(9.))
-                .my(px(5.))
-                .bg(surfaces.popup_divider)
-                .into_any_element();
+    fn row(&self, index: usize, item: Item, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let title = match item {
+            Item::Line => {
+                return div()
+                    .h(px(1.))
+                    .mx(px(9.))
+                    .my(px(5.))
+                    .bg(Theme::get(cx).surfaces.popup_divider)
+                    .into_any_element();
+            }
+            Item::Action { id, .. } => actions::find(id).title,
+            Item::MoveToSession { .. } => "Move to Session",
         };
+        let enabled = item.can_be_chosen();
         let selected = self.selected == Some(index) && enabled;
-        let text = match (selected, enabled) {
-            (true, _) => surfaces.on_selection,
-            (false, true) => surfaces.text,
-            (false, false) => surfaces.text_tertiary,
-        };
-        div()
-            .id(index)
-            .flex()
-            .items_center()
-            .h(px(24.))
-            .px(px(10.))
-            .rounded(px(7.))
-            .text_role(TextRole::Row)
-            .text_color(text)
-            .when(selected, |row| row.bg(surfaces.selection))
-            .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                if this.selected != Some(index) {
-                    this.selected = Some(index);
-                    cx.notify();
-                }
-            }))
+        let has_list = matches!(item, Item::MoveToSession { .. });
+        let list = (has_list && selected && self.sessions.is_open())
+            .then(|| self.session_list(self.sessions_are_on_left(window), window, cx));
+        line(index, selected, enabled, cx)
+            .relative()
+            .on_mouse_move(
+                cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                    this.point_at(index, event.position.x, window, cx)
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.run(window, cx)),
@@ -222,9 +291,51 @@ impl Menu {
                     }
                 }),
             )
-            .child(actions::find(id).title)
+            .child(title)
+            .when(has_list, |row| {
+                let chevron = Icon::ChevronRight.view(px(10.));
+                let color = line_color(selected, enabled, cx);
+                row.justify_between()
+                    .gap(px(16.))
+                    .child(chevron.text_color(color))
+            })
+            .children(list)
             .into_any_element()
     }
+}
+
+fn line_color(selected: bool, enabled: bool, cx: &App) -> Hsla {
+    let surfaces = &Theme::get(cx).surfaces;
+    match (selected, enabled) {
+        (true, _) => surfaces.on_selection,
+        (false, true) => surfaces.text,
+        (false, false) => surfaces.text_tertiary,
+    }
+}
+
+/// What can be chosen in a menu.
+fn line(index: usize, selected: bool, enabled: bool, cx: &App) -> Stateful<Div> {
+    let fill = Theme::get(cx).surfaces.selection;
+    div()
+        .id(index)
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(24.))
+        .px(px(10.))
+        .rounded(px(7.))
+        .text_role(TextRole::Row)
+        .text_color(line_color(selected, enabled, cx))
+        .when(selected, |row| row.bg(fill))
+}
+
+/// The box around the lines.
+fn frame(window: &Window, cx: &App) -> Div {
+    popup(Elevation::Popup, window, cx)
+        .occlude()
+        .rounded(px(12.))
+        .min_w(px(125.))
+        .p(px(5.))
 }
 
 /// The next line that can be chosen.
@@ -237,7 +348,7 @@ fn step(items: &[Item], from: Option<usize>, forward: bool) -> Option<usize> {
     });
     places
         .into_iter()
-        .find(|index| matches!(items[*index], Item::Action { enabled: true, .. }))
+        .find(|index| items[*index].can_be_chosen())
 }
 
 impl Render for Menu {
@@ -250,24 +361,20 @@ impl Render for Menu {
             .collect();
         let rows: Vec<_> = rows
             .into_iter()
-            .map(|(index, item)| self.row(index, item, cx))
+            .map(|(index, item)| self.row(index, item, window, cx))
             .collect();
-        let menu = popup(dinorex_ui::Elevation::Popup, window, cx)
+        let menu = frame(window, cx)
             .id("menu")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_action(|_: &Run, _, cx| cx.stop_propagation())
             .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
                 // A key also ends the hover, and it may be the one that selects a line.
-                if !hovered && !window.last_input_was_keyboard() {
+                if !hovered && !this.sessions.is_open() && !window.last_input_was_keyboard() {
                     this.selected = None;
                     cx.notify();
                 }
             }))
-            .occlude()
-            .rounded(px(12.))
-            .min_w(px(125.))
-            .p(px(5.))
             .children(rows);
         anchored()
             .position(self.position)
