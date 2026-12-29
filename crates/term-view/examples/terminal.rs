@@ -127,6 +127,8 @@ fn open(
     mut updates: Updates,
     cx: &mut App,
 ) -> rex_client::Result<()> {
+    // To open it a second time.
+    eprintln!("--block {} {}", session.as_str(), block.as_str());
     let bounds = Bounds::centered(None, size(px(900.0), px(560.0)), cx);
     let options = WindowOptions {
         window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
