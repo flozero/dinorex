@@ -10,7 +10,7 @@
 
 use super::key::{Key, Mods, Name, named, us_character};
 use dinorex_term_view::place_name;
-use gpui::{KeyDownEvent, Modifiers, Window};
+use gpui::{KeyDownEvent, Keystroke, Modifiers, RawKey, Window};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Press {
@@ -31,45 +31,41 @@ struct Raw<'a> {
     place: &'a str,
 }
 
-impl Press {
-    pub fn new(event: &KeyDownEvent, window: &Window) -> Self {
-        let raw = gpui::raw_key();
-        let keystroke = &event.keystroke;
-        let Modifiers {
-            control,
-            alt,
-            shift,
-            platform,
-            ..
-        } = match raw {
-            Some(_) => window.modifiers(),
-            // Not from a keyboard, such as in a test.
-            None => keystroke.modifiers,
-        };
-        let names = names(&Raw {
+impl<'a> Raw<'a> {
+    fn new(keystroke: &'a Keystroke, raw: Option<RawKey>, modifiers: Modifiers) -> Self {
+        Self {
             key: &keystroke.key,
             mods: Mods {
-                ctrl: control,
-                alt,
-                shift,
-                cmd: platform,
+                ctrl: modifiers.control,
+                alt: modifiers.alt,
+                shift: modifiers.shift,
+                cmd: modifiers.platform,
             },
             unshifted: raw.and_then(|raw| raw.unshifted),
             shift_typed: raw.is_some_and(|raw| raw.consumed.shift),
             place: raw.map_or("", |raw| place_name(raw.code)),
-        });
+        }
+    }
+}
+
+impl Press {
+    pub fn new(event: &KeyDownEvent, window: &Window) -> Self {
+        let raw = gpui::raw_key();
+        let modifiers = match raw {
+            Some(_) => window.modifiers(),
+            // Not from a keyboard, such as in a test.
+            None => event.keystroke.modifiers,
+        };
         Self {
-            names,
+            names: names(&Raw::new(&event.keystroke, raw, modifiers)),
             held: event.is_held,
         }
     }
 
     /// A character without a key: an input method wrote it, or it took two keys.
     pub fn written(character: char) -> Self {
-        let name = Name::Char(character);
-        let mods = Mods::default();
         Self {
-            names: vec![Key { mods, name }],
+            names: vec![typing(Mods::default(), character)],
             held: false,
         }
     }
@@ -125,8 +121,10 @@ fn names(raw: &Raw) -> Vec<Key> {
         add(raw.mods, Name::Char(first.to_ascii_lowercase()));
     }
     if let Some(typed) = typed {
-        add(raw.mods, Name::Char(typed));
-        if raw.shift_typed || raw.unshifted.is_none() {
+        let Key { mods, name } = typing(raw.mods, typed);
+        add(mods, name);
+        // Shift makes other signs, but a capital letter is still the letter with Shift.
+        if (raw.shift_typed || raw.unshifted.is_none()) && !typed.is_alphabetic() {
             add(without_shift, Name::Char(typed));
         }
         if typed == '+' {
@@ -153,6 +151,18 @@ fn names(raw: &Raw) -> Vec<Key> {
         });
     }
     names
+}
+
+/// The key that types this character with these modifiers. A capital letter needs Shift.
+fn typing(mut mods: Mods, character: char) -> Key {
+    let mut small = character.to_lowercase();
+    let name = match (small.next(), small.next()) {
+        (Some(letter), None) => letter,
+        _ => character,
+    };
+    mods.shift |= name != character;
+    let name = Name::Char(name);
+    Key { mods, name }
 }
 
 /// The digit it types, with Shift or without, or the one of its place. In that order: a virtual
@@ -193,6 +203,9 @@ fn gpui_name(key: &str) -> &str {
         _ => key,
     }
 }
+
+#[cfg(test)]
+mod xkb_tests;
 
 #[cfg(test)]
 mod tests {

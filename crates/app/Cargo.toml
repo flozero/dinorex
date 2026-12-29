@@ -21,6 +21,8 @@ serde_json = "1"
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 rustix = { version = "1", features = ["process"] }
+# The version of gpui-pre-linux.
+xkbcommon = { version = "0.8", default-features = false }
 # For the mouse of scripts/shot.sh.
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }

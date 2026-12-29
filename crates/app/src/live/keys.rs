@@ -3,7 +3,7 @@
 use super::*;
 use crate::actions::Call;
 use crate::keymap::{self, Key};
-use gpui::ClipboardItem;
+use gpui::{App, ClipboardItem};
 use serde_json::json;
 
 /// An app with one session of this many tabs, whose panes run `cat`.
@@ -642,4 +642,26 @@ fn the_shortcuts_jump_between_prompts(cx: &mut TestAppContext) {
     assert_eq!(top(&mut test, "ctrl-shift-up"), 122.);
     assert_eq!(top(&mut test, "ctrl-shift-up"), 61.);
     assert_eq!(top(&mut test, "ctrl-shift-down"), 122.);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_letter_with_shift_does_not_run_the_shortcut_without(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("rex.bind('ctrl+e', 'pane.zoom')", 1, cx);
+    test.press("alt-d");
+    test.press("alt-shift-w alt-shift-t alt-shift-n alt-shift-k ctrl-shift-e");
+    assert_eq!((test.count(), test.is_zoomed()), (2, false));
+    let tabs = TestApp::server_tabs(&test.rex, &test.session).unwrap();
+    let sessions = test.app.state().sessions.len();
+    let is_open = |workspace: &mut Workspace| workspace.sessions_are_open();
+    let list = test.app.workspace(0, |workspace, _, _| is_open(workspace));
+    assert_eq!((tabs.len(), sessions, list), (1, 1, false));
+
+    // Nor in copy mode, where Y and Q have no use.
+    test.press("ctrl-shift-m shift-y shift-q");
+    let copying = |workspace: &mut Workspace, cx: &App| workspace.is_copying(cx);
+    assert!(
+        test.app
+            .workspace(0, |workspace, _, cx| copying(workspace, cx))
+    );
 }
