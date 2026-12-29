@@ -6,7 +6,7 @@
 use super::{Host, HostId, HostStatus, Hosts};
 use crate::core::Core;
 use gpui::{App, Context, Entity};
-use rex_client::{ConnectionState, Error};
+use rex_client::{Address, ConnectionState, Error};
 
 /// A server that waits for the word of the user.
 #[derive(Clone, Debug, PartialEq)]
@@ -101,20 +101,17 @@ impl Hosts {
                 continue;
             };
             let core = core.read(cx);
-            // Without its `https://`, the next run could speak to it in the clear.
-            if core.rex().has_https() && !saved.address.contains("://") {
-                let address = format!("https://{}", saved.address);
-                self.list[index]
-                    .saved
-                    .iter_mut()
-                    .for_each(|saved| saved.address.clone_from(&address));
-                self.save(cx);
-                continue;
-            }
+            let address = Address::read(&saved.address).ok();
+            let address = address.filter(|_| core.rex().has_https());
+            let address = address.and_then(|address| address.with_https());
             let claimed = stranger(core).filter(|claimed| saved.host_id != *claimed);
             let claimed = claimed.map(str::to_owned);
             if let Some(claimed) = claimed.filter(|claimed| self.doubt(host, claimed).is_none()) {
                 self.know(index, claimed, cx);
+            }
+            if let (Some(address), Some(saved)) = (address, &mut self.list[index].saved) {
+                saved.address = address.to_string();
+                self.save(cx);
             }
         }
     }

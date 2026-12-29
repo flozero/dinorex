@@ -84,6 +84,18 @@ impl Address {
         }
     }
 
+    /// This address once its server has answered with HTTPS: the next client must not speak to it
+    /// in the clear. `None` when it says already what to use.
+    pub fn with_https(&self) -> Option<Address> {
+        match self {
+            Address::Web(web) if web.secure.is_none() => Some(Address::Web(WebAddress {
+                secure: Some(true),
+                ..web.clone()
+            })),
+            _ => None,
+        }
+    }
+
     /// The name of the other computer, to show before the user gives one.
     pub fn name(&self) -> String {
         match self {
@@ -407,5 +419,22 @@ mod tests {
             "studio.example"
         );
         assert_eq!(read("foo://studio").name(), "studio");
+    }
+
+    #[test]
+    fn https_is_kept_for_the_next_client() {
+        for (address, kept) in [
+            ("box", "https://box"),
+            ("box:9000", "https://box:9000"),
+            ("[::1]:9000", "https://[::1]:9000"),
+        ] {
+            let kept_now = read(address).with_https().unwrap();
+            assert_eq!(kept_now, read(kept));
+            assert_eq!(kept_now.to_string(), kept);
+            assert_eq!(kept_now.with_https(), None);
+        }
+        for address in ["http://box", "box/rex", "ssh://box", "/run/rex.sock"] {
+            assert_eq!(read(address).with_https(), None, "{address}");
+        }
     }
 }
