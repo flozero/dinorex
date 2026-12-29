@@ -11,10 +11,10 @@ use crate::core::Core;
 use crate::shell::Shell;
 use crate::windows::{self, Memory, WindowMemory};
 use crate::workspace::{Closing, Workspace};
-use dinorex_ui::{AnimationStyle, Settings};
+use dinorex_ui::{AnimationStyle, ConfirmClose, Settings};
 use gpui::{AnyWindowHandle, Context, Entity, TestAppContext, Window};
 use rex_client::*;
-use server::Server;
+use server::{Proxy, Server};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -128,6 +128,31 @@ impl<'a> TestApp<'a> {
         let _ = window.update(self.cx, release);
     }
 
+    /// Types a key, as `enter`.
+    fn key(&mut self, window: Place, key: &str) {
+        let window = self.windows[window];
+        self.cx.simulate_keystrokes(window, key);
+    }
+
+    fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) {
+        self.cx.update(|cx| change(cx.global_mut()));
+    }
+
+    /// What the notice of the window says.
+    fn notice(&mut self, window: Place) -> Option<String> {
+        self.workspace(window, |workspace, _, cx| {
+            let notice = workspace.notices().read(cx).front()?;
+            Some(notice.title.to_string())
+        })
+    }
+
+    /// The question on screen.
+    fn asked(&mut self, window: Place) -> Option<Closing> {
+        self.workspace(window, |workspace, _, cx| {
+            Some(workspace.close_card()?.read(cx).closing().clone())
+        })
+    }
+
     fn tab(&mut self, window: Place) -> Option<WindowId> {
         self.workspace(window, |workspace, _, _| workspace.tab_id().cloned())
     }
@@ -158,6 +183,27 @@ impl<'a> TestApp<'a> {
 
 fn cat() -> BlockSpec {
     BlockSpec::command(&["cat"])
+}
+
+/// A session with this many tabs. The first one is active.
+fn session(rex: &Rex, tabs: usize) -> (SessionId, Vec<WindowId>) {
+    let session = rex.create_session(None, &cat()).wait().unwrap();
+    let end = Instant::now() + PATIENCE;
+    while rex.state().session(&session).is_none() {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for _ in 1..tabs {
+        rex.new_window(&session, &cat(), false).unwrap();
+    }
+    loop {
+        let found = TestApp::server_tabs(rex, &session).unwrap();
+        if found.len() == tabs {
+            return (session, found);
+        }
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn showing(session: &SessionId) -> WindowMemory {
@@ -267,4 +313,31 @@ fn an_empty_session_goes_away_when_nothing_can_come_back(cx: &mut TestAppContext
     app.cx.executor().advance_clock(Duration::from_secs(80));
     app.rest();
     assert_eq!(TestApp::server_tabs(&rex, &session), None);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_tab_chosen_during_a_cut_stays(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    let rex = TestApp::other(&server);
+    let (session, tabs) = session(&rex, 2);
+    let mut app = TestApp::open(&proxy.socket, vec![showing(&session)], cx);
+    app.rest();
+    assert_eq!(app.tab(0).as_ref(), Some(&tabs[0]));
+
+    proxy.cut();
+    app.wait("the cut", |state| !state.is_connected());
+    app.run(0, "tab.next");
+    assert_eq!(app.tab(0).as_ref(), Some(&tabs[1]));
+    app.wait("the connection", State::is_connected);
+    app.rest();
+    assert_eq!(app.tab(0).as_ref(), Some(&tabs[1]));
+    let active = rex.state().session(&session).unwrap().active_window.clone();
+    assert_eq!(active.as_ref(), Some(&tabs[1]));
+
+    // While all is well, the window follows the server.
+    rex.focus_window(&session, &tabs[0]).unwrap();
+    app.rest();
+    assert_eq!(app.tab(0).as_ref(), Some(&tabs[0]));
 }

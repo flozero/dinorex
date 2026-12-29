@@ -26,7 +26,7 @@ use crate::windows::{self, WindowMemory};
 use dinorex_ui::{Notice, NoticeArea, Settings, Target, ToolbarPlacement};
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Window};
 use rename::{Rename, known_tab};
-use rex_client::{BlockId, BlockSpec, Made, Session, SessionId, Window as Tab, WindowId};
+use rex_client::{BlockId, BlockSpec, Made, Server, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -40,6 +40,8 @@ pub struct Workspace {
     tab: Option<WindowId>,
     /// A session created here, or a tab reopened here, to show as soon as the state has it.
     awaited: Option<(SessionId, Option<WindowId>)>,
+    /// As the last connection told it. Each connection makes a new one.
+    server: Option<Arc<Server>>,
     /// The sessions shown before, the last one at the end.
     recent: Vec<SessionId>,
     /// Whether the app had its chance to open a first session by itself.
@@ -102,6 +104,7 @@ impl Workspace {
             session: remembered.session.as_deref().map(SessionId::new),
             tab: remembered.tab.as_deref().map(WindowId::new),
             awaited: None,
+            server: None,
             recent: Vec::new(),
             welcomed: false,
             selection: Selection::default(),
@@ -258,7 +261,15 @@ impl Workspace {
         self.remember(cx);
         let session = self.session.as_ref().and_then(|id| state.session(id));
         if let Some(session) = session.filter(|_| state.is_connected()) {
-            self.follow_tab(session, cx);
+            let before = std::mem::replace(&mut self.server, state.server.clone());
+            let is_same = |before| {
+                state
+                    .server
+                    .as_ref()
+                    .is_some_and(|now| Arc::ptr_eq(now, before))
+            };
+            let is_back = before.as_ref().is_some_and(|before| !is_same(before));
+            self.follow_tab(session, is_back, cx);
             self.core
                 .update(cx, |core, cx| core.balance_new_panes(session, cx));
         }
@@ -291,14 +302,19 @@ impl Workspace {
         }
     }
 
-    fn follow_tab(&mut self, session: &Session, cx: &mut Context<Self>) {
+    /// `is_back`: the connection was lost, and is there again.
+    fn follow_tab(&mut self, session: &Session, is_back: bool, cx: &mut Context<Self>) {
         // A tab made here can have its new id in the state before the answer that tells it.
         let waits = |tab: &WindowId| self.core.read(cx).rex().made_window(tab) == Made::Waiting;
         let is_gone = self.tab(session).is_none() && !self.tab.as_ref().is_some_and(waits);
-        if (is_gone || windows::leads(self.id, &session.id, cx))
-            && self.tab != session.active_window
-        {
-            self.show_tab(session.active_window.clone(), cx);
+        let leads = windows::leads(self.id, &session.id, cx);
+        if self.tab == session.active_window || !(is_gone || leads) {
+            return;
+        }
+        match &self.tab {
+            // The server did not hear of the tabs chosen meanwhile. The keyboard stays here.
+            Some(tab) if is_back && !is_gone => self.focus_tab(&session.id, &tab.clone(), cx),
+            _ => self.show_tab(session.active_window.clone(), cx),
         }
     }
 
