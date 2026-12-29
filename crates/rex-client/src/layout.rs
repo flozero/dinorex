@@ -213,6 +213,39 @@ pub(crate) fn neighbour(
     recent: &[BlockId],
 ) -> Option<BlockId> {
     let (_, start) = panes.iter().find(|(id, _)| id == from)?;
+    across(panes, from, start, toward, recent)
+}
+
+/// Where focus goes on when `from` is at the edge of the window: across the opposite edge.
+pub(crate) fn opposite(
+    panes: &[(BlockId, Rect)],
+    from: &BlockId,
+    toward: Toward,
+    recent: &[BlockId],
+) -> Option<BlockId> {
+    let (_, start) = panes.iter().find(|(id, _)| id == from)?;
+    let outside = match toward {
+        Toward::Left => Rect { x: 1.0, ..*start },
+        Toward::Right => Rect {
+            x: -start.w,
+            ..*start
+        },
+        Toward::Up => Rect { y: 1.0, ..*start },
+        Toward::Down => Rect {
+            y: -start.h,
+            ..*start
+        },
+    };
+    across(panes, from, &outside, toward, recent)
+}
+
+fn across(
+    panes: &[(BlockId, Rect)],
+    from: &BlockId,
+    start: &Rect,
+    toward: Toward,
+    recent: &[BlockId],
+) -> Option<BlockId> {
     let mut best: Option<(&BlockId, Option<usize>, f64)> = None;
     for (id, rect) in panes {
         if id == from || !shares_edge(start, rect, toward) {
@@ -350,6 +383,16 @@ mod tests {
         assert_eq!(go("b", Toward::Down), Some(block("c")));
         assert_eq!(go("c", Toward::Left), Some(block("a")));
         assert_eq!(go("a", Toward::Left), None);
+        assert_eq!(go("a", Toward::Up), None);
+    }
+
+    #[test]
+    fn focus_goes_on_from_the_opposite_edge() {
+        let panes = panes(&three());
+        let go = |from: &str, toward| opposite(&panes, &block(from), toward, &[]);
+        assert_eq!(go("a", Toward::Left), Some(block("b")));
+        assert_eq!(go("c", Toward::Right), Some(block("a")));
+        assert_eq!(go("c", Toward::Down), Some(block("b")));
         assert_eq!(go("a", Toward::Up), None);
     }
 

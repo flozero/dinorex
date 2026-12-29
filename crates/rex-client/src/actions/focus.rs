@@ -5,7 +5,7 @@ use serde_json::json;
 use crate::Result;
 use crate::change::Change;
 use crate::ids::*;
-use crate::layout::{Toward, neighbour};
+use crate::layout::{Toward, neighbour, opposite};
 use crate::rex::Rex;
 use crate::view::{Rect, Window};
 
@@ -23,13 +23,18 @@ impl Rex {
         self.act(session, Some(change), "session.focus_window", payload)
     }
 
-    /// Focuses the pane across that edge of the focused one. False when there is none.
-    pub fn focus_toward(&self, session: &SessionId, toward: Toward) -> Result<bool> {
+    /// Focuses the pane across that edge of the focused one. At the edge of the window, `wrap`
+    /// goes on from the opposite one. False when there is no such pane.
+    pub fn focus_toward(&self, session: &SessionId, toward: Toward, wrap: bool) -> Result<bool> {
         let view = self.session(session)?;
         let recent = self.shared.model().recent(session);
         let next = view.active().and_then(|window| {
             let focused = window.focused_block.as_ref()?;
-            neighbour(&visible_panes(window), focused, toward, &recent)
+            let panes = visible_panes(window);
+            match neighbour(&panes, focused, toward, &recent) {
+                None if wrap => opposite(&panes, focused, toward, &recent),
+                next => next,
+            }
         });
         self.focus_found(session, next)
     }
@@ -55,6 +60,13 @@ impl Rex {
         };
         let payload = json!({"session_id": session, "block_id": block, "zoom": on});
         self.act(session, Some(change), "session.zoom_block", payload)
+    }
+}
+
+impl Window {
+    /// The pane across that edge of `block`.
+    pub fn neighbour(&self, block: &BlockId, toward: Toward) -> Option<BlockId> {
+        neighbour(&visible_panes(self), block, toward, &[])
     }
 }
 
