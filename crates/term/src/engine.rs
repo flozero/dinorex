@@ -32,6 +32,14 @@ const MAX_HOLD: Duration = Duration::from_secs(1);
 const SELECTION_SCROLL: Duration = Duration::from_millis(15);
 /// How long a search can keep the output waiting.
 const SEARCH_STEP: Duration = Duration::from_millis(1);
+/// The history is packed this long after a change.
+const PACK_AFTER: Duration = Duration::from_secs(2);
+/// With more output than this in that time, it waits: a flood costs twice the CPU when it goes over
+/// packed rows.
+const FLOOD: usize = 256 * 1024;
+/// It is done in small parts, with room for the output between them.
+const PACK_STEP: Duration = Duration::from_millis(1);
+const PACK_PAUSE: Duration = Duration::from_millis(2);
 /// Copy mode waits this long for the end of a synchronized frame, not to show half of it.
 const COPY_WAIT: Duration = Duration::from_millis(100);
 
@@ -151,6 +159,9 @@ pub(crate) struct Engine<S> {
     held_since: Instant,
     next_animation: Option<Instant>,
     next_selection_scroll: Option<Instant>,
+    next_pack: Option<Instant>,
+    /// How much output came since the last look at what to pack.
+    came: usize,
 }
 
 impl<S: Source> Engine<S> {
@@ -184,6 +195,8 @@ impl<S: Source> Engine<S> {
             held_since: now,
             next_animation: None,
             next_selection_scroll: None,
+            next_pack: None,
+            came: 0,
         }
     }
 
@@ -225,6 +238,7 @@ impl<S: Source> Engine<S> {
 
     fn apply(&mut self, output: TerminalOutput) {
         self.changed = true;
+        self.pack_later(Instant::now());
         let done = match output {
             TerminalOutput::Snapshot(snapshot) => self.restore(&snapshot),
             TerminalOutput::Bytes(bytes) => {
@@ -257,6 +271,7 @@ impl<S: Source> Engine<S> {
     }
 
     fn write(&mut self, bytes: &[u8]) {
+        self.came += bytes.len();
         if let Some(query) = self.finder.find(bytes) {
             self.queries.send_replace(Some(query));
         }
@@ -371,9 +386,38 @@ impl<S: Source> Engine<S> {
         self.tell_situation();
     }
 
+    /// A full history takes about 65 MB, and a few when it is packed. Ghostty opens again what is
+    /// shown or searched.
+    fn pack(&mut self, now: Instant) -> Result<()> {
+        if self.next_pack.is_none_or(|due| due > now) {
+            return Ok(());
+        }
+        self.next_pack = None;
+        if std::mem::take(&mut self.came) > FLOOD {
+            self.pack_later(now);
+            return Ok(());
+        }
+        let Some(reader) = &mut self.reader else {
+            return Ok(());
+        };
+        while reader.pack()? {
+            if now.elapsed() > PACK_STEP {
+                self.next_pack = Some(Instant::now() + PACK_PAUSE);
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Output, a frame or a search can open or add a part of the history.
+    fn pack_later(&mut self, now: Instant) {
+        self.next_pack.get_or_insert(now + PACK_AFTER);
+    }
+
     /// Does what is due now.
     fn work(&mut self) -> Result<()> {
         let now = Instant::now();
+        self.pack(now)?;
         self.scroll_selection(now)?;
         if self.next_animation.is_some_and(|due| due <= now) {
             self.next_animation = None;
@@ -411,7 +455,10 @@ impl<S: Source> Engine<S> {
             return Ok(());
         };
         match reader.search_more(SEARCH_STEP) {
-            Ok(is_new) => self.changed |= is_new,
+            Ok(is_new) => {
+                self.changed |= is_new;
+                self.pack_later(now);
+            }
             Err(error) => {
                 // It would fail again and again.
                 reader.search(Arc::default())?;
@@ -473,6 +520,7 @@ impl<S: Source> Engine<S> {
             self.end_of_hold(),
             self.next_selection_scroll,
             self.copy_due,
+            self.next_pack,
         ]
         .into_iter()
         .flatten()
@@ -482,6 +530,7 @@ impl<S: Source> Engine<S> {
     fn draw(&mut self, now: Instant) -> Result<()> {
         self.changed = false;
         self.last_frame = now;
+        self.pack_later(now);
         let mut frame = Frame::default();
         if let Some(reader) = &mut self.reader {
             let next = reader.animate(now - self.start)?;

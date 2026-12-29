@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use dinorex_term::{CursorDefaults, Frame, Row, Screen, ScrollTo, Status, Terminal, Toward};
 use ghostty_vt::TerminalOptions;
-use rex_client::TerminalOutput;
+use rex_client::{StreamSize, TerminalOutput};
 use rustix::time::{ClockId, clock_gettime};
 use tokio::sync::mpsc::{Sender, channel};
 
@@ -20,6 +20,11 @@ const SCROLLBACK: usize = 64 << 20;
 const LOOK: Duration = Duration::from_micros(16_667);
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("pack") {
+        pack("plain", &plain_log(90 * MEGABYTE));
+        pack("colors", &colored_log(90 * MEGABYTE));
+        return;
+    }
     let logs = plain_log(40 * MEGABYTE);
     let colors = colored_log(40 * MEGABYTE);
     apply("40 MB, plain", &logs);
@@ -37,6 +42,97 @@ fn main() {
     rest("", "");
     rest(" with a search", "o");
     snapshot(&logs);
+}
+
+/// How much memory the history takes when it is packed, and what that costs.
+fn pack(name: &str, output: &[u8]) {
+    let base = memory();
+    let mut screen = Screen::from_snapshot(&sent(b"")).unwrap();
+    for part in output.chunks(65_536) {
+        screen.write(part);
+    }
+    screen.frame().unwrap();
+    let full = memory() - base;
+    let mut steps = Vec::new();
+    loop {
+        let start = Instant::now();
+        let more = screen.pack().unwrap();
+        steps.push(start.elapsed());
+        if !more {
+            break;
+        }
+    }
+    let total: Duration = steps.iter().sum();
+    let count = steps.len();
+    println!(
+        "{name}: {full} MB, packed {} MB, {:.0} ms in {count} steps",
+        memory() - base,
+        milliseconds(total),
+    );
+    report("a step", steps);
+    println!("a step with nothing to do: {:.3} ms", {
+        let start = Instant::now();
+        screen.pack().unwrap();
+        milliseconds(start.elapsed())
+    });
+    let mut times = Vec::new();
+    for _ in 0..300 {
+        let start = Instant::now();
+        screen.scroll(ScrollTo::Pages(-3.0)).unwrap();
+        screen.frame().unwrap();
+        times.push(start.elapsed());
+    }
+    report("a frame after scrolling 3 packed pages", times);
+    let start = Instant::now();
+    screen.write(output[..MEGABYTE].as_ref());
+    println!("1 MB more: {:.1} ms", milliseconds(start.elapsed()));
+    for how in ["packed", "open"] {
+        if how == "packed" {
+            while screen.pack().unwrap() {}
+        } else {
+            // It reads everything.
+            screen.snapshot().unwrap();
+            screen.search("nothing").unwrap();
+        }
+        let start = Instant::now();
+        screen.resize(&size(COLUMNS - 1)).unwrap();
+        println!("{how}, narrower: {:.0} ms", milliseconds(start.elapsed()));
+        screen.resize(&size(COLUMNS)).unwrap();
+        if how == "packed" {
+            while screen.pack().unwrap() {}
+        }
+        let start = Instant::now();
+        screen.snapshot().unwrap();
+        println!("{how}, copied: {:.0} ms", milliseconds(start.elapsed()));
+    }
+    let start = Instant::now();
+    screen.search("nothing").unwrap();
+    println!("search started: {:.0} ms", milliseconds(start.elapsed()));
+    let start = Instant::now();
+    screen.scroll(ScrollTo::Top).unwrap();
+    screen.frame().unwrap();
+    println!(
+        "to the top: {:.1} ms, {} MB now",
+        milliseconds(start.elapsed()),
+        memory() - base
+    );
+}
+
+fn size(cols: u16) -> StreamSize {
+    StreamSize {
+        cols,
+        rows: ROWS,
+        cell_width_px: 10,
+        cell_height_px: 20,
+        owner: None,
+    }
+}
+
+/// Of this process, in MB.
+fn memory() -> i64 {
+    let status = std::fs::read_to_string("/proc/self/statm").unwrap();
+    let pages: i64 = status.split(' ').nth(1).unwrap().parse().unwrap();
+    pages * 4096 / 1_000_000
 }
 
 /// Ghostty alone, without frames.
@@ -228,6 +324,14 @@ fn snapshot(output: &[u8]) {
 fn open(output: &[u8]) -> (Terminal, Sender<TerminalOutput>) {
     let (sender, receiver) = channel(64);
     let terminal = Terminal::start(receiver, |_| {}, CursorDefaults::default());
+    let snapshot = TerminalOutput::Snapshot(sent(output).into());
+    sender.blocking_send(snapshot).unwrap();
+    wait(&terminal, |frame| frame.status == Status::Live);
+    (terminal, sender)
+}
+
+/// What the server sends after this output.
+fn sent(output: &[u8]) -> Vec<u8> {
     let options = TerminalOptions {
         cols: COLUMNS,
         rows: ROWS,
@@ -237,11 +341,7 @@ fn open(output: &[u8]) -> (Terminal, Sender<TerminalOutput>) {
     full.set_scrollback_max_bytes(Some(SCROLLBACK)).unwrap();
     full.set_scrollback_max_lines(None).unwrap();
     full.vt_write(output);
-    let snapshot = ghostty_vt::snapshot::encode(&full).unwrap().to_vec();
-    let snapshot = TerminalOutput::Snapshot(snapshot.into());
-    sender.blocking_send(snapshot).unwrap();
-    wait(&terminal, |frame| frame.status == Status::Live);
-    (terminal, sender)
+    ghostty_vt::snapshot::encode(&full).unwrap().to_vec()
 }
 
 fn plain_log(size: usize) -> Vec<u8> {
