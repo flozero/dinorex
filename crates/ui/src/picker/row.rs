@@ -3,7 +3,7 @@
 use super::search::{Marks, Place};
 use super::state::RowId;
 use super::{Item, ItemIcon, Mode, Picker, Sizes};
-use crate::{Icon, TextRole, Theme, Typography, fading_text, text_width, tile_deck};
+use crate::{Icon, TextRole, Theme, Typography, attention_dot, fading_text, text_width, tile_deck};
 use gpui::{
     AnyElement, ClickEvent, Context, Div, ElementId, Hsla, MouseMoveEvent, Pixels, SharedString,
     Svg, Window, div, prelude::*, px,
@@ -70,6 +70,7 @@ impl Picker {
             .child(start_of_row(start, self.sizes(), colors, window, cx))
             .children(icon_after_tick(&item, state.has_ticks(), colors))
             .child(texts(&item, marks, colors))
+            .children(item.marked.then(|| attention_dot(cx).bg(colors.mark)))
             .children(item.detail.map(|detail| quiet(detail, colors)))
             .children(shortcut.map(|keys| quiet(keys, colors)))
             .children(checks_on_right.then(|| Icon::Check.view(ICON).text_color(colors.text)))
@@ -182,7 +183,11 @@ impl Picker {
         } else {
             px(0.)
         };
-        sizes.title_after_icon + texts + ends + chevron + sizes.row_padding
+        let start = match item.icon {
+            Some(ItemIcon::Program(_)) => sizes.title_after_tile,
+            _ => sizes.title_after_icon,
+        };
+        start + texts + ends + chevron + sizes.row_padding
     }
 }
 
@@ -193,6 +198,10 @@ fn start_of_row(
     window: &Window,
     cx: &Context<Picker>,
 ) -> Div {
+    let title_x = match start {
+        Start::Icon(ItemIcon::Program(_)) => sizes.title_after_tile,
+        _ => sizes.title_after_icon,
+    };
     let icon = |icon: Icon, color| icon.view(ICON).text_color(color).into_any_element();
     let content = match start {
         Start::Nothing => return div().hidden(),
@@ -205,7 +214,7 @@ fn start_of_row(
         Start::Tick(ticked) => Some(tick(ticked, colors, window).into_any_element()),
     };
     // The gap of the row is after it.
-    let width = sizes.title_after_icon - sizes.row_padding - GAP;
+    let width = title_x - sizes.row_padding - GAP;
     div().flex().flex_none().w(width).children(content)
 }
 

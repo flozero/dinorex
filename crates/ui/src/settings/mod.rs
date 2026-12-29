@@ -39,6 +39,25 @@ pub use value::{Choice, Stored};
 use gpui::{App, Global, Pixels, SharedString, px};
 use std::time::Duration;
 
+/// What happens when a program gets a status.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StatusAlerts {
+    /// On the tabs and in Activity. Without it, nothing else happens either.
+    pub shown: bool,
+    pub notifies: bool,
+    pub sound: Sound,
+}
+
+impl StatusAlerts {
+    const fn with(sound: Sound) -> Self {
+        Self {
+            shown: true,
+            notifies: true,
+            sound,
+        }
+    }
+}
+
 /// Where each default comes from is in the [`list`]. The fields that are not there are values of
 /// the interface that the user does not choose.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,7 +83,7 @@ pub struct Settings {
     pub toolbar_placement: ToolbarPlacement,
     /// Tabs share the whole bar instead of stopping at their largest width.
     pub tabs_fill_space: bool,
-    /// Pane icons shown by one tab, 1 to 5.
+    /// Pane icons shown by one tab, 0 to 5.
     pub tab_icon_count: usize,
     pub scroll_blocked_message: bool,
     pub sidebar_width: Pixels,
@@ -92,9 +111,27 @@ pub struct Settings {
     /// How long a notice stays. Errors stay until they are closed.
     pub notice_duration: Duration,
     pub warning_duration: Duration,
+    /// The dots of the tabs, and Activity.
+    pub tab_activity: bool,
+    /// Activity also has the programs that say that they do nothing.
+    pub idle_in_activity: bool,
+    pub activity_grouping: ActivityGrouping,
+    /// The desktop shows the statuses, while another app is in front.
+    pub system_notifications: bool,
+    /// Programs can ask for a notification.
+    pub program_notifications: bool,
+    pub sounds: bool,
+    /// From 0 to 1.
+    pub sound_volume: f32,
+    pub when_working: StatusAlerts,
+    pub when_blocked: StatusAlerts,
+    pub when_failed: StatusAlerts,
+    pub when_done: StatusAlerts,
     /// A shorter loss of the connection does not show.
     pub connection_grace: Duration,
 
+    /// Sessions, panes and activity are in one list, whatever opens it.
+    pub one_switcher: bool,
     /// Ctrl+J and Ctrl+K move in the lists that have a search field.
     pub vim_motions_in_lists: bool,
     /// After the first key of a sequence, shows what can come next.
@@ -195,8 +232,23 @@ impl Default for Settings {
             notice_position: NoticePosition::default(),
             notice_duration: Duration::from_secs(5),
             warning_duration: Duration::from_secs(10),
+            tab_activity: true,
+            idle_in_activity: false,
+            activity_grouping: ActivityGrouping::default(),
+            system_notifications: true,
+            program_notifications: true,
+            sounds: true,
+            sound_volume: 0.6,
+            when_working: StatusAlerts {
+                notifies: false,
+                ..StatusAlerts::with(Sound::None)
+            },
+            when_blocked: StatusAlerts::with(Sound::Attention),
+            when_failed: StatusAlerts::with(Sound::Error),
+            when_done: StatusAlerts::with(Sound::Success),
             connection_grace: Duration::from_millis(700),
 
+            one_switcher: false,
             vim_motions_in_lists: true,
             sequence_hints: true,
             sequence_hint_delay: Duration::from_millis(500),

@@ -125,6 +125,26 @@ choices! {
         BottomRight = "bottom_right", "Bottom right";
     }
 
+    /// How the list of Activity is sorted.
+    pub enum ActivityGrouping {
+        #[default]
+        Priority = "priority", "What needs you first";
+        Session = "session", "By session";
+    }
+
+    /// The sound of a status. The desktop's sound theme has the files.
+    pub enum Sound {
+        #[default]
+        None = "none", "No sound";
+        Attention = "attention", "Attention";
+        Warning = "warning", "Warning";
+        Error = "error", "Error";
+        Success = "success", "Success";
+        Ready = "ready", "Ready";
+        Loading = "loading", "Loading";
+        Tap = "tap", "Tap";
+    }
+
     /// Which of the bold and italic text of programs is drawn that way.
     pub enum FontStyles {
         #[default]

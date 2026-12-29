@@ -1,7 +1,7 @@
 //! The other pages. Most of them come later.
 
 use super::{Control, Page, Section, choice, choices, field, number, range, setting, switch};
-use crate::settings::{Density, NoticePosition};
+use crate::settings::{ActivityGrouping, Density, NoticePosition, Sound};
 
 pub const SECTIONS: &[Section] = &[
     Section {
@@ -45,69 +45,167 @@ pub const SECTIONS: &[Section] = &[
         settings: &[
             switch(
                 "notifications.activity.animate_blocked",
-                "Move the title of blocked tabs",
+                "Move blocked tabs",
             )
-            .about("The message of a program that waits for you scrolls on its tab.")
+            .about("When a program needs you, its icon jumps and its message scrolls.")
             .words("animate bounce attention")
             .feature("program-activity-animate-blocked-tabs")
             .ready(field!(scroll_blocked_message)),
             switch("notifications.activity.tab_activity", "Show it on tabs")
+                .about("Without it, there is no list of the activity either.")
                 .words("dots progress badge")
                 .feature("program-activity-show-activity-in-tabs")
-                .checked("the changelog of the Mac app"),
+                .checked("the changelog of the Mac app")
+                .ready(field!(tab_activity)),
+            choices(
+                "notifications.activity.grouping",
+                "Order of the list",
+                ActivityGrouping::CHOICES,
+            )
+            .words("activity priority session group sort")
+            .ready(field!(activity_grouping)),
             switch(
                 "notifications.activity.idle_in_activity",
                 "Keep idle programs in the list",
             )
             .words("filter activity")
             .feature("program-activity-include-idle-processes-in-activity")
-            .checked("the changelog of the Mac app"),
+            .ready(field!(idle_in_activity)),
             switch(
                 "notifications.activity.system_notifications",
-                "System notifications",
+                "Desktop notifications",
             )
-            .words("desktop alert")
-            .feature("program-activity-show-system-notifications"),
+            .about("What programs do while you use another app.")
+            .words("system alert")
+            .feature("program-activity-show-system-notifications")
+            .ready(field!(system_notifications)),
             switch("notifications.activity.dock_badge", "Count on the icon")
                 .words("badge dock")
                 .feature("program-activity-badge-dock-icon")
-                .checked("the changelog of the Windows app"),
+                .checked("the changelog of the Windows app")
+                .later(5),
             switch("notifications.activity.sounds", "Sounds")
                 .words("play audio")
-                .feature("program-activity-play-sounds"),
+                .feature("program-activity-play-sounds")
+                .ready(field!(sounds)),
             setting(
                 "notifications.activity.sound_volume",
                 "Volume",
                 Control::Share,
             )
             .words("sound loud")
-            .feature("program-activity-sound-volume"),
-            switch(
-                "notifications.activity.status_working",
-                "When a program works",
-            )
-            .feature("program-activity-working"),
-            switch(
-                "notifications.activity.status_blocked",
-                "When a program waits for you",
-            )
-            .feature("program-activity-blocked"),
-            switch(
-                "notifications.activity.status_error",
-                "When a program fails",
-            )
-            .feature("program-activity-error"),
-            switch(
-                "notifications.activity.status_done",
-                "When a program finishes",
-            )
-            .feature("program-activity-done"),
+            .feature("program-activity-sound-volume")
+            .ready(field!(sound_volume)),
             switch(
                 "notifications.macos.terminal_notifications",
                 "Notifications of programs",
             )
+            .about("Programs can ask for one themselves.")
             .words("osc 9 777")
-            .feature("system-notifications-terminal-notifications"),
+            .feature("system-notifications-terminal-notifications")
+            .ready(field!(program_notifications)),
+        ],
+    },
+    Section {
+        page: Page::Notifications,
+        title: "When a program waits for you",
+        settings: &[
+            switch("notifications.activity.status_blocked", "Show it")
+                .words("status blocked")
+                .feature("program-activity-blocked")
+                .checked("the changelog of the Mac app")
+                .ready(field!(when_blocked.shown)),
+            switch(
+                "notifications.activity.status_blocked.notifications",
+                "Notification",
+            )
+            .words("status blocked desktop")
+            .ready(field!(when_blocked.notifies)),
+            choices(
+                "notifications.activity.status_blocked.sound",
+                "Sound",
+                Sound::CHOICES,
+            )
+            .words("status blocked play")
+            .ready(field!(when_blocked.sound)),
+        ],
+    },
+    Section {
+        page: Page::Notifications,
+        title: "When a program fails",
+        settings: &[
+            switch("notifications.activity.status_error", "Show it")
+                .words("status error")
+                .feature("program-activity-error")
+                .checked("the changelog of the Mac app")
+                .ready(field!(when_failed.shown)),
+            switch(
+                "notifications.activity.status_error.notifications",
+                "Notification",
+            )
+            .words("status error desktop")
+            .ready(field!(when_failed.notifies)),
+            choices(
+                "notifications.activity.status_error.sound",
+                "Sound",
+                Sound::CHOICES,
+            )
+            .words("status error play")
+            .ready(field!(when_failed.sound)),
+        ],
+    },
+    Section {
+        page: Page::Notifications,
+        title: "When a program finishes",
+        settings: &[
+            switch("notifications.activity.status_done", "Show it")
+                .words("status done")
+                .feature("program-activity-done")
+                .checked("the changelog of the Mac app")
+                .ready(field!(when_done.shown)),
+            switch(
+                "notifications.activity.status_done.notifications",
+                "Notification",
+            )
+            .words("status done desktop")
+            .ready(field!(when_done.notifies)),
+            choices(
+                "notifications.activity.status_done.sound",
+                "Sound",
+                Sound::CHOICES,
+            )
+            .words("status done play")
+            .ready(field!(when_done.sound)),
+        ],
+    },
+    Section {
+        page: Page::Notifications,
+        title: "When a program works",
+        settings: &[
+            switch("notifications.activity.status_working", "Show it")
+                .words("status working")
+                .feature("program-activity-working")
+                .checked("the changelog of the Mac app")
+                .ready(field!(when_working.shown)),
+            switch(
+                "notifications.activity.status_working.notifications",
+                "Notification",
+            )
+            .words("status working desktop")
+            .ready(field!(when_working.notifies)),
+            choices(
+                "notifications.activity.status_working.sound",
+                "Sound",
+                Sound::CHOICES,
+            )
+            .words("status working play")
+            .ready(field!(when_working.sound)),
+        ],
+    },
+    Section {
+        page: Page::Notifications,
+        title: "Tailscale",
+        settings: &[
             switch(
                 "notifications.tailscale.approval",
                 "A device waits for approval",
@@ -237,9 +335,11 @@ pub const SECTIONS: &[Section] = &[
                 "developer.experimental.new_quick_switcher",
                 "One list for everything",
             )
+            .about("Changing the session and Activity open Go to Anything.")
             .words("switcher goto")
             .feature("experimental-features-new-quick-switcher")
-            .later(2),
+            .checked("the changelog of the Mac app")
+            .ready(field!(one_switcher)),
             switch(
                 "developer.experimental.microphone",
                 "Microphone of other devices",
