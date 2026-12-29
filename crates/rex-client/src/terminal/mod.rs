@@ -34,7 +34,7 @@ pub enum TerminalOutput {
     Reconnecting,
     /// The stream goes on where it stopped. Nothing is missing.
     Resumed,
-    /// The last part. `None`: the block was closed.
+    /// The last part. `None`: the block was closed. `Error::Closed`: `Rex::close` was called.
     Ended(Option<Error>),
 }
 
@@ -66,7 +66,8 @@ pub struct TerminalStream {
 }
 
 impl TerminalStream {
-    /// Waits for the next part. Works on any executor. `None` after `Ended`.
+    /// Waits for the next part. Works on any executor. `None` after `Ended`, or
+    /// when the last `Rex` was dropped.
     pub async fn recv(&mut self) -> Option<TerminalOutput> {
         self.receiver.recv().await
     }
