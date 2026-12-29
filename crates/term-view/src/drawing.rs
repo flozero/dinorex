@@ -61,7 +61,8 @@ impl TerminalView {
 
         let scene = self.scene(frame, now, window, cx);
         self.update_blink(window, cx);
-        if self.scrollbar.is_fading(now) || scene.flash.is_some() || self.cursor_glide.is_moving() {
+        let moves = self.scrollbar.is_fading(now) || self.cursor_glide.is_moving(now);
+        if moves || scene.flash.is_some() {
             window.request_animation_frame();
         }
         Prepared {
