@@ -146,9 +146,11 @@ impl Themes {
             return TerminalColors::default_for(dark).clone();
         };
         let mut colors = theme.colors.clone();
-        if has_extended {
-            colors.others = Some(Arc::new(extended::extended(&colors, &theme.given)));
-        }
+        let others = match has_extended {
+            true => extended::extended(&colors, &theme.given),
+            false => extended::usual(&theme.given),
+        };
+        colors.others = Some(Arc::new(others));
         colors
     }
 }
