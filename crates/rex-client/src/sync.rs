@@ -122,6 +122,20 @@ pub(crate) fn attach(shared: &Arc<Shared>, control: &Control, session: SessionId
     });
 }
 
+/// Reads the sessions again, in case one was missed. Events keep them right in normal times.
+pub(crate) async fn read_again(shared: &Arc<Shared>, control: &Control) {
+    let list = control.call("session.list", &json!({})).await;
+    match list.and_then(|answer| parse::<SessionList>("session.list", answer.payload)) {
+        Ok(list) => {
+            for info in list.sessions {
+                shared.model().add_session(&info.session_id);
+                attach(shared, control, info.session_id);
+            }
+        }
+        Err(error) => log::info!("could not read the sessions: {error}"),
+    }
+}
+
 fn read_statuses(shared: &Arc<Shared>, control: &Control, view: Session) {
     for block in view.blocks() {
         if block.is_terminal() {

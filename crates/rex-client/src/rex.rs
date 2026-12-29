@@ -16,6 +16,7 @@ use crate::chain::Step;
 use crate::outbox::Task;
 use crate::shared::{Shared, Update};
 use crate::state::State;
+use crate::sync::read_again;
 use crate::{Error, Result, connection, outbox};
 
 /// The API revision this client is written for.
@@ -111,6 +112,17 @@ impl Rex {
     /// Tries to connect now instead of at the next attempt.
     pub fn retry_now(&self) {
         self.shared.retry.notify_one();
+    }
+
+    /// Reads every session again, or tries to connect now.
+    pub fn refresh(&self) {
+        let shared = self.shared.clone();
+        self.shared.runtime.spawn(async move {
+            match shared.link() {
+                Ok(link) => read_again(&shared, &link.control).await,
+                Err(_) => shared.retry.notify_one(),
+            }
+        });
     }
 
     /// Leaves the server: our blocks go to the other clients at once. Waits half a second at
