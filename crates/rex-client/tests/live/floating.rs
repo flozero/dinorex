@@ -169,3 +169,52 @@ fn the_last_visible_panes_are_not_minimized() {
     });
     assert_eq!(refused, "session.set_layer_state");
 }
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_floating_layer_fills_the_layout() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    let rex = &client.rex;
+    let cat = BlockSpec::command(&["cat"]);
+    let (id, last) = client.session("work", &cat);
+    let settled = || {
+        client.wait("the end", |state| state.session(&id).unwrap().settled);
+        client.view(&id)
+    };
+    rex.new_window(&id, &cat, false).unwrap();
+    let tab = settled().windows[0].id.clone();
+    rex.label_window(&id, &tab, "mine").unwrap();
+    for at in [0.1, 0.2, 0.3] {
+        let bounds = rect(at, at, 0.5, 0.5);
+        rex.new_floating(&id, &tab, &cat, bounds, true).unwrap();
+    }
+    rex.split(&id, &beside(&block_at(&settled(), 0, 3)))
+        .unwrap();
+    rex.minimize_layer(&id, &floating(&settled(), 0)).unwrap();
+    rex.close_block(&id, &last, Duration::ZERO).unwrap();
+    let old = settled().windows[0].clone();
+    assert!(old.tiled().is_none_or(|layer| layer.layout.is_none()));
+
+    rex.fill_layout(&id, &tab).unwrap();
+    let view = settled();
+    assert_eq!(view.windows.len(), 2);
+    let new = &view.windows[0];
+    assert_eq!(new.label, "mine");
+    assert_eq!(new.focused_block, old.focused_block);
+    let blocks = |layer: &Layer| {
+        let layout = layer.layout.as_ref().unwrap();
+        layout.blocks().into_iter().cloned().collect::<Vec<_>>()
+    };
+    let shape = |layer: &Layer| (blocks(layer), layer.bounds, layer.is_minimized());
+    let mut floats: Vec<_> = old.floating().map(shape).collect();
+    assert_eq!(
+        floats.iter().filter(|(.., minimized)| *minimized).count(),
+        1
+    );
+    let front = floats.iter().rposition(|(.., minimized)| !minimized);
+    let (front, ..) = floats.remove(front.unwrap());
+    assert_eq!(front.len(), 2, "with its split");
+    assert_eq!(blocks(new.tiled().unwrap()), front);
+    assert_eq!(new.floating().map(shape).collect::<Vec<_>>(), floats);
+}

@@ -10,6 +10,7 @@ mod closing;
 mod emptied;
 pub mod kinds;
 mod known_programs;
+mod layouts;
 mod link;
 mod marks;
 mod news;
@@ -63,6 +64,7 @@ pub struct Core {
     link: link::Link,
     emptied: emptied::Emptied,
     splits: balance::Splits,
+    layouts: layouts::Layouts,
     /// The last ones at the end. For Undo Close.
     closed: Vec<Closed>,
     /// The tabs created here that the server has not answered for.
@@ -140,6 +142,7 @@ impl Core {
             link: Default::default(),
             emptied: Default::default(),
             splits: Default::default(),
+            layouts: Default::default(),
             closed: Default::default(),
             created: Default::default(),
             first_ids: Default::default(),
