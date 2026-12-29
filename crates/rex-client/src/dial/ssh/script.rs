@@ -6,6 +6,8 @@
 
 use serde::Deserialize;
 
+use crate::address::is_plain_path;
+
 /// The places inside the app of a Mac are a guess.
 pub(super) const FIND_REX: &str = r#"
 PATH="$PATH:$HOME/.local/bin"
@@ -75,7 +77,7 @@ pub(in crate::dial) fn socket(status: &str) -> Option<String> {
     std::iter::once(status.endpoint)
         .chain(listeners)
         .find_map(|endpoint| Some(endpoint.strip_prefix("unix://")?.to_owned()))
-        .filter(|path| path.starts_with('/') && !path.chars().any(char::is_control))
+        .filter(|path| is_plain_path(path))
 }
 
 #[cfg(test)]
@@ -102,7 +104,9 @@ mod tests {
         let web =
             r#"{"endpoint":"http://0.0.0.0:7297","listeners":[{"endpoint":"unix:///b.sock"}]}"#;
         assert_eq!(found(web), path("/b.sock"));
-        let bad = r#"{"endpoint":"unix:///a\n.sock"}"#;
-        assert_eq!(found(bad), Some(Said::Server(None)));
+        for bad in [r"a\n", "a${HOME}", "%d", "a:b", "$(id)", r"a\\b"] {
+            let bad = format!(r#"{{"endpoint":"unix:///{bad}"}}"#);
+            assert_eq!(found(&bad), Some(Said::Server(None)), "{bad}");
+        }
     }
 }

@@ -210,7 +210,7 @@ fn web(secure: Option<bool>, text: &str) -> Result<WebAddress> {
 
 fn ssh(text: &str) -> Result<SshAddress> {
     let (place, path) = split_path(text);
-    if path.chars().any(char::is_control) {
+    if !path.is_empty() && !is_plain_path(path) {
         return Err(AddressError::Path);
     }
     let (user, host, port) = place_of(place)?;
@@ -225,6 +225,13 @@ fn ssh(text: &str) -> Result<SshAddress> {
         port,
         socket: (path.len() > 1).then(|| path.to_owned()),
     })
+}
+
+/// Whether `ssh` carries this path as it is. It puts variables and names of this computer in place
+/// of `${A}` and `%d`, even when the path comes from another one.
+pub(crate) fn is_plain_path(path: &str) -> bool {
+    let is_plain = |c: char| c.is_alphanumeric() || "/._-+=@, ".contains(c);
+    path.starts_with('/') && path.chars().all(is_plain)
 }
 
 fn plugin(scheme: &str, rest: &str) -> Result<Address> {
@@ -357,6 +364,9 @@ mod tests {
             "ssh://box%h",
             "ssh://box\n",
             "ssh://box/a\nb",
+            "ssh://box/run/${HOME}.sock",
+            "ssh://box/run/%d.sock",
+            "ssh://box/run/a:b.sock",
             "ssh://",
             "ssh://@box",
             "-S",

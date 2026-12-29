@@ -2,7 +2,7 @@
 //! settings, agent or Rex server.
 
 use std::net::{TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
@@ -104,12 +104,7 @@ impl Host {
     }
 
     fn program(&self, name: &str, text: &str) {
-        let first = match text.starts_with("#!") {
-            true => "",
-            false => "#!/bin/sh\n",
-        };
-        let path = self.write(name, &format!("{first}{text}\n"));
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        self.server.program(name, text);
     }
 
     fn open(&mut self) {
@@ -323,4 +318,27 @@ fn what_ssh_prints_is_shown_while_it_waits() {
     let start = Instant::now();
     client.rex.close();
     assert!(start.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+#[ignore = "needs rex and sshd"]
+fn the_path_that_the_other_computer_gives_reads_nothing_here() {
+    // `ssh` puts variables of this computer in the paths that it carries.
+    let status = r#"echo '{"endpoint":"unix://FOLDER/run/${DINOREX_TEST_VALUE}"}'"#;
+    let host = Host::start(None);
+    let folder = host.folder().display().to_string();
+    host.program("bin/rex", &status.replace("FOLDER", &folder));
+    host.program(
+        "ssh",
+        &format!("DINOREX_TEST_VALUE=made-up exec /usr/bin/ssh -F {folder}/ssh_config \"$@\""),
+    );
+    let told = UnixListener::bind(host.folder().join("run/made-up")).unwrap();
+    told.set_nonblocking(true).unwrap();
+    let client = Client::start(host.options("ssh://studio"));
+    let_in(&client);
+    client.wait("the refusal", |state| {
+        matches!(state.connection, ConnectionState::Reconnecting { .. })
+    });
+    sleep(Duration::from_millis(500));
+    assert!(told.accept().is_err(), "the value left this computer");
 }

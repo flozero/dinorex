@@ -179,11 +179,8 @@ impl Ssh {
             .folder
             .path()
             .join(format!("rex{}", running.sockets));
-        let forward = format!(
-            "{}:{}",
-            here.display(),
-            there.replace('\\', "\\\\").replace(':', "\\:")
-        );
+        // Both are plain paths: see `is_plain_path`.
+        let forward = format!("{}:{there}", here.display());
         let mut command = Command::new(&self.programs.ssh);
         command
             // It only talks to the first one: no settings, and the name does not count.

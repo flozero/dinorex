@@ -95,10 +95,7 @@ impl Plugin {
     /// The socket of the server, on its computer.
     async fn find(&self, shared: &Arc<Shared>) -> Result<String> {
         let args = ["--timeout", PATIENCE, "server", "status", "--json"];
-        let found = socket(&self.output(&args, shared).await?);
-        // The command would read the colon as the end of the path.
-        let found = found.filter(|path| !path.contains(':'));
-        found.ok_or(Error::Unreachable(
+        socket(&self.output(&args, shared).await?).ok_or(Error::Unreachable(
             "this server has no socket to use".into(),
         ))
     }
