@@ -56,6 +56,11 @@ pub struct Surfaces {
     pub popup: Hsla,
     pub popup_field: Hsla,
     pub popup_divider: Hsla,
+    /// The card that asks a question, and its thin edge.
+    pub card: Hsla,
+    pub card_edge: Hsla,
+    pub notice: Hsla,
+    pub notice_edge: Hsla,
     /// The selected row of a popup.
     pub selection: Hsla,
     pub on_selection: Hsla,
@@ -183,6 +188,10 @@ impl Surfaces {
             popup: palette.surface_raised,
             popup_field: palette.content.opacity(0.05),
             popup_divider: palette.stroke_subtle,
+            card: palette.surface_raised,
+            card_edge: palette.stroke,
+            notice: palette.surface_raised,
+            notice_edge: palette.stroke,
             selection,
             on_selection: most_readable(selection, [palette.accent_on_solid, white()]),
         }
@@ -209,6 +218,10 @@ impl Surfaces {
             popup: hex(0x2b2b29),
             popup_field: hex(0x323230),
             popup_divider: light_line(0.08),
+            card: hex(0x464644),
+            card_edge: hex(0x6a6a68),
+            notice: hex(0x212121),
+            notice_edge: hex(0x4c4c4c),
             selection: hex(0x1359bc),
             on_selection: white(),
             ..Self::dark(palette)
@@ -238,6 +251,10 @@ impl Surfaces {
             popup: palette.surface_raised,
             popup_field: palette.content.opacity(0.05),
             popup_divider: palette.stroke_subtle,
+            card: hex(0xf5f7f6),
+            card_edge: dark_line(0.14),
+            notice: hex(0xfbfaf8),
+            notice_edge: dark_line(0.14),
             selection: palette.accent_solid,
             on_selection: palette.accent_on_solid,
         }

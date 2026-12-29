@@ -63,6 +63,18 @@ pub enum ConfirmClose {
     Always,
 }
 
+/// Where notices show in the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NoticePosition {
+    TopLeft,
+    TopCenter,
+    TopRight,
+    BottomLeft,
+    BottomCenter,
+    #[default]
+    BottomRight,
+}
+
 /// Values marked "guess" have no public default: check them against the Mac app.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -92,7 +104,18 @@ pub struct Settings {
     pub autobalance_splits: bool,
     pub focus_follows_mouse: bool,
     pub confirm_close: ConfirmClose,
+    /// How long a program has "just finished", for the question before closing.
+    pub just_finished_limit: Duration, // guess
     pub undo_close_limit: Duration, // guess
+    /// Closes a session with its last tab, instead of keeping it empty.
+    pub close_empty_sessions: bool, // guess
+
+    pub notice_position: NoticePosition,
+    /// How long a notice stays. Errors stay until they are closed.
+    pub notice_duration: Duration, // guess
+    pub warning_duration: Duration, // guess
+    /// A shorter loss of the connection does not show.
+    pub connection_grace: Duration, // guess
 
     pub terminal_font: SharedString,
     pub terminal_font_size: Pixels,
@@ -125,7 +148,14 @@ impl Default for Settings {
             autobalance_splits: true,
             focus_follows_mouse: false,
             confirm_close: ConfirmClose::default(),
+            just_finished_limit: Duration::from_secs(60),
             undo_close_limit: Duration::from_secs(60),
+            close_empty_sessions: true,
+
+            notice_position: NoticePosition::default(),
+            notice_duration: Duration::from_secs(5),
+            warning_duration: Duration::from_secs(10),
+            connection_grace: Duration::from_millis(700),
 
             terminal_font: "JetBrains Mono".into(),
             terminal_font_size: px(13.),
@@ -136,6 +166,20 @@ impl Default for Settings {
 }
 
 impl Global for Settings {}
+
+impl NoticePosition {
+    /// The corner or edge, from (0, 0) at the top left to (1, 1) at the bottom right.
+    pub fn anchor(self) -> (f32, f32) {
+        match self {
+            Self::TopLeft => (0., 0.),
+            Self::TopCenter => (0.5, 0.),
+            Self::TopRight => (1., 0.),
+            Self::BottomLeft => (0., 1.),
+            Self::BottomCenter => (0.5, 1.),
+            Self::BottomRight => (1., 1.),
+        }
+    }
+}
 
 impl ToolbarPlacement {
     /// Whether the tabs are in a sidebar.

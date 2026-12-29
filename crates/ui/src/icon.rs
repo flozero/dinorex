@@ -51,11 +51,14 @@ svg_set! { Icon in "icons" {
     Close => "x",
     Command => "command",
     Done => "circle-check",
+    DoneFilled => "circle-check-filled",
     Filter => "filter-circle",
     Float => "float",
     Globe => "globe",
     HostPlus => "globe-plus",
+    GoToFilled => "circle-arrow-right-filled",
     Info => "info",
+    InfoFilled => "circle-info-filled",
     Laptop => "laptop",
     Minus => "minus",
     Move => "move",
@@ -76,6 +79,7 @@ svg_set! { Icon in "icons" {
     SplitRight => "split-right",
     Terminal => "square-terminal",
     Warning => "triangle-alert",
+    WarningFilled => "triangle-alert-filled",
     Zoom => "zoom",
 }}
 
