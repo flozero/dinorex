@@ -70,6 +70,23 @@ impl<Id: Copy + PartialEq> WindowList<Id> {
         self.normal().next_back().map(|(id, _)| *id)
     }
 
+    /// The window used last that can show any tab.
+    pub fn last_with_tabs(&self) -> Option<Id> {
+        let mut newest_first = self.normal().rev();
+        let found = newest_first.find(|(_, memory)| !memory.only_tab);
+        found.map(|(id, _)| *id)
+    }
+
+    /// Where a tab of this session belongs, when it is not in any window with tabs: the window
+    /// made for it, or the panel of the Quick Terminal.
+    pub fn home(&self, session: &str, tab: Option<&str>) -> Option<Id> {
+        tab.and_then(|tab| self.holder(tab)).or_else(|| {
+            let quick = self.quick()?;
+            let shown = self.memory(quick)?.session.as_deref();
+            (shown == Some(session)).then_some(quick)
+        })
+    }
+
     /// The panel of the Quick Terminal.
     pub fn quick(&self) -> Option<Id> {
         let mut windows = self.open.iter();
@@ -204,6 +221,10 @@ mod tests {
         };
         windows.set(3, alone);
         assert_eq!(windows.holder("a1"), Some(3));
+        assert_eq!(windows.last(), Some(3));
+        assert_eq!(windows.last_with_tabs(), Some(2));
+        assert_eq!(windows.home("a", Some("a1")), Some(3));
+        assert_eq!(windows.home("a", Some("a2")), None);
         windows.close(3, Instant::now());
         assert_eq!(windows.holder("a1"), None);
     }
@@ -219,6 +240,8 @@ mod tests {
         windows.set(1, quick);
         assert_eq!((windows.last_normal(), windows.last()), (None, Some(1)));
         assert_eq!((windows.count(), windows.holder("q1")), (0, Some(1)));
+        assert_eq!(windows.home("q", Some("q2")), Some(1));
+        assert_eq!(windows.home("a", Some("a1")), None);
         windows.close(1, Instant::now());
         assert_eq!(windows.to_restore(), [showing("a", "a1")]);
 

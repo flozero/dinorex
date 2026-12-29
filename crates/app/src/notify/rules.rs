@@ -2,7 +2,7 @@
 
 use crate::core::{Kind, Report, What};
 use dinorex_ui::{Settings, Sound, StatusAlerts};
-use std::collections::VecDeque;
+use rex_client::BlockId;
 use std::time::{Duration, Instant};
 
 /// Where the user is, when the news comes.
@@ -91,22 +91,20 @@ pub fn sentence(name: &str, report: &Report) -> String {
     }
 }
 
-/// Counts the notifications, to put the ones of a crowd together.
+/// Counts the panes with a new notification, to put the ones of a crowd together.
 #[derive(Default)]
-pub struct Crowd(VecDeque<Instant>);
+pub struct Crowd(Vec<(Instant, BlockId)>);
 
 impl Crowd {
     /// More than this many in this time are one notification.
     const MOST: usize = 3;
     const TIME: Duration = Duration::from_secs(5);
 
-    /// Whether this one is part of a crowd.
-    pub fn joins(&mut self, now: Instant) -> bool {
-        let is_old = |at: &Instant| now.duration_since(*at) >= Self::TIME;
-        while self.0.front().is_some_and(is_old) {
-            self.0.pop_front();
-        }
-        self.0.push_back(now);
+    /// Whether the one of this pane is part of a crowd.
+    pub fn joins(&mut self, pane: &BlockId, now: Instant) -> bool {
+        self.0
+            .retain(|(at, other)| now.duration_since(*at) < Self::TIME && other != pane);
+        self.0.push((now, pane.clone()));
         self.0.len() > Self::MOST
     }
 }
@@ -210,8 +208,9 @@ mod tests {
     fn many_at_once_are_one() {
         let start = Instant::now();
         let mut crowd = Crowd::default();
-        let joins: Vec<_> = (0..5).map(|_| crowd.joins(start)).collect();
-        assert_eq!(joins, [false, false, false, true, true]);
-        assert!(!crowd.joins(start + Crowd::TIME));
+        let panes = ["a", "a", "b", "a", "c", "d", "e"].map(BlockId::new);
+        let joins: Vec<_> = panes.iter().map(|pane| crowd.joins(pane, start)).collect();
+        assert_eq!(joins, [false, false, false, false, false, true, true]);
+        assert!(!crowd.joins(&panes[0], start + Crowd::TIME));
     }
 }

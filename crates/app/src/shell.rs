@@ -71,20 +71,31 @@ pub fn open_window(
     }
 }
 
-/// Shows a notice in the window used last.
+/// Shows a notice in the window in front, else in the one used last.
 pub fn notify(notice: Notice, cx: &mut App) {
     // That window may be in the middle of an update.
     cx.defer(move |cx| {
-        let window = windows::last(cx).and_then(|window| window.downcast::<Shell>());
-        if let Some(window) = window {
+        let last = |cx: &mut App| {
+            let shell = windows::last(cx)?.downcast::<Shell>()?;
             // It fails only when the window has just closed.
-            let _ = window.update(cx, |shell, _, cx| {
-                shell
-                    .workspace
-                    .update(cx, |workspace, cx| workspace.notify(notice, cx))
-            });
+            Some(shell.read(cx).ok()?.workspace.clone())
+        };
+        if let Some(workspace) = windows::front(cx).or_else(|| last(cx)) {
+            workspace.update(cx, |workspace, cx| workspace.notify(notice, cx));
         }
     });
+}
+
+/// Whether a notice on this topic is still there, in any window.
+pub fn has_notice(topic: &str, cx: &App) -> bool {
+    let mut shells = cx.windows().into_iter().filter_map(|window| {
+        let shell = window.downcast::<Shell>()?;
+        shell.read(cx).ok()
+    });
+    shells.any(|shell| {
+        let notices = shell.workspace.read(cx).notices();
+        notices.read(cx).has_topic(topic)
+    })
 }
 
 /// What the notices on this topic said is over, in every window.
