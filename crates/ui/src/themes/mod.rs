@@ -29,7 +29,8 @@ use crate::color::{hue, is_dark};
 use crate::settings::files;
 use crate::{ColorScheme, Settings, TerminalColors, Theme};
 use futures::StreamExt;
-use gpui::{App, Global, SharedString};
+use gpui::{App, AppContext, Global, SharedString};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -201,6 +202,25 @@ pub fn themes_folder() -> Option<PathBuf> {
 /// The endings that are not a part of the name. Themes of Ghostty often have none.
 const ENDINGS: [&str; 5] = ["itermcolors", "conf", "theme", "ghostty", "txt"];
 
+/// In bytes. A theme has a few thousand, and the user can drop any file.
+const LARGEST: u64 = 1 << 20;
+
+fn read_text(file: &Path) -> io::Result<String> {
+    let about = std::fs::metadata(file)?;
+    if !about.is_file() {
+        return Err(io::Error::other("it is not a file"));
+    }
+    if about.len() > LARGEST {
+        return Err(io::Error::other("it is too large for a theme"));
+    }
+    std::fs::read_to_string(file)
+}
+
+fn is_iterm(file: &Path) -> bool {
+    file.extension()
+        .is_some_and(|ending| ending == "itermcolors")
+}
+
 fn read_theme(file: &Path) -> Result<ThemeFile, String> {
     let ending = file.extension().and_then(|ending| ending.to_str());
     let ending = ending.filter(|ending| ENDINGS.contains(ending));
@@ -209,11 +229,11 @@ fn read_theme(file: &Path) -> Result<ThemeFile, String> {
         None => file.file_name(),
     };
     let name = name.unwrap_or_default().to_string_lossy();
-    let text = std::fs::read_to_string(file)
+    let text = read_text(file)
         .map_err(|error| format!("The theme \"{name}\" cannot be read: {error}."))?;
-    let theme = match ending {
-        Some("itermcolors") => iterm::parse(&name, &text),
-        _ => ghostty::parse(&name, &text),
+    let theme = match is_iterm(file) {
+        true => iterm::parse(&name, &text),
+        false => ghostty::parse(&name, &text),
     };
     Ok(ThemeFile {
         file: Some(file.to_owned()),
@@ -247,8 +267,7 @@ pub fn follow_themes_folder(folder: PathBuf, cx: &mut App) {
     if let Err(error) = std::fs::create_dir_all(&folder) {
         return log::warn!("{} cannot be made: {error}", folder.display());
     }
-    follow(vec![folder.clone()], cx, move |themes| {
-        let (of_user, mistakes) = read_folder(&folder);
+    follow(folder, cx, read_folder, |themes, (of_user, mistakes)| {
         for mistake in &mistakes {
             log::warn!("{}", mistake.text);
         }
@@ -268,32 +287,39 @@ pub fn follow_omarchy_theme(folder: PathBuf, cx: &mut App) {
         return;
     }
     // `theme` in it is replaced as a whole.
-    follow(vec![folder.clone()], cx, move |themes| {
-        let text = std::fs::read_to_string(folder.join("theme/ghostty.conf"));
-        let theme = text.ok().map(|text| ghostty::parse("Omarchy", &text));
-        match theme {
-            Some(Ok(theme)) => themes.omarchy = Some(theme),
-            Some(Err(mistake)) => log::warn!("{mistake}"),
-            // Between two themes: the last one stays.
-            None => {}
-        }
+    let read = |folder: &Path| {
+        let text = read_text(&folder.join("theme/ghostty.conf")).ok()?;
+        Some(ghostty::parse("Omarchy", &text))
+    };
+    follow(folder, cx, read, |themes, theme| match theme {
+        Some(Ok(theme)) => themes.omarchy = Some(theme),
+        Some(Err(mistake)) => log::warn!("{mistake}"),
+        // Between two themes: the last one stays.
+        None => {}
     });
 }
 
-/// Reads themes now, and again each time something changes in the folders.
-fn follow(folders: Vec<PathBuf>, cx: &mut App, read: impl Fn(&mut Themes) + 'static) {
-    read(cx.global_mut::<Themes>());
-    crate::refresh_theme(cx);
-    let mut changes = match files::watch(&folders) {
+/// Reads themes now, and again in the background each time something changes in the folder.
+fn follow<T: Send + 'static>(
+    folder: PathBuf,
+    cx: &mut App,
+    read: fn(&Path) -> T,
+    keep: impl Fn(&mut Themes, T) + 'static,
+) {
+    let show = move |found: T, cx: &mut App| {
+        keep(cx.global_mut::<Themes>(), found);
+        crate::refresh_theme(cx);
+    };
+    show(read(&folder), cx);
+    let mut changes = match files::watch(std::slice::from_ref(&folder)) {
         Ok(changes) => changes,
-        Err(error) => return log::warn!("{} is not watched: {error}", folders[0].display()),
+        Err(error) => return log::warn!("{} is not watched: {error}", folder.display()),
     };
     cx.spawn(async move |cx| {
         while changes.next().await.is_some() {
-            cx.update(|cx| {
-                read(cx.global_mut::<Themes>());
-                crate::refresh_theme(cx);
-            });
+            let folder = folder.clone();
+            let found = cx.background_spawn(async move { read(&folder) }).await;
+            cx.update(|cx| show(found, cx));
         }
     })
     .detach();
@@ -391,6 +417,18 @@ mod tests {
         let names: Vec<_> = themes.iter().map(|theme| theme.name.as_str()).collect();
         assert_eq!(names, ["Mine", "v1.2"]);
         assert_eq!(mistakes.len(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn only_small_files_are_read() {
+        let folder = test_folder("large");
+        let file = std::fs::File::create(folder.join("Large")).unwrap();
+        file.set_len(LARGEST + 1).unwrap();
+        let (themes, mistakes) = read_folder(&folder);
+        assert!(themes.is_empty());
+        assert!(mistakes[0].text.contains("too large"), "{mistakes:?}");
+        assert!(read_theme(&folder).unwrap_err().contains("not a file"));
         std::fs::remove_dir_all(folder).unwrap();
     }
 }
