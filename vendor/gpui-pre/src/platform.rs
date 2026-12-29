@@ -641,6 +641,11 @@ pub trait Platform: 'static {
     fn read_from_primary(&self) -> Option<ClipboardItem>;
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     fn write_to_primary(&self, item: ClipboardItem);
+    /// HERDR (dinorex): as [`Platform::read_from_clipboard_async`], for the primary selection.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn read_from_primary_async(&self) -> Task<Option<ClipboardItem>> {
+        Task::ready(self.read_from_primary())
+    }
 
     #[cfg(target_os = "macos")]
     fn read_from_find_pasteboard(&self) -> Option<ClipboardItem>;

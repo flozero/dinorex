@@ -5,7 +5,7 @@ use std::{
 };
 
 use calloop::{LoopHandle, PostAction};
-use filedescriptor::Pipe;
+use filedescriptor::{FileDescriptor, Pipe};
 use strum::IntoEnumIterator;
 use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
@@ -20,6 +20,9 @@ pub(crate) const FILE_LIST_MIME_TYPE: &str = "text/uri-list";
 
 /// Text mime types that we'll accept from other programs.
 pub(crate) const ALLOWED_TEXT_MIME_TYPES: [&str; 2] = ["text/plain;charset=utf-8", "UTF8_STRING"];
+
+/// HERDR (dinorex): the wait for another program. It can run on any thread.
+pub(crate) type Reading = Box<dyn FnOnce() -> Option<ClipboardItem> + Send>;
 
 pub(crate) struct Clipboard {
     connection: Connection,
@@ -76,7 +79,8 @@ impl<T: ReceiveData> DataOffer<T> {
         self.mime_types.iter().any(|t| t == mime_type)
     }
 
-    fn read_bytes(&self, connection: &Connection, mime_type: &str) -> Option<Vec<u8>> {
+    /// Asks the other program to write its data in a pipe.
+    fn request(&self, connection: &Connection, mime_type: &str) -> FileDescriptor {
         let pipe = Pipe::new().unwrap();
         self.inner.receive_data(mime_type.to_string(), unsafe {
             BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
@@ -85,36 +89,38 @@ impl<T: ReceiveData> DataOffer<T> {
         drop(pipe.write);
 
         connection.flush().unwrap();
-
-        match read_fd_with_timeout(fd, PIPE_READ_TIMEOUT) {
-            Ok(bytes) => Some(bytes),
-            Err(err) => {
-                log::error!("error reading clipboard pipe: {err:?}");
-                None
-            }
-        }
+        fd
     }
 
-    fn read_text(&self, connection: &Connection) -> Option<ClipboardItem> {
-        let mime_type = self.mime_types.iter().find(|&mime_type| {
+    fn read_bytes(&self, connection: &Connection, mime_type: &str) -> Option<Vec<u8>> {
+        read_pipe(self.request(connection, mime_type))
+    }
+
+    fn text_mime_type(&self) -> Option<&String> {
+        self.mime_types.iter().find(|&mime_type| {
             ALLOWED_TEXT_MIME_TYPES
                 .iter()
                 .any(|&allowed| allowed == mime_type)
-        })?;
-        let bytes = self.read_bytes(connection, mime_type)?;
-        let text_content = match String::from_utf8(bytes) {
-            Ok(content) => content,
-            Err(e) => {
-                log::error!("Failed to convert clipboard content to UTF-8: {}", e);
-                return None;
-            }
-        };
+        })
+    }
 
-        // Normalize the text to unix line endings, otherwise
-        // copying from eg: firefox inserts a lot of blank
-        // lines, and that is super annoying.
-        let result = text_content.replace("\r\n", "\n");
-        Some(ClipboardItem::new_string(result))
+    /// HERDR (dinorex): asks for the text, or else for an image, without waiting for it.
+    fn start_reading(&self, connection: &Connection) -> Reading {
+        if let Some(mime_type) = self.text_mime_type() {
+            let fd = self.request(connection, mime_type);
+            return Box::new(move || text_item(read_pipe(fd)?));
+        }
+        for format in ImageFormat::iter() {
+            if self.has_mime_type(format.mime_type()) {
+                let fd = self.request(connection, format.mime_type());
+                return Box::new(move || Some(image_item(format, read_pipe(fd)?)));
+            }
+        }
+        Box::new(|| None)
+    }
+
+    fn read_text(&self, connection: &Connection) -> Option<ClipboardItem> {
+        text_item(self.read_bytes(connection, self.text_mime_type()?)?)
     }
 
     fn read_image(&self, connection: &Connection) -> Option<ClipboardItem> {
@@ -125,13 +131,43 @@ impl<T: ReceiveData> DataOffer<T> {
             }
 
             if let Some(bytes) = self.read_bytes(connection, mime_type) {
-                let id = hash(&bytes);
-                return Some(ClipboardItem {
-                    entries: vec![ClipboardEntry::Image(Image { format, bytes, id })],
-                });
+                return Some(image_item(format, bytes));
             }
         }
         None
+    }
+}
+
+fn read_pipe(fd: FileDescriptor) -> Option<Vec<u8>> {
+    match read_fd_with_timeout(fd, PIPE_READ_TIMEOUT) {
+        Ok(bytes) => Some(bytes),
+        Err(err) => {
+            log::error!("error reading clipboard pipe: {err:?}");
+            None
+        }
+    }
+}
+
+fn text_item(bytes: Vec<u8>) -> Option<ClipboardItem> {
+    let text_content = match String::from_utf8(bytes) {
+        Ok(content) => content,
+        Err(e) => {
+            log::error!("Failed to convert clipboard content to UTF-8: {}", e);
+            return None;
+        }
+    };
+
+    // Normalize the text to unix line endings, otherwise
+    // copying from eg: firefox inserts a lot of blank
+    // lines, and that is super annoying.
+    let result = text_content.replace("\r\n", "\n");
+    Some(ClipboardItem::new_string(result))
+}
+
+fn image_item(format: ImageFormat, bytes: Vec<u8>) -> ClipboardItem {
+    let id = hash(&bytes);
+    ClipboardItem {
+        entries: vec![ClipboardEntry::Image(Image { format, bytes, id })],
     }
 }
 
@@ -224,6 +260,36 @@ impl Clipboard {
 
         self.cached_primary_read = Some(item.clone());
         Some(item)
+    }
+
+    /// HERDR (dinorex): as `read`, but the caller chooses where to wait.
+    pub fn start_reading(&self) -> Reading {
+        let Some(offer) = &self.current_offer else {
+            return Box::new(|| None);
+        };
+        if offer.has_mime_type(&self.self_mime) {
+            let own = self.contents.clone();
+            return Box::new(move || own);
+        }
+        match self.cached_read.clone() {
+            Some(cached) => Box::new(move || Some(cached)),
+            None => offer.start_reading(&self.connection),
+        }
+    }
+
+    /// HERDR (dinorex): as `read_primary`, but the caller chooses where to wait.
+    pub fn start_reading_primary(&self) -> Reading {
+        let Some(offer) = &self.current_primary_offer else {
+            return Box::new(|| None);
+        };
+        if offer.has_mime_type(&self.self_mime) {
+            let own = self.primary_contents.clone();
+            return Box::new(move || own);
+        }
+        match self.cached_primary_read.clone() {
+            Some(cached) => Box::new(move || Some(cached)),
+            None => offer.start_reading(&self.connection),
+        }
     }
 
     pub fn send_bytes(&self, fd: OwnedFd, bytes: Vec<u8>) {

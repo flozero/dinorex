@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use dinorex_term::{CursorDefaults, Screen, Target, Terminal};
 use gpui::{
-    Context, Entity, IntoElement, Modifiers, MouseButton, Pixels, Point, Render, TestAppContext,
-    VisualTestContext, Window, div, prelude::*,
+    ClipboardItem, Context, Entity, IntoElement, Modifiers, MouseButton, Pixels, Point, Render,
+    TestAppContext, VisualTestContext, Window, div, prelude::*,
 };
 use rex_client::{BlockId, Input, MouseAction, Options, Rex, SessionId, TerminalOutput};
 use tokio::sync::mpsc::Sender;
@@ -224,7 +224,7 @@ fn only_the_view_of_the_click_writes_the_primary_selection(cx: &mut TestAppConte
         cx.update(|_, cx| side.view.read(cx).terminal.select_all());
         side.wait(cx, |view| view.has_selection());
     }
-    let mark = gpui::ClipboardItem::new_string("mark".into());
+    let mark = ClipboardItem::new_string("mark".into());
     cx.update(|_, cx| cx.write_to_primary(mark.clone()));
     let nowhere = side_edge(&one, cx);
     cx.simulate_mouse_up(nowhere, LEFT, Modifiers::none());
@@ -243,6 +243,57 @@ fn only_the_view_of_the_click_writes_the_primary_selection(cx: &mut TestAppConte
 /// In the space around the cells.
 fn side_edge(side: &Side, cx: &mut VisualTestContext) -> Point<Pixels> {
     side.view.read_with(cx, |view, _| view.mouse.pane.origin)
+}
+
+fn text(text: &str) -> Input {
+    Input::Text(text.into())
+}
+
+#[gpui::test]
+fn what_is_typed_after_a_paste_comes_after_it(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    let (other_program, answer) = futures::channel::oneshot::channel();
+    let sent = || -> Vec<Input> { side.inputs.try_iter().collect() };
+    sent();
+    side.view.update(cx, |view, cx| {
+        let slow = cx.background_spawn(async { answer.await.ok() });
+        let primary = ClipboardItem::new_string("two".into());
+        view.type_input(text("a"), cx);
+        view.paste_from(slow, None, cx);
+        view.type_input(text("b"), cx);
+        cx.write_to_primary(primary);
+        view.paste_primary(cx);
+        view.type_input(text("c"), cx);
+    });
+    rest(cx);
+    // The window goes on while the other program is slow.
+    assert_eq!(sent(), [text("a")]);
+    let one = ClipboardItem::new_string("one".into());
+    other_program.send(one).unwrap();
+    rest(cx);
+    let paste = |text: &str| Input::Paste(text.into());
+    assert_eq!(sent(), [paste("one"), text("b"), paste("two"), text("c")]);
+}
+
+#[gpui::test]
+fn what_is_typed_does_not_answer_a_risky_paste(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    let sent = || -> Vec<Input> { side.inputs.try_iter().collect() };
+    sent();
+    let risky = |view: &mut TerminalView, cx: &mut Context<TerminalView>| {
+        let item = ClipboardItem::new_string("rm x\n".into());
+        view.paste_from(gpui::Task::ready(Some(item)), None, cx);
+        view.type_input(text("b"), cx);
+    };
+    side.view.update(cx, risky);
+    rest(cx);
+    assert_eq!(sent(), []);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(sent(), [Input::Paste("rm x\n".into()), text("b")]);
+    side.view.update(cx, risky);
+    rest(cx);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(sent(), [text("b")]);
 }
 
 #[gpui::test]

@@ -46,10 +46,14 @@ impl TerminalView {
 
     /// Sends what the user types.
     pub(crate) fn type_input(&mut self, input: Input, cx: &mut Context<Self>) {
+        self.before_typing(cx);
+        self.send(input);
+    }
+
+    pub(crate) fn before_typing(&mut self, cx: &mut Context<Self>) {
         self.claim_if_lost(cx);
         self.glide.stop();
         self.blink.restart(cx);
-        self.terminal.input(&input);
     }
 
     /// Some programs ask for releases too: the server knows which ones. They only hear of the
@@ -70,7 +74,7 @@ impl TerminalView {
             let (modifiers, capslock) = (window.modifiers(), window.capslock());
             let keystroke = Some(&event.keystroke);
             let key = keys::key(raw, keystroke, modifiers, capslock, KeyAction::Release);
-            self.terminal.input(&Input::Key(key));
+            self.send(Input::Key(key));
         }
     }
 
@@ -91,7 +95,7 @@ impl TerminalView {
                 KeyAction::Release
             };
             let key = keys::key(raw, None, event.modifiers, event.capslock, action);
-            self.terminal.input(&Input::Key(key));
+            self.send(Input::Key(key));
         }
     }
 }

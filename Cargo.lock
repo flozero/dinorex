@@ -1415,6 +1415,7 @@ version = "0.0.0"
 dependencies = [
  "dinorex-term",
  "dinorex-ui",
+ "futures",
  "gpui-pre",
  "gpui-pre-platform",
  "image",

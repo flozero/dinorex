@@ -13,6 +13,7 @@ use rex_client::{BlockEvent, BlockId, Input, Rex, SessionId};
 
 use crate::actions::*;
 use crate::blink::Blink;
+use crate::clipboard::Steps;
 use crate::grid::{Grid, Padding};
 use crate::images::ImageCache;
 use crate::links::Links;
@@ -84,6 +85,7 @@ pub struct TerminalView {
     /// What an input method shows before it sends it.
     pub(crate) preedit: String,
     pub(crate) prompt: Option<Prompt>,
+    pub(crate) steps: Steps,
     pub(crate) copied: Option<Instant>,
 
     _frames: Task<()>,
@@ -181,6 +183,7 @@ impl TerminalView {
             pressed_keys: Vec::new(),
             preedit: String::new(),
             prompt: None,
+            steps: Steps::default(),
             copied: None,
             _frames: frame_task,
             _subscriptions: subscriptions,
