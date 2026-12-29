@@ -19,6 +19,7 @@ mod palette;
 mod remote;
 mod sound;
 mod tunnels;
+mod welcome;
 
 use crate::actions;
 use crate::core::Core;

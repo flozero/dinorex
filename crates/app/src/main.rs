@@ -28,6 +28,7 @@ mod sidebar;
 mod sound;
 mod tab_parts;
 mod tunnels;
+mod welcome;
 mod window_frame;
 mod window_mover;
 mod windows;
