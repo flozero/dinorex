@@ -259,3 +259,53 @@ fn the_quick_terminal_says_that_its_host_has_no_such_name(cx: &mut TestAppContex
     assert_eq!(app.notice(0).unwrap(), "The Quick Terminal Has No Host");
     assert_eq!(lab.rex_here.state().sessions.len(), 1);
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_sign_in_of_a_host_opens_a_port_for_a_moment(cx: &mut TestAppContext) {
+    let (lab, mut app, host) = Lab::open(cx);
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let link = "https://login.example/";
+    let count = |app: &mut TestApp| {
+        app.cx
+            .update(|cx| crate::tunnels::shared(cx).read(cx).open().len())
+    };
+    let sign_in = |app: &mut TestApp| {
+        let args = json!({"url": link, "forward": {"host": "localhost", "port": port}});
+        ask(app, &host, &lab.rex_far, "client.url.open", args).unwrap();
+        assert_eq!(count(app), 0, "the user decides");
+        let window = app.windows[0].downcast::<Shell>().unwrap();
+        let _ = window.update(app.cx, |shell, window, cx| {
+            let notices = shell.workspace.read(cx).notices().clone();
+            let notice = notices.read(cx).front().cloned().unwrap();
+            let detail = notice.detail.clone().unwrap();
+            assert!(detail.contains(&format!("port {port} ")), "{detail}");
+            notice.press(window, cx);
+        });
+        app.rest();
+        assert_eq!(app.cx.opened_url().as_deref(), Some(link));
+        assert_eq!(count(app), 1);
+    };
+    let pass = |app: &mut TestApp, seconds: u64| {
+        let clock = app.cx.executor();
+        clock.advance_clock(Duration::from_secs(seconds));
+        app.rest();
+    };
+
+    // The browser comes back.
+    sign_in(&mut app);
+    pass(&mut app, 60);
+    assert_eq!(count(&mut app), 1);
+    drop(std::net::TcpStream::connect(("127.0.0.1", port)).unwrap());
+    app.rest();
+    pass(&mut app, 31);
+    assert_eq!(count(&mut app), 0);
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+
+    // It never does.
+    sign_in(&mut app);
+    pass(&mut app, 601);
+    assert_eq!(count(&mut app), 0);
+}

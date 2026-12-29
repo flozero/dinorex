@@ -4,9 +4,9 @@
 mod address;
 mod hold;
 mod page;
+mod sign_in;
 
 use crate::actions::Args;
-use crate::core::Core;
 use crate::failure;
 use crate::files::Place;
 use crate::hosts::HostId;
@@ -14,10 +14,11 @@ use crate::rex_link::RexLink;
 use crate::workspace::Workspace;
 use address::Address;
 use dinorex_ui::{Notice, NoticeKind};
-use gpui::{App, AppContext, ClipboardItem, Context, Entity, Global, Window};
+use gpui::{App, AppContext, ClipboardItem, Context, Entity, Global, Task, Window};
 use hold::{Held, hold};
 use page::ForwardPage;
 use rex_client::{Error, Listen, Rex, Route, SessionId, Target, Tunnel, TunnelPhase};
+pub use sign_in::{LONGEST, sign_in};
 
 /// A port of the server that is open here.
 pub struct Forward {
@@ -29,6 +30,8 @@ pub struct Forward {
     /// Dropping it closes the port.
     tunnel: Tunnel,
     _held: Held,
+    /// Closes it after a sign-in. `None`: the user has opened it, and closes it.
+    end: Option<Task<()>>,
 }
 
 /// The port on this computer.
@@ -81,6 +84,14 @@ impl Tunnels {
         open.find(|forward| forward.host == address.host && forward.port == address.port)
     }
 
+    /// The port here of one that is open. The user wants it: it stays until they close it.
+    fn keep(&mut self, server: &HostId, address: &Address) -> Option<u16> {
+        let id = self.find(server, address)?.id;
+        let forward = self.open.iter_mut().find(|forward| forward.id == id)?;
+        forward.end = None;
+        forward.local_port()
+    }
+
     fn close_all(&mut self, cx: &mut Context<Self>) {
         self.open.clear();
         cx.notify();
@@ -98,7 +109,7 @@ impl Tunnels {
         address: &Address,
         (tunnel, held): (Tunnel, Held),
         cx: &mut Context<Self>,
-    ) {
+    ) -> usize {
         self.count += 1;
         let id = self.count;
         let mut follower = tunnel.follow();
@@ -109,6 +120,7 @@ impl Tunnels {
             port: address.port,
             tunnel,
             _held: held,
+            end: None,
         });
         cx.notify();
         cx.spawn(async move |tunnels, cx| {
@@ -123,6 +135,7 @@ impl Tunnels {
             let _ = tunnels.update(cx, |tunnels, cx| tunnels.close(id, cx));
         })
         .detach();
+        id
     }
 }
 
@@ -207,8 +220,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let server = self.host(cx).clone();
-        let known = shared(cx).read(cx).find(&server, &address);
-        if let Some(port) = known.and_then(Forward::local_port) {
+        let tunnels = shared(cx).clone();
+        let known = tunnels.update(cx, |tunnels, _| tunnels.keep(&server, &address));
+        if let Some(port) = known {
             return tell_open(&address, port, after, cx);
         }
         let rex = self.core().read(cx).rex().clone();
@@ -232,30 +246,6 @@ impl Workspace {
         })
         .detach();
     }
-}
-
-/// Opens the page of a sign-in that comes back to a port of the server: the browser is on this
-/// computer, so the port must be open here first, with the same number.
-pub fn sign_in(core: &Entity<Core>, session: SessionId, port: u16, link: String, cx: &mut App) {
-    let server = core.read(cx).host().clone();
-    let address = Address::of_port("localhost", port);
-    let known = shared(cx).read(cx).find(&server, &address);
-    if known.and_then(Forward::local_port) == Some(port) {
-        return cx.open_url(&link);
-    }
-    let rex = core.read(cx).rex().clone();
-    cx.spawn(async move |cx| {
-        let tunnel = open_tunnel(&rex, &session, &address, &[port]).await;
-        cx.update(|cx| match tunnel {
-            Ok(tunnel) => {
-                let tunnels = shared(cx).clone();
-                tunnels.update(cx, |tunnels, cx| tunnels.add(&server, &address, tunnel, cx));
-                cx.open_url(&link);
-            }
-            Err(error) => failure::tell_copy("The Sign-In Cannot Come Back", &error, cx),
-        });
-    })
-    .detach();
 }
 
 fn tell_open(address: &Address, port: u16, after: After, cx: &mut App) {

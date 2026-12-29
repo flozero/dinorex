@@ -271,8 +271,16 @@ fn propose(core: &Entity<Core>, asked: &Perform, cx: &mut App) -> Result<(), Ref
     let session = session.or_else(|| Some(sessions.first()?.id.clone()));
     let name = hosts::name_of(core.read(cx).host(), cx);
     let (link, from) = (url.to_owned(), core.clone());
+    // First: the address can be longer than the notice.
+    let detail = match port {
+        Some(port) => format!(
+            "Opens port {port} here for {} minutes, to come back: {url}",
+            tunnels::LONGEST.as_secs() / 60
+        ),
+        None => url.to_owned(),
+    };
     let notice = Notice::new(NoticeKind::Info, format!("{name} Wants to Open a Link"))
-        .detail(url.to_owned())
+        .detail(detail)
         .about(format!("open:{}", core.read(cx).host()))
         .button("Open", move |_, cx| match (port, session.clone()) {
             (Some(port), Some(session)) => tunnels::sign_in(&from, session, port, link.clone(), cx),
