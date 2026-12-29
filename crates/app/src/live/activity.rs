@@ -563,8 +563,22 @@ fn the_card_of_a_tab_waits_then_goes_to_its_pane(cx: &mut TestAppContext) {
         .executor()
         .advance_clock(Duration::from_millis(600));
     test.app.cx.run_until_parked();
-    assert_eq!(shown(&mut test), Some(about));
+    assert_eq!(shown(&mut test), Some(about.clone()));
+    // Not over a list.
     test.app.run(0, "client.palette.toggle");
     test.app.rest();
     assert_eq!(shown(&mut test), None);
+    test.app.run(0, "client.palette.toggle");
+    test.app.rest();
+    // The pointer jumps from the tab to the card, then goes away.
+    for (held, expected) in [(true, Some(about)), (false, None)] {
+        test.app.workspace(0, |workspace, _, cx| {
+            workspace.hold_card(held, cx);
+            workspace.leave_card(cx);
+        });
+        let executor = test.app.cx.executor();
+        executor.advance_clock(Duration::from_millis(600));
+        test.app.cx.run_until_parked();
+        assert_eq!(shown(&mut test), expected);
+    }
 }

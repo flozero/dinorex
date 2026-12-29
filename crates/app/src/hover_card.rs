@@ -9,8 +9,8 @@ use dinorex_ui::{
     hairline, popup,
 };
 use gpui::{
-    Anchor, AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Pixels, Point, SharedString,
-    Stateful, Task, Window, anchored, deferred, div, point, prelude::*, px,
+    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Pixels, SharedString, Size,
+    Stateful, Task, Window, deferred, div, prelude::*, px,
 };
 use rex_client::{Block, BlockId, SessionId};
 use std::time::Duration;
@@ -33,6 +33,8 @@ const MARGIN: Pixels = px(8.);
 pub struct HoverCard {
     about: Option<Named>,
     is_open: bool,
+    /// The pointer is on it.
+    is_held: bool,
     /// Opens it or closes it in a moment.
     wait: Option<Task<()>>,
 }
@@ -61,8 +63,21 @@ impl Workspace {
         self.hover_card.about.clone().filter(|_| is_shown)
     }
 
+    /// The pointer comes on the card, or leaves it.
+    pub fn hold_card(&mut self, held: bool, cx: &mut Context<Self>) {
+        self.hover_card.is_held = held;
+        match held {
+            true => self.hover_card.wait = None,
+            false => self.leave_card(cx),
+        }
+    }
+
     /// The pointer has left the tab, and maybe goes to the card.
     pub fn leave_card(&mut self, cx: &mut Context<Self>) {
+        // A fast move is on the card before the tab hears that it was left.
+        if self.hover_card.is_held {
+            return;
+        }
         match self.hover_card.is_open {
             true => self.change_card_after(GRACE, None, cx),
             false => self.hover_card = HoverCard::default(),
@@ -82,6 +97,7 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 this.hover_card = HoverCard {
                     is_open: about.is_some(),
+                    is_held: false,
                     about,
                     wait: None,
                 };
@@ -101,23 +117,29 @@ pub fn layer(
     let about = state.shown_card()?;
     let tab = state.openers.card.bounds()?;
     let all = content_bounds(window);
+    let tab = Bounds::new(tab.origin - all.origin, tab.size);
     let is_pane = matches!(about, Named::Pane(..));
     let placement = Settings::get(cx).toolbar_placement;
-    let place = Place::new(tab, all, placement, is_pane);
+    let place = Place::new(tab, all.size, placement, is_pane);
     let card = card(workspace, &about, place.room, window, cx)?;
-    let card = anchored()
-        .anchor(place.corner)
-        .position(place.at)
-        // From the edge of the window, past the room for its shadow.
-        .snap_to_window_with_margin(all.left() + MARGIN)
-        .child(card);
-    Some(deferred(card).into_any_element())
+    Some(deferred(place.holding(card)).into_any_element())
+}
+
+#[derive(Debug, PartialEq)]
+enum Side {
+    /// This far from the bottom of the window.
+    Above(Pixels),
+    /// This far from its top.
+    Below(Pixels),
+    /// The same, and higher when the card would leave the window.
+    Beside(Pixels),
 }
 
 /// Where the card is in the window.
+#[derive(Debug, PartialEq)]
 struct Place {
-    corner: Anchor,
-    at: Point<Pixels>,
+    left: Pixels,
+    side: Side,
     /// The most it can take of the height.
     room: Pixels,
 }
@@ -126,33 +148,41 @@ impl Place {
     /// `tab`: what the card is about. `all`: the window without its shadow.
     fn new(
         tab: Bounds<Pixels>,
-        all: Bounds<Pixels>,
+        all: Size<Pixels>,
         placement: ToolbarPlacement,
         is_pane: bool,
     ) -> Self {
-        let beside = |corner, x| Self {
-            corner,
-            at: point(x, tab.top()),
-            room: all.size.height - MARGIN * 2.,
-        };
-        let above = Self {
-            corner: Anchor::BottomLeft,
-            at: point(tab.left(), tab.top() - GAP),
-            room: tab.top() - GAP - all.top() - MARGIN,
-        };
-        let below = Self {
-            corner: Anchor::TopLeft,
-            at: point(tab.left(), tab.bottom() + GAP),
-            room: all.bottom() - MARGIN - tab.bottom() - GAP,
-        };
-        match placement {
+        let (above, below) = (tab.top() - GAP, tab.bottom() + GAP);
+        let above = (Side::Above(all.height - above), above - MARGIN);
+        let below = (Side::Below(below), all.height - below - MARGIN);
+        let beside = (Side::Beside(tab.top()), all.height - MARGIN * 2.);
+        let (left, (side, room)) = match placement {
             // A capsule is most often at the bottom of the window.
-            _ if is_pane && above.room > all.size.height * 0.75 => above,
-            _ if is_pane => below,
-            ToolbarPlacement::Left => beside(Anchor::TopLeft, tab.right() + GAP),
-            ToolbarPlacement::Right => beside(Anchor::TopRight, tab.left() - GAP),
-            ToolbarPlacement::Below => above,
-            ToolbarPlacement::Above => below,
+            _ if is_pane && tab.top() > all.height * 0.75 => (tab.left(), above),
+            _ if is_pane => (tab.left(), below),
+            ToolbarPlacement::Left => (tab.right() + GAP, beside),
+            ToolbarPlacement::Right => (tab.left() - WIDTH - GAP, beside),
+            ToolbarPlacement::Below => (tab.left(), above),
+            ToolbarPlacement::Above => (tab.left(), below),
+        };
+        Self {
+            left: left.min(all.width - WIDTH - MARGIN).max(MARGIN),
+            side,
+            room,
+        }
+    }
+
+    fn holding(self, card: Stateful<Div>) -> Div {
+        let place = div().absolute().left(self.left);
+        match self.side {
+            Side::Above(bottom) => place.bottom(bottom).child(card),
+            Side::Below(top) => place.top(top).child(card),
+            Side::Beside(top) => {
+                // The space over the card gives way when the card needs it.
+                let space = div().h(top - MARGIN).min_h_0();
+                let column = place.top(MARGIN).bottom(MARGIN).flex().flex_col();
+                column.child(space).child(card.flex_none())
+            }
         }
     }
 }
@@ -201,7 +231,7 @@ fn card(
     });
     let theme = Theme::get(cx);
     let surfaces = &theme.surfaces;
-    let (enter, close) = (workspace.clone(), workspace.clone());
+    let holder = workspace.clone();
     let card = popup(Elevation::Popup, window, cx)
         .id("hover-card")
         .occlude()
@@ -233,11 +263,7 @@ fn card(
                 .children(lines.map(|line| pane(line, workspace, cx))),
         )
         .on_hover(move |hovered, _, cx| {
-            let workspace = if *hovered { &enter } else { &close };
-            workspace.update(cx, |workspace, cx| match hovered {
-                true => workspace.hover_card.wait = None,
-                false => workspace.leave_card(cx),
-            })
+            holder.update(cx, |workspace, cx| workspace.hold_card(*hovered, cx))
         });
     Some(card)
 }
@@ -312,33 +338,31 @@ fn said(name: Option<SharedString>, report: &Report) -> String {
 mod tests {
     use super::*;
     use crate::core::status_tests::{report_of, says};
-    use gpui::size;
+    use gpui::{point, size};
     use rex_client::ProgramState;
 
     #[test]
     fn the_card_has_the_room_on_its_side_of_the_tab() {
-        let all = Bounds::new(point(px(24.), px(24.)), size(px(800.), px(600.)));
-        let tab = |top: f32| Bounds::new(point(px(100.), px(top)), size(px(90.), px(30.)));
-        let place = |top, placement, is_pane| {
-            let place = Place::new(tab(top), all, placement, is_pane);
-            (place.corner, place.at.y.into(), place.room.into())
+        let all = size(px(800.), px(600.));
+        let place = |left: f32, top: f32, placement, is_pane| {
+            let tab = Bounds::new(point(px(left), px(top)), size(px(100.), px(30.)));
+            Place::new(tab, all, placement, is_pane)
+        };
+        let expected = |left: f32, side, room: f32| Place {
+            left: px(left),
+            side,
+            room: px(room),
         };
         use ToolbarPlacement::*;
-        let expected: [(Anchor, f32, f32); 5] = [
-            (Anchor::TopLeft, 550., 584.),
-            (Anchor::TopLeft, 65., 551.),
-            (Anchor::BottomLeft, 575., 543.),
-            (Anchor::BottomLeft, 575., 543.),
-            (Anchor::TopLeft, 335., 281.),
-        ];
-        let found = [
-            place(550., Left, false),
-            place(30., Above, false),
-            place(580., Below, false),
-            place(580., Left, true),
-            place(300., Left, true),
-        ];
-        assert_eq!(found, expected);
+        let beside = expected(105., Side::Beside(px(550.)), 584.);
+        assert_eq!(place(0., 550., Left, false), beside);
+        let below = expected(512., Side::Below(px(45.)), 547.);
+        assert_eq!(place(700., 10., Above, false), below);
+        let above = expected(100., Side::Above(px(45.)), 547.);
+        assert_eq!(place(100., 560., Below, false), above);
+        assert_eq!(place(100., 560., Left, true), above);
+        let below = expected(100., Side::Below(px(235.)), 357.);
+        assert_eq!(place(100., 200., Left, true), below);
     }
 
     #[test]
