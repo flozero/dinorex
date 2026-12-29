@@ -193,7 +193,10 @@ impl Shell {
             .flatten();
         let lost = lost.map(|lost| {
             let place = div().absolute().inset_0().flex().justify_center();
-            place.pt(margins.top + metrics.pane_header).child(lost)
+            place
+                .px(metrics.pane_margin * 2.)
+                .pt(margins.top + metrics.pane_header)
+                .child(lost)
         });
         let over = div()
             .absolute()

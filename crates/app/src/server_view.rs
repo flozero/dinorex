@@ -26,6 +26,9 @@ fn trouble(state: &State, start: &ServerStart) -> Option<Trouble> {
     let trouble = match &state.connection {
         ConnectionState::Connected => return None,
         ConnectionState::Connecting | ConnectionState::Closed => Trouble::Connecting,
+        ConnectionState::Failed(Error::Incompatible(_)) => {
+            Trouble::Refused("This Rex server needs another version of dinorex.".to_owned())
+        }
         ConnectionState::Failed(error) => Trouble::Refused(sentence(error)),
         ConnectionState::Reconnecting { error, .. } => match (error, start) {
             (_, ServerStart::Starting) => Trouble::Starting,
