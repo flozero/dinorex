@@ -14,6 +14,7 @@ use crate::catalog::Catalog;
 use crate::change::{Change, Names};
 use crate::events::SessionInfo;
 use crate::ids::*;
+use crate::known_hosts::KnownHost;
 use crate::sound::SoundInUse;
 use crate::state::{ConnectionState, Server, State};
 use crate::status::{Part, Tracked};
@@ -202,6 +203,15 @@ impl Model {
         }
         self.catalog_of = instance_id.to_owned();
         self.state_mut().catalog = Arc::new(catalog);
+        true
+    }
+
+    /// Whether the list is another one.
+    pub fn set_known_hosts(&mut self, hosts: Vec<KnownHost>) -> bool {
+        if *self.state.known_hosts == *hosts {
+            return false;
+        }
+        self.state_mut().known_hosts = hosts.into();
         true
     }
 

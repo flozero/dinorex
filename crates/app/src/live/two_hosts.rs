@@ -125,6 +125,50 @@ impl Lab {
     }
 }
 
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_pane_can_run_on_a_host_that_the_server_knows(cx: &mut TestAppContext) {
+    let (lab, mut app, host) = Lab::open(cx);
+    app.enter(&HERE);
+    let why = |app: &mut TestApp| {
+        app.workspace(0, |workspace, _, cx| {
+            crate::actions::why_not(&"dinorex.pane.new.on_host".into(), workspace, cx)
+        })
+    };
+    assert!(why(&mut app).is_some(), "it knows none");
+    let address = format!("unix://{}", lab.far.socket().display());
+    let known = json!({"host": {"label": "Bench", "endpoints": [address]}});
+    lab.rex_here.call("hosts.put", known).wait().unwrap();
+    app.wait("the host", |state| !state.known_hosts.is_empty());
+    assert_eq!(why(&mut app), None);
+
+    let there = |state: &rex_client::State| {
+        let own = state.server.as_ref().unwrap().host_id.clone();
+        let mut blocks = state.session(&lab.mine).unwrap().blocks();
+        let block = blocks.find(|it| it.host_id.is_some() && it.host_id != own);
+        block.map(|block| block.id.clone())
+    };
+    // The server takes a moment to reach the host.
+    let id = lab.rex_here.state().known_hosts[0].id.clone();
+    let probe = rex_client::BlockSpec::command(&["true"]).on_host(&id);
+    let end = Instant::now() + PATIENCE;
+    while let Err(error) = lab.rex_here.create_session(None, &probe).wait() {
+        assert!(Instant::now() < end, "{error}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    app.run(0, "dinorex.pane.new.on_host");
+    app.rest();
+    app.key(0, "enter");
+    app.wait("the pane", |state| there(state).is_some());
+    // The app says that it runs elsewhere.
+    let block = there(&app.state()).unwrap();
+    let name = app.workspace(0, |w, _, cx| {
+        hosts::elsewhere(w.core().read(cx), &lab.mine, &block, cx)
+    });
+    assert!(name.is_some());
+    assert!(app.status(&host).is_connected());
+}
+
 /// The page that is open: its message, and its items.
 fn page(app: &mut TestApp) -> (String, Vec<String>) {
     app.workspace(0, |workspace, _, cx| {

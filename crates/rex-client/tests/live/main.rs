@@ -10,6 +10,7 @@ mod floating;
 mod folder;
 mod identity;
 mod input;
+mod known_hosts;
 mod panes;
 mod peers;
 mod plugin;

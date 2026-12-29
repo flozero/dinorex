@@ -10,6 +10,7 @@ use crate::catalog;
 use crate::control::{Events, Numbered};
 use crate::events::{self, Copy, Event};
 use crate::ids::*;
+use crate::known_hosts;
 use crate::requests::Refusal;
 use crate::shared::{Shared, Update, lock};
 use crate::sync::{attach, read_status, refresh};
@@ -83,6 +84,11 @@ fn handle_event(shared: &Arc<Shared>, seq: u64, event: Event) {
             }
             // The keymap has the keys of the blocks too. Its new hash is not known.
             shared.update(Update::KeymapChanged { hash: None });
+        }
+        Event::KnownHostsChanged => {
+            if let Ok(link) = shared.link() {
+                known_hosts::refresh(shared, link);
+            }
         }
         Event::Perform(perform) => shared.update(Update::Perform(perform)),
         Event::Prompt(prompt) => shared.update(Update::Prompt(prompt)),

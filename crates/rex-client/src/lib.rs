@@ -92,6 +92,7 @@
 //!   [`UserAgreed`]: make one only after asking. [`State::sound`] says what is open now.
 //! - **What the server can make**: [`State::catalog`]. [`BlockType::needs`] says what the app has
 //!   to do for a type, and [`Catalog::actions_of`] what a person can do in it.
+//! - **Where it can make it**: [`State::known_hosts`] and [`BlockSpec::on_host`].
 //!
 //! With several clients, give them the same [`Peers`]: the terminals of a block that lives on
 //! another host then go straight to it.
@@ -121,6 +122,7 @@ mod helper;
 mod ids;
 mod input;
 mod json;
+mod known_hosts;
 mod layers;
 mod layout;
 mod model;
@@ -157,6 +159,7 @@ pub use files::{Cell, Downloaded, DragItem, Dropped, Entry, Folder, FolderStatus
 pub use hello::Secret;
 pub use ids::*;
 pub use input::{Input, Key, KeyAction, Mods, Mouse, MouseAction, MouseButton, Pixel, Wheel};
+pub use known_hosts::KnownHost;
 pub use layout::{Anchor, Place, Toward};
 pub use peers::Peers;
 pub use requests::{

@@ -15,6 +15,8 @@ pub struct BlockSpec {
     /// The options of that flavor.
     pub options: Map<String, Value>,
     pub label: Option<String>,
+    /// The id of a [`crate::KnownHost`]. `None`: the computer of the server.
+    pub host: Option<String>,
 }
 
 impl BlockSpec {
@@ -23,6 +25,7 @@ impl BlockSpec {
             flavor: flavor.to_owned(),
             options: Map::new(),
             label: None,
+            host: None,
         }
     }
 
@@ -41,6 +44,12 @@ impl BlockSpec {
     /// Where the shell starts.
     pub fn in_folder(mut self, folder: &str) -> Self {
         self.options.insert("cwd".into(), folder.into());
+        self
+    }
+
+    /// Runs it on another computer, while it stays in the session.
+    pub fn on_host(mut self, host: &str) -> Self {
+        self.host = Some(host.to_owned());
         self
     }
 
@@ -64,6 +73,9 @@ impl BlockSpec {
         }
         if let Some(label) = &self.label {
             block["label"] = label.as_str().into();
+        }
+        if let Some(host) = &self.host {
+            block["host"] = host.as_str().into();
         }
         json!({ "block": block })
     }

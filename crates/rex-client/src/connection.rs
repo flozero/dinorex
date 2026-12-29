@@ -12,6 +12,7 @@ use crate::catalog;
 use crate::control::{self, Control, Events};
 use crate::hello::{Hello, Secret};
 use crate::ids::*;
+use crate::known_hosts;
 use crate::news::handle_events;
 use crate::rex::Options;
 use crate::shared::{Link, Shared, lock};
@@ -143,7 +144,8 @@ impl Serving {
         }
         send_wishes(shared);
         set_connection(shared, ConnectionState::Connected);
-        catalog::refresh(shared, link);
+        catalog::refresh(shared, link.clone());
+        known_hosts::refresh(shared, link);
         Ok((control, events))
     }
 }

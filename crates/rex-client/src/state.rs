@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::catalog::Catalog;
 use crate::ids::*;
+use crate::known_hosts::KnownHost;
 use crate::sound::SoundInUse;
 use crate::status::BlockStatus;
 use crate::view::Session;
@@ -23,6 +24,8 @@ pub struct State {
     pub blocks: HashMap<BlockId, Arc<BlockStatus>>,
     /// The types of blocks of the server. Empty for a short time after the first connection.
     pub catalog: Arc<Catalog>,
+    /// The hosts that the server can reach. Not the ones of the app.
+    pub known_hosts: Arc<[KnownHost]>,
     /// The microphone and the speaker of this computer that the client uses now.
     pub sound: SoundInUse,
 }

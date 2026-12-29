@@ -3,6 +3,7 @@
 //! [`crate::core::kinds`] says how each type looks, and `panes/content.rs` draws it.
 
 mod new_page;
+pub mod on_host;
 
 pub use new_page::NewBlock;
 
