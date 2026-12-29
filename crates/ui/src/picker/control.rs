@@ -44,11 +44,6 @@ pub enum PickerEvent {
         page: SharedString,
         text: SharedString,
     },
-    /// Tab, on a page that completes. The caller can use `set_text`.
-    Completed {
-        page: SharedString,
-        item: SharedString,
-    },
     /// An item that is disabled was chosen. The picker already shows the reason.
     Refused {
         page: SharedString,
@@ -155,6 +150,31 @@ impl Picker {
         }
     }
 
+    /// Takes a page away without `Cancelled`, even if another one is over it.
+    pub fn remove_page(&mut self, page: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let is_shown = self.page().id == page;
+        if is_shown {
+            self.close_page(window, cx);
+        } else {
+            self.pages.retain(|state| state.page.id != page);
+        }
+    }
+
+    /// Changes a page with the same id, even if another one is over it. The typed text stays.
+    pub fn update_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let id = page.id.clone();
+        let known = self.pages.iter().find(|state| state.page.id == id);
+        if known.is_none_or(|state| state.page == page) {
+            return;
+        }
+        let placeholder = page.placeholder.clone();
+        self.change(&id, cx, |state| state.update(page));
+        if self.page().id == id {
+            self.field
+                .update(cx, |field, cx| field.set_placeholder(placeholder, window, cx));
+        }
+    }
+
     /// Changes the items of a page, even if another one is over it.
     pub fn set_sections(&mut self, page: &str, sections: Vec<Section>, cx: &mut Context<Self>) {
         self.change(page, cx, |page| page.set_sections(sections));
@@ -162,6 +182,17 @@ impl Picker {
 
     pub fn set_loading(&mut self, page: &str, loading: bool, cx: &mut Context<Self>) {
         self.change(page, cx, |state| state.page.loading = loading);
+    }
+
+    /// Says why the last answer is not taken, until the selection changes.
+    pub fn refuse(&mut self, reason: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.refusal = Some(reason.into());
+        cx.notify();
+    }
+
+    /// For the shortcuts that move in lists.
+    pub fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        self.move_by(if forward { Move::Down } else { Move::Up }, cx);
     }
 
     /// Why the typed text cannot be confirmed, until it changes.
@@ -295,7 +326,7 @@ impl Picker {
                 return false;
             }
             Some(Command::Move(by)) => self.move_by(by, cx),
-            Some(Command::Tab) => self.tab(cx),
+            Some(Command::Tab) => self.tab(window, cx),
             Some(Command::Choose) if !repeats => {
                 if let Some(row) = self.current().selected {
                     self.choose(row, cx);
@@ -327,14 +358,20 @@ impl Picker {
         self.selection_changed(before, cx);
     }
 
-    fn tab(&mut self, cx: &mut Context<Self>) {
-        if !self.page().completes {
-            return self.move_by(Move::Down, cx);
+    fn tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected = self.current().selected_item();
+        match selected.and_then(|item| item.completion.clone()) {
+            Some(text) => self.set_text(text, window, cx),
+            None => self.move_by(Move::Down, cx),
         }
-        if let Some(item) = self.selected_id() {
-            let page = self.page().id.clone();
-            cx.emit(PickerEvent::Completed { page, item });
-        }
+    }
+
+    /// What Tab would add to the typed text.
+    pub(super) fn completed_by(&self) -> Option<SharedString> {
+        let state = self.current();
+        let completion = state.selected_item()?.completion.as_ref()?;
+        let rest = completion.strip_prefix(state.typed.as_str())?;
+        (!rest.is_empty() && !state.typed.is_empty()).then(|| rest.to_owned().into())
     }
 
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {

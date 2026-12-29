@@ -276,16 +276,36 @@ fn a_disabled_item_tells_why(cx: &mut TestAppContext) {
 fn numbers_choose_and_tab_completes(cx: &mut TestAppContext) {
     let mut root = page("root", &NAMES);
     root.numbered = true;
-    root.completes = true;
+    root.sections[0].items[0].completion = Some("alpha/one".into());
     let mut test = open(root, cx);
     test.press("ctrl-3");
     assert_eq!(test.events(), [chosen("root", "gamma")]);
-    test.press("tab");
-    let completed = PickerEvent::Completed {
-        page: "root".into(),
-        item: "alpha".into(),
+    test.press("a l");
+    let rest = |test: &mut Test| {
+        let picker = &test.picker;
+        picker.read_with(test.cx, |picker, _| picker.completed_by())
     };
-    assert_eq!(test.events(), [completed]);
+    assert_eq!(rest(&mut test).as_deref(), Some("pha/one"));
+    test.press("tab");
+    let typed = test
+        .picker
+        .read_with(test.cx, |picker, _| picker.text().clone());
+    assert_eq!(typed, "alpha/one");
+}
+
+#[gpui::test]
+fn a_page_is_changed_and_removed_under_another_one(cx: &mut TestAppContext) {
+    let mut test = open(page("root", &NAMES), cx);
+    let (picker, cx) = (test.picker.clone(), &mut *test.cx);
+    picker.update_in(cx, |picker, window, cx| {
+        picker.open(page("first", &["one"]), window, cx);
+        picker.open(page("second", &["two"]), window, cx);
+        picker.update_page(page("root", &["new"]), window, cx);
+        picker.remove_page("first", window, cx);
+    });
+    assert_eq!(test.selected(), "two");
+    test.press("escape");
+    assert_eq!(test.selected(), "new");
 }
 
 #[gpui::test]

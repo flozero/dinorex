@@ -83,6 +83,12 @@ impl PageState {
         self.reveal = Some(Reveal::Nearest);
     }
 
+    pub fn update(&mut self, page: Page) {
+        let sections = page.sections.clone();
+        self.page = page;
+        self.set_sections(sections);
+    }
+
     /// Takes new items. The selection stays on its item, except that the best match for a typed
     /// text is still the one selected until the user moves.
     pub fn set_sections(&mut self, sections: Vec<Section>) {
