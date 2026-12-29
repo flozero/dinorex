@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 dinorex-term = { path = "../term" }
+dinorex-ui.workspace = true
+futures = "0.3"
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui-base.workspace = true

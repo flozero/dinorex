@@ -2,7 +2,7 @@
 # Builds dinorex and puts it in the app launcher. Run it again to update.
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
-# The app is only a technical demo for now.
+# The app only opens an empty window for now.
 workspace="$root"
 export CARGO_TARGET_DIR="$HOME/.cache/dinorex-target" CARGO_BUILD_JOBS=4
 
