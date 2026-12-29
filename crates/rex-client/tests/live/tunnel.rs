@@ -213,6 +213,25 @@ fn someone_else_can_close_a_tunnel() {
 
 #[test]
 #[ignore = "needs the rex command"]
+fn leaving_closes_the_tunnels_on_the_server() {
+    let server = Server::start();
+    let place = Place::new(&server.socket());
+    let _tunnels = place.both(echo());
+    let other = Client::connect(&server.socket());
+    let detached = || {
+        let request = serde_json::json!({ "session_id": place.session });
+        let list = other.rex.call("session.list_blocks", request).wait();
+        let list = list.unwrap();
+        let mut blocks = list["blocks"].as_array().unwrap().iter();
+        blocks.any(|block| block["placement"] == "detached")
+    };
+    assert!(detached());
+    place.client.rex.close();
+    soon("the end", || !detached());
+}
+
+#[test]
+#[ignore = "needs the rex command"]
 fn unix_sockets_and_taken_ports() {
     let server = Server::start();
     let place = Place::new(&server.socket());
