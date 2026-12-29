@@ -1,0 +1,194 @@
+use std::time::{Duration, Instant};
+
+use rex_client::*;
+
+use crate::client::*;
+use crate::server::{Proxy, Server};
+
+const SIZE: TermSize = TermSize {
+    columns: 100,
+    rows: 30,
+    cell_width_px: 9,
+    cell_height_px: 18,
+};
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_cut_resumes_without_a_new_snapshot() {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    let client = Client::connect(&proxy.socket);
+    let other = Client::connect(&server.socket());
+    let (session, block) = client.session("a", &BlockSpec::command(&["cat"]));
+    let blocks = [block.clone()];
+    client.rex.own_blocks(&session, &blocks).unwrap();
+    client.wait("our block", |state| state.owns(&block));
+    let id = client
+        .rex
+        .state()
+        .server
+        .as_ref()
+        .unwrap()
+        .client_id
+        .clone();
+    let mut terminal = client.rex.open_terminal(&session, &block).unwrap();
+    assert!(matches!(next(&mut terminal), TerminalOutput::Snapshot(_)));
+    other.wait("the session", |state| state.session(&session).is_some());
+
+    for round in 0..3 {
+        proxy.cut();
+        // Written while nobody listens.
+        let missed = format!("missed-{round}");
+        other
+            .rex
+            .input(&session, &block, &Input::Text(missed.clone()))
+            .unwrap();
+        other.rex.label_session(&session, &missed).unwrap();
+        let (others, _) = read_until(&mut terminal, &missed);
+        let snapshot = |part: &TerminalOutput| matches!(part, TerminalOutput::Snapshot(_));
+        assert!(!others.iter().any(snapshot), "{others:?}");
+        assert!(others.contains(&TerminalOutput::Reconnecting));
+        assert!(others.contains(&TerminalOutput::Resumed));
+        client.wait("the missed label", |state| {
+            state.is_connected() && state.session(&session).unwrap().label == missed
+        });
+        let state = client.rex.state();
+        assert_eq!(state.server.as_ref().unwrap().client_id, id);
+        assert!(state.owns(&block));
+    }
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_new_pane_asked_during_a_cut_is_made_once() {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    let client = Client::connect(&proxy.socket);
+    let witness = Client::connect(&server.socket());
+    let (session, block) = client.session("a", &BlockSpec::command(&["cat"]));
+    let mut asked = 1;
+    for delay in 0..20 {
+        client.wait("the connection", State::is_connected);
+        if client
+            .rex
+            .split(&session, &crate::panes::beside(&block))
+            .is_ok()
+        {
+            asked += 1;
+        }
+        // Before, while and after the server works on it.
+        std::thread::sleep(Duration::from_micros(delay * 150));
+        proxy.cut();
+        client.wait("the answer", |state| {
+            let view = state.session(&session).unwrap();
+            state.is_connected() && !view.blocks().any(|block| block.id.is_pending())
+        });
+        assert_eq!(witness.server_view(&session).blocks().count(), asked);
+    }
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_restarted_server_is_found_again() {
+    let mut server = Server::start();
+    let client = Client::connect(&server.socket());
+    let (session, block) = client.session("a", &BlockSpec::command(&["cat"]));
+    let blocks = [block.clone()];
+    client.rex.own_blocks(&session, &blocks).unwrap();
+    client.rex.resize_terminal(&session, &block, SIZE).unwrap();
+    client.wait("our block", |state| state.owns(&block));
+    let mut terminal = client.rex.open_terminal(&session, &block).unwrap();
+    assert!(matches!(next(&mut terminal), TerminalOutput::Snapshot(_)));
+
+    server.stop();
+    client.wait("the loss", |state| {
+        matches!(state.connection, ConnectionState::Reconnecting { .. })
+    });
+    // The screen stays, but nothing can be done.
+    assert!(client.rex.state().session(&session).is_some());
+    let input = Input::Text("lost".into());
+    let refused = client.rex.input(&session, &block, &input);
+    assert_eq!(refused, Err(Error::NotConnected));
+    std::thread::sleep(Duration::from_millis(1500));
+    let start = Instant::now();
+    server.run();
+    client.wait("the server", State::is_connected);
+    println!("connected again after {:?}", start.elapsed());
+
+    client.wait("our block again", |state| state.owns(&block));
+    let mut fresh = false;
+    loop {
+        match next(&mut terminal) {
+            TerminalOutput::Snapshot(_) => fresh = true,
+            TerminalOutput::Resize(size) if fresh && size.cols == SIZE.columns => break,
+            TerminalOutput::Ended(error) => panic!("ended: {error:?}"),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn waits_for_a_server_that_is_not_there() {
+    let mut server = Server::start();
+    server.stop();
+    let options = Options {
+        socket: server.socket(),
+        ..Options::default()
+    };
+    let (rex, _updates) = Rex::start(options).unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let state = rex.state();
+        if let ConnectionState::Reconnecting { error, .. } = &state.connection {
+            assert_eq!(*error, Error::ServerNotRunning);
+            break;
+        }
+        assert!(Instant::now() < end);
+    }
+    server.run();
+    rex.retry_now();
+    while !rex.state().is_connected() {
+        assert!(Instant::now() < end);
+    }
+    rex.close();
+    assert_eq!(rex.state().connection, ConnectionState::Closed);
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn closing_right_after_the_start_works() {
+    let server = Server::start();
+    for _ in 0..20 {
+        let options = Options {
+            socket: server.socket(),
+            ..Options::default()
+        };
+        let (rex, _updates) = Rex::start(options).unwrap();
+        let start = Instant::now();
+        rex.close();
+        assert_eq!(rex.state().connection, ConnectionState::Closed);
+        assert!(start.elapsed() < Duration::from_millis(200));
+    }
+}
+
+/// The server pings after two minutes. Takes four: run it alone.
+#[test]
+#[ignore = "slow, and needs the rex command"]
+fn stays_connected_when_nothing_happens() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    let (session, block) = client.session("a", &BlockSpec::command(&["cat"]));
+    let mut terminal = client.rex.open_terminal(&session, &block).unwrap();
+    assert!(matches!(next(&mut terminal), TerminalOutput::Snapshot(_)));
+    let end = Instant::now() + Duration::from_secs(240);
+    while Instant::now() < end {
+        assert!(client.rex.state().is_connected());
+        let output = terminal.try_recv();
+        assert!(output != Some(TerminalOutput::Reconnecting));
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let input = Input::Text("awake".into());
+    client.rex.input(&session, &block, &input).unwrap();
+    read_until(&mut terminal, "awake");
+}

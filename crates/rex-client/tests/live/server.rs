@@ -1,0 +1,141 @@
+//! A Rex server of our own for the tests, and a proxy that can cut its connections.
+
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use rustix::process::{Pid, Signal, kill_process};
+
+/// Everything of the server lives in its own folder: never the user's server or files.
+pub struct Server {
+    pub folder: PathBuf,
+    process: Option<Child>,
+}
+
+impl Server {
+    pub fn start() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("dinorex-test-{}-{number}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&folder)
+            .unwrap();
+        for part in ["run", "home"] {
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(folder.join(part))
+                .unwrap();
+        }
+        std::fs::write(folder.join("init.lua"), "-- empty\n").unwrap();
+        let mut server = Server {
+            folder,
+            process: None,
+        };
+        server.run();
+        server
+    }
+
+    pub fn socket(&self) -> PathBuf {
+        self.folder.join("rex.sock")
+    }
+
+    /// Starts the server, again after `stop`. It finds its sessions again.
+    pub fn run(&mut self) {
+        let folder = &self.folder;
+        let log = std::fs::File::create(folder.join("server.log")).unwrap();
+        let process = Command::new("rex")
+            .args(["server", "run", "--listen"])
+            .arg(format!("unix://{}", self.socket().display()))
+            .arg("--state-dir")
+            .arg(folder.join("state"))
+            .arg("--config")
+            .arg(folder.join("init.lua"))
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("LANG", "C.UTF-8")
+            .env("SHELL", "/bin/sh")
+            .env("HOME", folder.join("home"))
+            .env("XDG_RUNTIME_DIR", folder.join("run"))
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .expect("the `rex` command is needed for the live tests");
+        self.process = Some(process);
+        let end = Instant::now() + Duration::from_secs(10);
+        while !is_socket(&self.socket()) {
+            assert!(Instant::now() < end, "the test server did not start");
+            sleep(Duration::from_millis(20));
+        }
+    }
+
+    pub fn stop(&mut self) {
+        if let Some(mut process) = self.process.take() {
+            let pid = Pid::from_child(&process);
+            kill_process(pid, Signal::TERM).unwrap();
+            process.wait().unwrap();
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop();
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn is_socket(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|file| file.file_type().is_socket())
+}
+
+type Streams = Arc<Mutex<Vec<std::os::unix::net::UnixStream>>>;
+
+/// Stands between a client and the server.
+pub struct Proxy {
+    pub socket: PathBuf,
+    streams: Streams,
+}
+
+impl Proxy {
+    pub fn start(server: &Server) -> Self {
+        let socket = server.folder.join("proxy.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let streams = Streams::default();
+        let target = server.socket();
+        let open = streams.clone();
+        std::thread::spawn(move || {
+            for client in listener.incoming() {
+                let Ok(client) = client else { return };
+                let Ok(server) = std::os::unix::net::UnixStream::connect(&target) else {
+                    continue;
+                };
+                copy(&client, &server);
+                copy(&server, &client);
+                open.lock().unwrap().extend([client, server]);
+            }
+        });
+        Proxy { socket, streams }
+    }
+
+    /// Cuts every connection without a word, as a network does.
+    pub fn cut(&self) {
+        for stream in self.streams.lock().unwrap().drain(..) {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
+fn copy(from: &std::os::unix::net::UnixStream, to: &std::os::unix::net::UnixStream) {
+    let mut from = from.try_clone().unwrap();
+    let mut to = to.try_clone().unwrap();
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut from, &mut to);
+        let _ = to.shutdown(std::net::Shutdown::Both);
+    });
+}

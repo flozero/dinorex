@@ -1,0 +1,11 @@
+//! Tests against a real Rex server, one of our own for each test.
+//!
+//! `cargo test -p rex-client --test live -- --ignored`
+
+mod client;
+mod input;
+mod panes;
+mod reconnect;
+mod server;
+mod sessions;
+mod terminal;

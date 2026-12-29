@@ -1,0 +1,158 @@
+use std::time::{Duration, Instant};
+
+use rex_client::*;
+
+use crate::client::*;
+use crate::server::Server;
+
+const SIZE: TermSize = TermSize {
+    columns: 91,
+    rows: 27,
+    cell_width_px: 9,
+    cell_height_px: 18,
+};
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_stream_has_the_screen_then_everything_in_order() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    let rex = &client.rex;
+    let (session, block) = client.session("a", &BlockSpec::command(&["sh"]));
+    rex.own_blocks(&session, std::slice::from_ref(&block))
+        .unwrap();
+    client.wait("our block", |state| state.owns(&block));
+    let mut terminal = rex.open_terminal(&session, &block).unwrap();
+    let TerminalOutput::Snapshot(snapshot) = next(&mut terminal) else {
+        panic!("no snapshot first");
+    };
+    assert!(snapshot.starts_with(b"GHOSTSNP"));
+    assert!(matches!(next(&mut terminal), TerminalOutput::Resize(_)));
+
+    // Only the last size of a drag must stay.
+    for columns in 60..=SIZE.columns {
+        let size = TermSize { columns, ..SIZE };
+        rex.resize_terminal(&session, &block, size).unwrap();
+    }
+    let theme = Theme {
+        background: "011627".into(),
+        palette: vec!["1=ff0000".into()],
+        ..Theme::default()
+    };
+    rex.set_theme(&session, &block, &theme).unwrap();
+    let mut sized = false;
+    let mut themed = false;
+    while !(sized && themed) {
+        match next(&mut terminal) {
+            TerminalOutput::Resize(size) => sized = size.cols == SIZE.columns,
+            TerminalOutput::Theme(theme) => {
+                assert!(theme.background.unwrap().ends_with("011627"));
+                themed = true;
+            }
+            _ => {}
+        }
+    }
+    let size = rex.terminal_size(&session, &block).wait().unwrap();
+    assert_eq!((size.columns, size.rows), (91, 27));
+
+    let command = "printf 'a%s' b; exit 3".to_owned();
+    rex.input(&session, &block, &Input::Paste(command)).unwrap();
+    rex.input(&session, &block, &Input::Key(Key::press("enter")))
+        .unwrap();
+    read_until(&mut terminal, "ab");
+    loop {
+        match next(&mut terminal) {
+            TerminalOutput::Bytes(_) => {}
+            TerminalOutput::Exited { code } => {
+                assert_eq!(code, 3);
+                break;
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    // A command's terminal stays after its end.
+    rex.close_block(&session, &block, Duration::ZERO).unwrap();
+    while next(&mut terminal) != TerminalOutput::Ended(None) {}
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_large_scrollback_comes_in_one_snapshot() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    let script = "i=0; while [ $i -lt 6000 ]; do printf 'line %0100d\\n' $i; i=$((i+1)); done; \
+                  printf done; exec cat";
+    let (session, block) = client.session("a", &BlockSpec::command(&["sh", "-c", script]));
+    let end = Instant::now() + Duration::from_secs(15);
+    while !client
+        .rex
+        .text(&session, &block)
+        .wait()
+        .unwrap()
+        .ends_with("done")
+    {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for _ in 0..3 {
+        // Opened again at once after the last reader left.
+        let mut terminal = client.rex.open_terminal(&session, &block).unwrap();
+        let snapshot = loop {
+            match next(&mut terminal) {
+                TerminalOutput::Snapshot(snapshot) => break snapshot,
+                TerminalOutput::Reconnecting => {}
+                other => panic!("unexpected {other:?}"),
+            }
+        };
+        assert!(snapshot.len() > 200_000, "{} bytes", snapshot.len());
+        assert!(matches!(next(&mut terminal), TerminalOutput::Resize(_)));
+    }
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_flood_arrives_whole_even_with_a_slow_reader() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    let rex = &client.rex;
+    const LAST: usize = 5_000_000;
+    let script = format!("read go; seq 1 {LAST}; exec cat");
+    let (session, block) = client.session("a", &BlockSpec::command(&["sh", "-c", &script]));
+    let mut terminal = rex.open_terminal(&session, &block).unwrap();
+    assert!(matches!(next(&mut terminal), TerminalOutput::Snapshot(_)));
+    rex.input(&session, &block, &Input::Key(Key::press("enter")))
+        .unwrap();
+
+    let start = Instant::now();
+    let mut bytes = 0;
+    let mut expected = 1;
+    let mut line = Vec::new();
+    let mut parts = 0;
+    while expected <= LAST {
+        let TerminalOutput::Bytes(data) = next(&mut terminal) else {
+            continue;
+        };
+        bytes += data.len();
+        parts += 1;
+        if parts == 20 {
+            // The app stops for a while: calls must still be answered.
+            std::thread::sleep(Duration::from_millis(500));
+            let asked = Instant::now();
+            rex.terminal_size(&session, &block).wait().unwrap();
+            assert!(asked.elapsed() < Duration::from_secs(1));
+        }
+        for byte in data {
+            if byte != b'\n' {
+                line.push(byte);
+                continue;
+            }
+            let number = String::from_utf8_lossy(&line);
+            if let Ok(number) = number.trim().parse::<usize>() {
+                assert_eq!(number, expected);
+                expected += 1;
+            }
+            line.clear();
+        }
+    }
+    println!("{bytes} bytes in {:?}", start.elapsed());
+}
