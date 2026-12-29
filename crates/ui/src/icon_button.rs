@@ -81,7 +81,8 @@ impl RenderOnce for IconButton {
         let (size, icon_size, rest_opacity, motion) = match self.place {
             Place::Bar => (Metrics::get(cx).bar_button, px(16.), 1., Motion::Hover),
             Place::Sidebar => (Metrics::get(cx).sidebar_button, px(15.), 1., Motion::Hover),
-            Place::PaneHeader => (px(22.), px(11.), 0.7, Motion::PaneHeaderButton),
+            // Drawn at 14, these icons are as large as the Mac's at 11.
+            Place::PaneHeader => (px(22.), px(14.), 0.7, Motion::PaneHeaderButton),
         };
         let hover_id = ElementId::from((self.id.clone(), "hover"));
         let hovered = window.use_keyed_state(hover_id, cx, |_, _| false);

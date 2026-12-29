@@ -16,6 +16,8 @@ pub enum Motion {
     /// A pane that opens or closes.
     PaneSplit,
     PaneZoom,
+    /// Panes that change places or sizes.
+    PaneMove,
     /// Tabs that move or change width.
     TabGeometry,
     /// The tabs of the session that leaves the bar, then those of the next one.
@@ -61,7 +63,7 @@ impl Motion {
             Self::Hover => 140,
             Self::PaneHeaderButton => 70,
             Self::PaneSplit => 180,
-            Self::PaneZoom => 300,
+            Self::PaneZoom | Self::PaneMove => 300,
             Self::TabGeometry => 280,
             Self::TabsOut => 120,
             Self::TabsIn => 200,

@@ -88,7 +88,8 @@ pub struct Settings {
     pub pane_highlight_animation: HighlightAnimation, // guess
     pub inactive_content_opacity: f32,
     pub inactive_surface_opacity: f32,
-    pub autobalance_splits: bool, // guess
+    /// Shares the space evenly when a pane opens or closes.
+    pub autobalance_splits: bool,
     pub focus_follows_mouse: bool,
     pub confirm_close: ConfirmClose,
     pub undo_close_limit: Duration, // guess
@@ -121,7 +122,7 @@ impl Default for Settings {
             pane_highlight_animation: HighlightAnimation::default(),
             inactive_content_opacity: 0.7,
             inactive_surface_opacity: 0.7,
-            autobalance_splits: false,
+            autobalance_splits: true,
             focus_follows_mouse: false,
             confirm_close: ConfirmClose::default(),
             undo_close_limit: Duration::from_secs(60),

@@ -1,7 +1,7 @@
 //! Sizes that change between Comfortable and Compact.
 
 use crate::{Density, Settings};
-use gpui::{App, Pixels, px};
+use gpui::{App, Pixels, Size, px, size};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
@@ -10,6 +10,13 @@ pub struct Metrics {
     pub pane_margin: Pixels,
     pub pane_gap: Pixels,
     pub pane_radius: Pixels,
+    pub pane_header: Pixels,
+    /// From the edge of the pane to the title.
+    pub pane_header_inset: Pixels,
+    /// A divider stops there. Smaller panes exist only when the window is too small.
+    pub pane_min: Size<Pixels>,
+    /// The width of the invisible handle over a divider.
+    pub divider_handle: Pixels,
     pub tab_track_height: Pixels,
     pub tab_height: Pixels,
     pub tab_icon: Pixels,
@@ -42,6 +49,10 @@ impl Metrics {
             pane_margin: px(8.),
             pane_gap: px(8.),
             pane_radius: px(10.),
+            pane_header: px(36.),
+            pane_header_inset: px(6.),
+            pane_min: size(px(160.), px(120.)),
+            divider_handle: px(16.),
             tab_track_height: px(34.),
             tab_height: px(30.),
             tab_icon: px(16.),
@@ -66,6 +77,7 @@ impl Metrics {
                 pane_margin: px(0.),
                 pane_gap: px(0.),
                 pane_radius: px(0.),
+                pane_header_inset: px(8.),
                 tab_track_height: px(32.),
                 tab_height: px(28.),
                 tab_icon: px(14.),
