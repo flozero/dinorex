@@ -8,7 +8,6 @@ use std::time::Duration;
 const WAIT: f32 = 1.5;
 /// Points per second.
 const SPEED: f32 = 34.;
-const FRAME: Duration = Duration::from_millis(16);
 
 /// The message waits, scrolls to its end, waits, and starts again.
 pub fn marquee(id: impl Into<ElementId>, text: impl Into<SharedString>, width: Pixels) -> Marquee {
@@ -58,7 +57,9 @@ impl RenderOnce for Marquee {
         });
         let elapsed = start.read(cx).elapsed().as_secs_f32();
         let (offset, still) = scrolled(elapsed, hidden.as_f32());
-        let next = Duration::from_secs_f32(still).max(FRAME);
+        // One drawing for each pixel: more would cost power and show the same.
+        let pixel = 1. / (SPEED * window.scale_factor());
+        let next = Duration::from_secs_f32(still.max(pixel));
         ticks((self.id, "wake"), next, window, cx);
         text.scrolled(px(offset))
     }
