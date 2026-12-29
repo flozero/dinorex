@@ -12,6 +12,7 @@
 use crate::core::Core;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::{Target, TerminalEvent, TerminalView};
+use dinorex_ui::{Notice, NoticeKind};
 use gpui::{App, Context, Entity, FocusHandle, Focusable, Subscription, Window, div, prelude::*};
 use rex_client::{BlockId, SessionId, Update};
 
@@ -87,7 +88,7 @@ impl PaneContent {
                 self.terminal = Some(terminal);
                 self.tell_terminal(window, cx);
             }
-            Err(error) => eprintln!("dinorex: the terminal does not open: {error}"),
+            Err(error) => crate::failure::tell(&error, cx),
         }
     }
 
@@ -128,7 +129,10 @@ impl PaneContent {
                 });
             }
             TerminalEvent::PasteTooLarge => {
-                eprintln!("dinorex: the text to paste is too large for the server")
+                let notice = Notice::new(NoticeKind::Warning, "Nothing Pasted")
+                    .detail("The text is too large for the Rex server.");
+                self.workspace
+                    .update(cx, |workspace, cx| workspace.notify(notice, cx));
             }
             // Titles, bells and ends of programs are in the state of the core.
             _ => {}

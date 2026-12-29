@@ -29,6 +29,8 @@ pub struct Look {
     /// The only pane of its tab.
     pub alone: bool,
     pub renamed: bool,
+    /// A card asks whether to close the pane.
+    pub asked: bool,
 }
 
 pub struct PaneHeader {
@@ -70,23 +72,28 @@ impl PaneHeader {
         id: &'static str,
         icon: Icon,
         label: &'static str,
-        run: fn(&mut Workspace, &SessionId, &BlockId, &mut Context<Workspace>),
+        run: fn(&mut Workspace, &SessionId, &BlockId, &mut Window, &mut Context<Workspace>),
     ) -> IconButton {
         let workspace = self.workspace.clone();
         let (session, block) = (self.look.session.clone(), self.look.block.clone());
         icon_button(id, icon)
             .pane_header()
             .tooltip(Tooltip::new(label).shortcut(shortcut(id)))
-            .on_click(move |_, _, cx| {
-                workspace.update(cx, |workspace, cx| run(workspace, &session, &block, cx))
+            .on_click(move |_, window, cx| {
+                workspace.update(cx, |workspace, cx| {
+                    run(workspace, &session, &block, window, cx)
+                })
             })
     }
 
     fn buttons(&self) -> Vec<IconButton> {
         let zoom = |icon, label| {
-            self.button("pane.zoom", icon, label, |workspace, session, block, cx| {
-                workspace.toggle_zoom(session, block, cx)
-            })
+            self.button(
+                "pane.zoom",
+                icon,
+                label,
+                |workspace, session, block, _, cx| workspace.toggle_zoom(session, block, cx),
+            )
             .disabled(self.look.alone && !self.look.zoomed)
         };
         let close = self
@@ -94,7 +101,9 @@ impl PaneHeader {
                 "pane.close",
                 Icon::Close,
                 "Close Pane",
-                |workspace, session, block, cx| workspace.close_pane(session, block, cx),
+                |workspace, session, block, window, cx| {
+                    workspace.close_pane(session, block, window, cx)
+                },
             )
             .disabled(self.look.alone);
         if self.look.zoomed {
@@ -105,15 +114,19 @@ impl PaneHeader {
                 "pane.split.right",
                 Icon::SplitRight,
                 "Split Right",
-                |workspace, session, block, cx| workspace.split(session, block, Toward::Right, cx),
+                |workspace, session, block, _, cx| {
+                    workspace.split(session, block, Toward::Right, cx)
+                },
             ),
             self.button(
                 "pane.split.down",
                 Icon::SplitDown,
                 "Split Down",
-                |workspace, session, block, cx| workspace.split(session, block, Toward::Down, cx),
+                |workspace, session, block, _, cx| {
+                    workspace.split(session, block, Toward::Down, cx)
+                },
             ),
-            self.button("pane.float", Icon::Float, "Float Pane", |_, _, _, _| {})
+            self.button("pane.float", Icon::Float, "Float Pane", |_, _, _, _, _| {})
                 .disabled(true),
             zoom(Icon::Zoom, "Zoom Pane"),
             close,
@@ -185,9 +198,10 @@ impl PaneHeader {
 impl Render for PaneHeader {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let metrics = Metrics::get(cx);
+        let asked = self.workspace.read(cx).asked_about(&self.named());
         let buttons_shown = transition(
             "buttons",
-            if self.look.focused || self.pane_hovered {
+            if self.look.focused || self.pane_hovered || self.look.asked {
                 1.
             } else {
                 0.
@@ -213,8 +227,14 @@ impl Render for PaneHeader {
                     .flex()
                     .flex_none()
                     .gap(px(2.))
+                    .relative()
                     .opacity(buttons_shown)
-                    .children(self.buttons()),
+                    .children(self.buttons())
+                    // The button that closes is the last one.
+                    .children(asked.map(|target| {
+                        let place = div().absolute().right_0().size(px(22.));
+                        place.child(target.mark())
+                    })),
             )
             .on_mouse_down(
                 MouseButton::Right,

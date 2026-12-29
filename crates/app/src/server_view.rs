@@ -1,8 +1,11 @@
 //! What the window says when there is no tab to show, or no server.
 
 use crate::core::{Core, ServerStart};
+use crate::failure::sentence;
 use crate::workspace::Workspace;
-use dinorex_ui::{Elevation, Icon, TextRole, Theme, Typography, popup, working};
+use dinorex_ui::{
+    Elevation, Icon, PillKind, TextRole, Theme, Typography, pill_button, popup, working,
+};
 use gpui::{
     AnyElement, App, ClickEvent, Div, Entity, SharedString, Stateful, Window, div, prelude::*, px,
 };
@@ -40,16 +43,6 @@ fn trouble(state: &State, start: &ServerStart) -> Option<Trouble> {
     Some(trouble)
 }
 
-/// Errors start with a small letter and have no point at the end.
-fn sentence(error: impl ToString) -> String {
-    let text = error.to_string();
-    let mut letters = text.chars();
-    match letters.next() {
-        Some(first) => format!("{}{}.", first.to_uppercase(), letters.as_str()),
-        None => text,
-    }
-}
-
 type OnClick = fn(&mut Core, &mut gpui::Context<Core>);
 
 /// The buttons that can help, the main one first.
@@ -69,6 +62,10 @@ fn remedies(trouble: &Trouble) -> Vec<(&'static str, OnClick)> {
 pub fn empty_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
     let core = workspace.read(cx).core();
     let state = core.read(cx).state();
+    if !state.is_connected() && !core.read(cx).is_down() {
+        // It is most often there in a blink.
+        return div().into_any_element();
+    }
     let Some(trouble) = trouble(state, core.read(cx).server_start()) else {
         let (title, text, action) = match workspace.read(cx).session(cx) {
             Some(_) => ("No Tab", "This session is empty.", "tab.new"),
@@ -78,7 +75,7 @@ pub fn empty_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
                 "session.new",
             ),
         };
-        let button = button(crate::actions::find(action).title, true, cx).on_click(
+        let button = button(crate::actions::find(action).title, PillKind::Main, cx).on_click(
             move |_: &ClickEvent, window, cx| {
                 window.dispatch_action(Box::new(crate::actions::Run(action)), cx)
             },
@@ -108,17 +105,25 @@ pub fn empty_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
         None => waiting(title, cx),
     };
     let remedies = remedies(&trouble).into_iter().enumerate();
-    let actions = remedies.map(|(index, (label, run))| remedy(core, label, run, index == 0, cx));
+    let kind = |index| match index {
+        0 => PillKind::Main,
+        _ => PillKind::Quiet,
+    };
+    let actions = remedies.map(|(index, (label, run))| remedy(core, label, run, kind(index), cx));
     view.child(buttons().children(actions)).into_any_element()
 }
 
-/// Over the panes, when the connection is lost: they stay as they were.
+/// Over the panes, when the connection is lost: they stay as they were. `None` when all is well,
+/// or when the connection was cut only a moment ago.
 pub fn lost_connection(
     workspace: &Entity<Workspace>,
     window: &Window,
     cx: &App,
 ) -> Option<AnyElement> {
     let core = workspace.read(cx).core();
+    if !core.read(cx).is_down() {
+        return None;
+    }
     let trouble = trouble(core.read(cx).state(), core.read(cx).server_start())?;
     let text: SharedString = match &trouble {
         Trouble::Connecting => "Reconnecting…".into(),
@@ -128,35 +133,43 @@ pub fn lost_connection(
         Trouble::Unreachable(why) => format!("Cannot reach the Rex server. {why}").into(),
         Trouble::Refused(why) => why.into(),
     };
-    let surfaces = &Theme::get(cx).surfaces;
     let first = remedies(&trouble).into_iter().next();
-    let capsule = popup(Elevation::Popup, window, cx)
+    let color = Theme::get(cx).surfaces.text_secondary;
+    let icon = match first {
+        Some(_) => Icon::Plug
+            .view(px(14.))
+            .text_color(color)
+            .into_any_element(),
+        None => working("reconnecting", None, color).into_any_element(),
+    };
+    let button = first.map(|(label, run)| remedy(core, label, run, PillKind::Main, cx));
+    Some(capsule(icon, text, button, window, cx).into_any_element())
+}
+
+/// A line over what stays on screen, with at most one button.
+pub fn capsule(
+    icon: impl IntoElement,
+    text: impl Into<SharedString>,
+    button: Option<impl IntoElement>,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let has_button = button.is_some();
+    popup(Elevation::Popup, window, cx)
         .flex()
+        .flex_none()
         .items_center()
         .gap(px(10.))
+        .max_w_full()
         .h(px(36.))
-        .px(px(14.))
+        .pl(px(14.))
+        .pr(if has_button { px(6.) } else { px(14.) })
         .rounded(px(18.))
         .occlude()
         .text_role(TextRole::Row)
-        .child(match first {
-            Some(_) => Icon::Plug
-                .view(px(14.))
-                .text_color(surfaces.text_secondary)
-                .into_any_element(),
-            None => working("reconnecting", None, surfaces.text_secondary).into_any_element(),
-        })
-        .child(text)
-        .children(first.map(|(label, run)| remedy(core, label, run, true, cx).mr(px(-8.))));
-    let view = div()
-        .absolute()
-        .top(px(12.))
-        .left_0()
-        .right_0()
-        .flex()
-        .justify_center()
-        .child(capsule);
-    Some(view.into_any_element())
+        .child(icon)
+        .child(div().min_w_0().truncate().child(text.into()))
+        .children(button)
 }
 
 fn centered() -> Div {
@@ -209,31 +222,15 @@ fn remedy(
     core: &Entity<Core>,
     label: &'static str,
     run: OnClick,
-    main: bool,
+    kind: PillKind,
     cx: &App,
 ) -> Stateful<Div> {
     let core = core.clone();
-    button(label, main, cx).on_click(move |_, _, cx| core.update(cx, run))
+    button(label, kind, cx).on_click(move |_, _, cx| core.update(cx, run))
 }
 
-fn button(label: &'static str, main: bool, cx: &App) -> Stateful<Div> {
-    let theme = Theme::get(cx);
-    let (fill, text) = match main {
-        true => (theme.palette.accent_solid, theme.surfaces.on_selection),
-        false => (theme.surfaces.button_active, theme.palette.content),
-    };
-    div()
-        .id(label)
-        .flex()
-        .items_center()
-        .h(px(26.))
-        .px(px(12.))
-        .rounded(px(13.))
-        .bg(fill)
-        .hover(|button| button.opacity(0.9))
-        .text_role(TextRole::Row)
-        .text_color(text)
-        .child(label)
+fn button(label: &'static str, kind: PillKind, cx: &App) -> Stateful<Div> {
+    pill_button(label, label, kind, cx)
 }
 
 #[cfg(test)]
@@ -272,13 +269,5 @@ mod tests {
         let failed = ServerStart::Failed("no rex".into());
         let found = found(lost(Error::ServerNotRunning), failed);
         assert_eq!(found, Some(Trouble::NotRunning(Some("no rex".into()))));
-    }
-
-    #[test]
-    fn errors_become_sentences() {
-        assert_eq!(
-            sentence(Error::ServerNotRunning),
-            "The Rex server is not running."
-        );
     }
 }

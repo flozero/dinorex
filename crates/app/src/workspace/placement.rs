@@ -59,6 +59,7 @@ impl Workspace {
         };
         update_settings(cx, |settings| settings.toolbar_placement = next);
         self.remember(cx);
+        crate::windows::save(cx);
     }
 
     pub fn set_sidebar_width(&mut self, width: Pixels, cx: &mut Context<Self>) {

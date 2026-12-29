@@ -46,6 +46,8 @@ pub fn session_button(
         .and_then(|named| state.rename_field(named))
         .cloned();
 
+    let asked = named.as_ref().and_then(|named| state.asked_about(named));
+
     let hovered = window.use_keyed_state("session-button-hover", cx, |_, _| false);
     let target = if *hovered.read(cx) { 1. } else { 0. };
     let policy = Motion::Hover.transition(AnimationStyle::Snappy);
@@ -63,6 +65,7 @@ pub fn session_button(
     };
     let button = div()
         .id("session-button")
+        .relative()
         .flex()
         .flex_none()
         .items_center()
@@ -85,6 +88,7 @@ pub fn session_button(
                 .child(Icon::Session.view(px(15.)).text_color(icon)),
         )
         .child(div().flex_1().min_w_0().child(name))
+        .children(asked.map(|target| target.mark()))
         .on_hover(move |is_hovered, _, cx| {
             hovered.update(cx, |hovered, cx| {
                 *hovered = *is_hovered;

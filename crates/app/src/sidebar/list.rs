@@ -129,7 +129,7 @@ impl Sidebar {
         for (index, tab) in listed.tabs.iter().enumerate() {
             let held = all_held || placed.held == Held::Tab(index);
             let state = RowState {
-                selected: on_screen && session.active_window.as_ref() == Some(&tab.id),
+                selected: on_screen && self.workspace.read(cx).tab_id() == Some(&tab.id),
                 picked: self.workspace.read(cx).is_picked(&tab.id),
                 hovered: !dragging && self.hovered.as_ref() == Some(&tab.key),
                 width: row_width,

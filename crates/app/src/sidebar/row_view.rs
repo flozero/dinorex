@@ -73,7 +73,8 @@ impl Sidebar {
 
         let icon = metrics.sidebar_icon;
         let text_x = metrics.sidebar_title_x + deck_extra(tab, icon, cx);
-        let show_close = state.hovered && !renaming;
+        let asked = self.workspace.read(cx).asked_about(&named);
+        let show_close = (state.hovered || asked.is_some()) && !renaming;
         let working = if show_close || renaming {
             None
         } else {
@@ -98,7 +99,9 @@ impl Sidebar {
             .items_center()
             .justify_center();
         let end = match show_close {
-            true => end.child(self.close_tab(&named, &tab.key, ink.text, cx)),
+            true => end
+                .child(self.close_tab(&named, &tab.key, ink.text, cx))
+                .children(asked.map(|target| target.mark())),
             false => end.children(working),
         };
 
@@ -141,7 +144,7 @@ impl Sidebar {
         )
         .on_mouse_down(
             MouseButton::Middle,
-            cx.listener(move |this, _, _, cx| this.close(&named, cx)),
+            cx.listener(move |this, _, window, cx| this.close(&named, window, cx)),
         )
         .on_mouse_down(MouseButton::Right, self.open_menu(menu))
         .into_any_element()
@@ -157,7 +160,7 @@ impl Sidebar {
         let named = named.clone();
         close_button(part(key, "close-row"), CLOSE, color, cx)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, _, cx| this.close(&named, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.close(&named, window, cx)))
     }
 
     pub fn heading(
@@ -179,6 +182,7 @@ impl Sidebar {
             cx,
         );
         let named = Named::Session(session.id.clone());
+        let asked = self.workspace.read(cx).asked_about(&named);
         let field = self.workspace.read(cx).rename_field(&named).cloned();
         let renaming = field.is_some();
         let name = match field {
@@ -207,8 +211,10 @@ impl Sidebar {
                 div()
                     .flex_shrink_1()
                     .min_w_0()
+                    .relative()
                     .when(renaming, |name| name.flex_1())
-                    .child(name),
+                    .child(name)
+                    .children(asked.map(|target| target.mark())),
             )
             .child(
                 Icon::ChevronDown

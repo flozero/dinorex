@@ -3,14 +3,15 @@
 use crate::actions::handle_actions;
 use crate::bar::TabBar;
 use crate::core::Core;
-use crate::notice_view::{empty_view, lost_connection};
 use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
+use crate::server_view::{empty_view, lost_connection};
 use crate::sidebar::Sidebar;
 use crate::window_frame::{FLOATING_INSET, content_size, window_frame};
+use crate::windows::{self, WindowMemory};
 use crate::workspace::{Popup, Workspace};
 use dinorex_ui::{
-    Icon, Metrics, Motion, Settings, Theme, ToolbarPlacement, Tooltip, follow_system_appearance,
-    icon_button, scaled,
+    Icon, Metrics, Motion, Notice, Settings, Theme, ToolbarPlacement, Tooltip,
+    follow_system_appearance, icon_button, scaled,
 };
 use gpui::{
     AnyElement, App, Bounds, Context, Edges, Entity, IntoElement, MouseButton, ParentElement,
@@ -19,24 +20,46 @@ use gpui::{
 };
 use gpui_base::motion::{Presence, transition};
 
-pub fn open(core: Entity<Core>, cx: &mut App) {
+/// Opens a window that shows what is remembered of it.
+pub fn open(core: Entity<Core>, memory: WindowMemory, cx: &mut App) {
     let shadow = FLOATING_INSET * 2.;
     let bounds = Bounds::centered(None, size(px(1060.) + shadow, px(650.) + shadow), cx);
     let options = WindowOptions {
         titlebar: None,
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_bounds: Some(match memory.fullscreen {
+            true => WindowBounds::Fullscreen(bounds),
+            false => WindowBounds::Windowed(bounds),
+        }),
         window_min_size: Some(size(px(480.), px(480.))),
         app_id: Some("dinorex".into()),
         window_background: WindowBackgroundAppearance::Transparent,
         window_decorations: Some(WindowDecorations::Client),
         ..Default::default()
     };
-    cx.open_window(options, |window, cx| {
+    let opened = cx.open_window(options, |window, cx| {
         follow_system_appearance(window);
-        let workspace = cx.new(|cx| Workspace::new(core, window, cx));
+        let workspace = cx.new(|cx| Workspace::new(core, memory, window, cx));
         cx.new(|cx| Shell::new(workspace, window, cx))
-    })
-    .expect("the main window opens");
+    });
+    if let Err(error) = opened {
+        eprintln!("dinorex: the window does not open: {error}");
+    }
+}
+
+/// Shows a notice in the window used last.
+pub fn notify(notice: Notice, cx: &mut App) {
+    // That window may be in the middle of an update.
+    cx.defer(move |cx| {
+        let window = windows::last(cx).and_then(|window| window.downcast::<Shell>());
+        if let Some(window) = window {
+            // It fails only when the window has just closed.
+            let _ = window.update(cx, |shell, _, cx| {
+                shell
+                    .workspace
+                    .update(cx, |workspace, cx| workspace.notify(notice, cx))
+            });
+        }
+    });
 }
 
 pub struct Shell {
@@ -135,9 +158,10 @@ impl Shell {
             )
         };
 
-        let has_tab =
-            (self.workspace.read(cx).session(cx)).is_some_and(|session| session.active().is_some());
-        let connected = self.workspace.read(cx).is_connected(cx);
+        let workspace = self.workspace.read(cx);
+        let notices = workspace.notices().clone();
+        let session = workspace.session(cx);
+        let has_tab = session.is_some_and(|session| workspace.tab(&session).is_some());
         let content = match has_tab {
             true => {
                 // The button that opens the sidebar takes the place of its edge.
@@ -164,9 +188,19 @@ impl Shell {
                 .into_any_element(),
         };
         // Without a tab, the pane already says it.
-        let lost = (has_tab && !connected)
+        let lost = has_tab
             .then(|| lost_connection(&self.workspace, window, cx))
             .flatten();
+        let lost = lost.map(|lost| {
+            let place = div().absolute().inset_0().flex().justify_center();
+            place.pt(margins.top + metrics.pane_header).child(lost)
+        });
+        let over = div()
+            .absolute()
+            .top(margins.top)
+            .bottom(margins.bottom)
+            .left(margins.left)
+            .right(margins.right);
         div()
             .relative()
             .flex_none()
@@ -178,6 +212,7 @@ impl Shell {
             .pr(margins.right)
             .child(content)
             .children(lost)
+            .child(over.child(notices))
             .when(folded, |view| view.child(self.unfold_button(cx)))
             .into_any_element()
     }
@@ -216,6 +251,7 @@ impl Shell {
         let id = match &popup {
             Popup::Sessions(popup) => popup.entity_id(),
             Popup::Menu(menu) => menu.entity_id(),
+            Popup::Close(card) => card.entity_id(),
         };
         let motion = if closing {
             Motion::PopupOut
@@ -249,6 +285,10 @@ impl Shell {
                     .into_any_element()
             }
             Popup::Menu(menu) => div().opacity(shown).child(menu).into_any_element(),
+            Popup::Close(card) => {
+                card.update(cx, |card, _| card.shown = shown);
+                card.into_any_element()
+            }
         };
         // A click anywhere else only closes the popup.
         let dismiss = |workspace: &Entity<Workspace>| {

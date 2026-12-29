@@ -13,7 +13,7 @@ use crate::workspace::Workspace;
 use dinorex_ui::{Icon, Metrics, Settings, Tooltip, icon_button};
 use gpui::{AnyElement, Context, Div, Entity, Pixels, SharedString, Window, div, prelude::*, px};
 use layout::{SPACE, TabsLayout};
-use rex_client::{Session, SessionId};
+use rex_client::{Session, SessionId, WindowId};
 use std::collections::HashSet;
 
 pub struct TabBar {
@@ -67,9 +67,14 @@ impl TabBar {
     }
 
     /// Compares what is on screen with what comes, before drawing it.
-    fn update_shown(&mut self, session: Option<&Session>, tabs: Vec<Tab>, layout: TabsLayout) {
+    fn update_shown(
+        &mut self,
+        session: Option<&Session>,
+        active: Option<&WindowId>,
+        tabs: Vec<Tab>,
+        layout: TabsLayout,
+    ) {
         let id = session.map(|session| session.id.clone());
-        let active = session.and_then(|session| session.active_window.as_ref());
         let selected = tabs.iter().position(|tab| Some(&tab.id) == active);
         let shown = &mut self.shown;
         if shown.session == id {
@@ -138,7 +143,8 @@ impl TabBar {
         let room = layout::room_for_tabs(width, button, &metrics);
         let fill = Settings::get(cx).tabs_fill_space;
         let layout = TabsLayout::new(room, tabs.len(), fill, self.frozen);
-        self.update_shown(session.as_deref(), tabs, layout);
+        let active = self.workspace.read(cx).tab_id().cloned();
+        self.update_shown(session.as_deref(), active.as_ref(), tabs, layout);
 
         let workspace = self.workspace.clone();
         let connected = workspace.read(cx).is_connected(cx);

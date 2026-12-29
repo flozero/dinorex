@@ -57,6 +57,12 @@ impl TabPanes {
         for (old, new) in renamed(&self.layout, layout) {
             self.rename(&old, &new, window, cx);
         }
+        for block in layout.blocks() {
+            if !self.layout.blocks().contains(&block) {
+                // Closed, then opened again before it was off the screen: its terminal has ended.
+                self.panes.remove(block);
+            }
+        }
         self.layout = layout.clone();
         // The zoom of a floating pane does not concern the layout.
         self.zoomed = tab.tiled_zoomed_block.clone();
@@ -78,6 +84,7 @@ impl TabPanes {
                 zoomed: self.zoomed.as_ref() == Some(block),
                 alone,
                 renamed: workspace.read(cx).rename_field(&named).is_some(),
+                asked: workspace.read(cx).asked_about(&named).is_some(),
             };
             let state = PaneState {
                 session: session.clone(),

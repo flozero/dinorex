@@ -4,21 +4,30 @@
 //! [`Core::rex`]: the state shows their result at once. News that are not in the state, such as
 //! bells or new panes, come as events: subscribe to the entity.
 
+mod balance;
+mod closing;
+mod link;
 mod programs;
+mod screens;
 mod server;
 mod tab;
 mod titles;
 
+pub use closing::Concern;
 pub use tab::{Activity, Badge, Tab};
 pub use titles::Title;
 
+use crate::failure;
+use dinorex_ui::Settings;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, SharedString};
 use rex_client::{
-    BlockId, BlockSpec, Options, Result, Rex, SessionId, State, Update, Window, WindowId,
+    BlockId, BlockSpec, Options, Reopened, Reply, Result, Rex, SessionId, State, Update, Window,
+    WindowId,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 pub struct Core {
     rex: Rex,
@@ -26,7 +35,12 @@ pub struct Core {
     state: Arc<State>,
     home: String,
     shell_titles: titles::ShellTitles,
-    seen: tab::Seen,
+    results: tab::Results,
+    screens: screens::Screens,
+    link: link::Link,
+    splits: balance::Splits,
+    /// When things were closed, and how many of them each time. For Undo Close.
+    closed: Vec<(Instant, usize)>,
     /// The first id of each window created here, by its pending block, then by its final id.
     created: HashMap<BlockId, WindowId>,
     first_ids: HashMap<WindowId, WindowId>,
@@ -56,11 +70,16 @@ impl Core {
             socket,
             home: std::env::var("HOME").unwrap_or_default(),
             shell_titles: Default::default(),
-            seen: Default::default(),
+            results: Default::default(),
+            screens: Default::default(),
+            link: Default::default(),
+            splits: Default::default(),
+            closed: Default::default(),
             created: Default::default(),
             first_ids: Default::default(),
             server_start: Default::default(),
         });
+        core.update(cx, |core, cx| core.cut(cx));
         let weak = core.downgrade();
         cx.spawn(async move |cx| {
             while let Some(update) = updates.recv().await {
@@ -84,31 +103,50 @@ impl Core {
         &self.rex
     }
 
-    /// Runs an action of the server. Its result is in the state at once.
+    /// Runs an action of the server. Its result is in the state at once. The user hears about a
+    /// refusal.
     pub fn act<T>(
         &mut self,
         cx: &mut Context<Self>,
         action: impl FnOnce(&Rex) -> Result<T>,
     ) -> Option<T> {
-        let result = action(&self.rex);
-        self.refresh(cx);
-        match result {
-            Ok(value) => Some(value),
-            Err(error) => {
-                eprintln!("dinorex: {error}");
-                None
-            }
-        }
+        let result = self.try_act(cx, action);
+        result.inspect_err(|error| failure::tell(error, cx)).ok()
     }
 
-    /// Opens a tab at the end of the session, in the folder of its focused pane.
-    pub fn new_tab(&mut self, session: &SessionId, cx: &mut Context<Self>) {
-        let window = self
-            .state
-            .session(session)
-            .and_then(|session| session.active());
-        let focused = window.and_then(|window| window.focused_block.clone());
-        let spec = self.shell_beside(focused.as_ref());
+    /// The same for what the user would not miss, such as the focus.
+    pub fn try_act<T>(
+        &mut self,
+        cx: &mut Context<Self>,
+        action: impl FnOnce(&Rex) -> Result<T>,
+    ) -> Result<T> {
+        let result = action(&self.rex);
+        self.refresh(cx);
+        result
+    }
+
+    /// Notes that these things were closed together, to bring them back together.
+    pub fn note_closed(&mut self, count: usize) {
+        self.closed.push((Instant::now(), count));
+    }
+
+    /// Brings back what was closed last. One answer for each thing.
+    pub fn undo_close(&mut self, cx: &App) -> Vec<Reply<Reopened>> {
+        let limit = Settings::get(cx).undo_close_limit;
+        self.closed.retain(|(at, _)| at.elapsed() < limit);
+        // The server may still have something that was closed without this app noting it.
+        let count = self.closed.pop().map_or(1, |(_, count)| count);
+        (0..count).map(|_| self.rex.undo_close()).collect()
+    }
+
+    /// Opens a tab at the end of the session, in the folder of this pane.
+    pub fn new_tab(
+        &mut self,
+        session: &SessionId,
+        beside: Option<&BlockId>,
+        cx: &mut Context<Self>,
+    ) {
+        let spec = self.shell_beside(beside);
         let created = self.act(cx, |rex| rex.new_window(session, &spec, true));
         if let Some((window, block)) = created {
             self.created.insert(block, window);
@@ -126,7 +164,7 @@ impl Core {
 
     /// The panes of this window are on screen: their results are no longer news.
     pub fn show(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.seen.show(window, &self.state) {
+        if self.results.show(window) {
             cx.notify();
         }
     }
@@ -160,17 +198,37 @@ impl Core {
         match &update {
             Update::Changed => return,
             Update::Created { pending, block } => self.name(pending, block),
-            Update::Failed { action, error } => eprintln!("dinorex: {action}: {error}"),
+            Update::Failed { action, error } if failure::matters(action, error) => {
+                failure::tell(error, cx)
+            }
+            Update::Failed { .. } => {}
             Update::Block { .. } => {}
         }
         cx.emit(update);
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.state = self.rex.state();
+        let before = std::mem::replace(&mut self.state, self.rex.state());
         self.shell_titles.update(&self.state);
-        self.seen.update(&self.state);
+        self.results.update(&self.state);
+        self.screens.update(&self.state);
+        self.follow_link(cx);
+        if self.state.is_connected() && !before.is_connected() {
+            self.saw_everything(cx);
+        }
+        if Settings::get(cx).close_empty_sessions {
+            for session in link::emptied(&before, &self.state) {
+                self.close_empty(&session);
+            }
+        }
         cx.notify();
+    }
+
+    /// Its last tab has closed, here or by itself.
+    fn close_empty(&mut self, session: &SessionId) {
+        // Another client may close it too: the refusal does not matter.
+        let _ = self.rex.close_session(session, std::time::Duration::ZERO);
+        self.state = self.rex.state();
     }
 
     /// Remembers which window a pending one became, so that its tab goes on as the same tab.

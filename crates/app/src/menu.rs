@@ -157,7 +157,7 @@ impl Menu {
         self.workspace.update(cx, |workspace, cx| {
             // The action is about the tab of the menu, so it runs before the menu forgets it.
             run(workspace, window, cx);
-            workspace.close_popup(window, cx);
+            workspace.close_menu(window, cx);
         });
     }
 

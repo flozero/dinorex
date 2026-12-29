@@ -72,9 +72,7 @@ pub fn title(block: &Block, status: &BlockStatus, shells: &ShellTitles, home: &s
     if shells.is_from_program(&block.id, status) {
         return Title::new(status.title.trim().to_owned());
     }
-    let (known, command) = program(status);
-    let name = known.and_then(|known| known.name.map(str::to_owned));
-    let name = name.or(command).unwrap_or_else(|| block.label.clone());
+    let name = program_name(status).unwrap_or_else(|| block.label.clone());
     Title {
         text: name.into(),
         folder: folder(status).map(|path| short_path(&path, home).into()),
@@ -113,6 +111,13 @@ fn program(status: &BlockStatus) -> (Option<Known>, Option<String>) {
         }
         None => (None, None),
     }
+}
+
+/// The name of the program in the block. `None` when nothing says it.
+pub fn program_name(status: &BlockStatus) -> Option<String> {
+    let (known, command) = program(status);
+    let name = known.and_then(|known| known.name.map(str::to_owned));
+    name.or(command)
 }
 
 /// Where the block is: the folder its shell reported, else the one of its process.

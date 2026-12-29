@@ -2,31 +2,33 @@
 
 mod actions;
 mod bar;
+mod close_card;
 mod core;
 mod demo;
+mod failure;
 mod grid;
 mod instance;
-mod memory;
 mod menu;
-mod notice_view;
 mod options;
 mod panes;
 mod rename_field;
 mod reorder;
+mod server_view;
 mod session_popup;
 mod shell;
 mod sidebar;
 mod tab_parts;
 mod window_frame;
 mod window_mover;
+mod windows;
 mod workspace;
 
 use crate::core::Core;
 use dinorex_ui::{Assets, Settings};
 use gpui::{App, AsyncApp};
 use instance::{Instance, Launches};
-use memory::Memory;
 use options::Options;
+use windows::Memory;
 
 fn main() {
     let options = match Options::parse(std::env::args().skip(1)) {
@@ -37,20 +39,20 @@ fn main() {
         }
     };
     if options.demo {
-        start(options, demo::open);
+        start(options, |_, cx| demo::open(cx));
         return;
     }
     match instance::claim() {
         Instance::AlreadyRunning => println!("dinorex is already running."),
-        Instance::First(launches) => start(options, move |cx| {
-            open(cx);
+        Instance::First(launches) => start(options, move |memory, cx| {
+            open(memory, cx);
             cx.spawn(async move |cx| follow_launches(launches, cx).await)
                 .detach();
         }),
     }
 }
 
-fn start(options: Options, open: impl FnOnce(&mut App) + 'static) {
+fn start(options: Options, open: impl FnOnce(Memory, &mut App) + 'static) {
     let app = gpui_platform::application().with_assets(Assets);
     app.run(move |cx| {
         let remembered = Memory::load();
@@ -66,14 +68,14 @@ fn start(options: Options, open: impl FnOnce(&mut App) + 'static) {
         };
         dinorex_ui::init(settings, cx);
         dinorex_term_view::init(cx);
-        open(cx);
+        open(remembered, cx);
     });
 }
 
-fn open(cx: &mut App) {
+fn open(memory: Memory, cx: &mut App) {
     actions::bind_keys(cx);
     match Core::start(cx) {
-        Ok(core) => shell::open(core, cx),
+        Ok(core) => windows::restore(core, memory, cx),
         Err(error) => {
             eprintln!("dinorex: {error}");
             std::process::exit(1);
@@ -81,11 +83,11 @@ fn open(cx: &mut App) {
     }
 }
 
-/// Launching dinorex again shows the window that is already open.
+/// Launching dinorex again shows the window used last.
 async fn follow_launches(mut launches: Launches, cx: &mut AsyncApp) {
     while launches.next().await {
         cx.update(|cx| {
-            if let Some(window) = cx.windows().first() {
+            if let Some(window) = windows::last(cx) {
                 // It fails only when the window has just closed.
                 let _ = window.update(cx, |_, window, _| window.activate_window());
             }

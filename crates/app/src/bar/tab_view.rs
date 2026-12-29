@@ -87,7 +87,8 @@ impl TabView<'_> {
         };
         let renaming = field.is_some();
         // The cross and the dots take the same place.
-        let show_close = self.hovered && !renaming && !self.dragged;
+        let asked = workspace.read(cx).asked_about(&named);
+        let show_close = (self.hovered || asked.is_some()) && !renaming && !self.dragged;
         let dots = match shows_dots(self.width) && !show_close && !renaming {
             true => activity(self.tab, ink.text),
             false => None,
@@ -112,7 +113,9 @@ impl TabView<'_> {
             .items_center()
             .justify_center();
         let end = match (show_close, dots) {
-            (true, _) => end.child(self.close(bar, ink, cx)),
+            (true, _) => end
+                .child(self.close(bar, ink, cx))
+                .children(asked.map(|target| target.mark())),
             (false, dots) => end.children(dots),
         };
 
@@ -156,7 +159,9 @@ impl TabView<'_> {
         let (bar, index) = (bar.clone(), self.index);
         close_button(part(&self.tab.key, "close"), CLOSE, ink.text, cx)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(move |_, _, cx| bar.update(cx, |bar, cx| bar.close_with_mouse(index, cx)))
+            .on_click(move |_, window, cx| {
+                bar.update(cx, |bar, cx| bar.close_with_mouse(index, window, cx))
+            })
     }
 
     fn listen<E: StatefulInteractiveElement>(
@@ -179,8 +184,8 @@ impl TabView<'_> {
             cx.stop_propagation();
             press.update(cx, |bar, cx| bar.press(index, event, window, cx));
         })
-        .on_mouse_down(MouseButton::Middle, move |_, _, cx| {
-            middle.update(cx, |bar, cx| bar.close_with_mouse(index, cx));
+        .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
+            middle.update(cx, |bar, cx| bar.close_with_mouse(index, window, cx));
         })
         .on_mouse_down(
             MouseButton::Right,

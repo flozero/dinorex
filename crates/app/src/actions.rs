@@ -46,6 +46,10 @@ const fn action(
 
 #[rustfmt::skip]
 pub const ACTIONS: &[Action] = &[
+    action("window.new", "New Window", &["ctrl-shift-n"], |w, _, cx| w.new_window(cx)).once(),
+    action("window.close", "Close Window", &["ctrl-shift-w"], |_, window, _| window.remove_window()),
+    action("window.fullscreen", "Toggle Full Screen", &["f11"], |_, window, _| window.toggle_fullscreen()).once(),
+
     action("session.new", "New Session", &["alt-n"], |w, _, cx| w.new_session(None, cx)),
     action("session.change", "Change Session", &["alt-k"], |w, window, cx| w.toggle_sessions(window, cx)),
     action("session.next", "Next Session", &[], |w, _, cx| w.step_session(true, cx)),
@@ -58,7 +62,8 @@ pub const ACTIONS: &[Action] = &[
     action("session.collapse_others", "Collapse Other Sessions", &[], |w, _, cx| w.collapse_others(true, cx)),
     action("session.expand_all", "Expand All Sessions", &[], |w, _, cx| w.collapse_others(false, cx)),
     action("session.refresh", "Refresh Sessions", &["alt-r"], |w, _, cx| w.core().read(cx).rex().retry_now()),
-    action("session.close", "Close Session", &[], close_session),
+    action("session.close", "Close Session", &[], |w, window, cx| w.close_current_session(window, cx)),
+    action("session.undo_close", "Undo Close", &["ctrl-shift-t"], |w, _, cx| w.undo_close(cx)),
 
     action("tab.new", "New Tab", &["alt-t"], new_tab),
     action("tab.next", "Next Tab", &["ctrl-tab", "ctrl-shift-]"], |w, _, cx| w.step_tab(true, cx)),
@@ -68,8 +73,8 @@ pub const ACTIONS: &[Action] = &[
     action("tab.to_next_session", "Move to Next Session", &[], |w, _, cx| w.send_tabs(true, cx)),
     action("tab.to_previous_session", "Move to Previous Session", &[], |w, _, cx| w.send_tabs(false, cx)),
     action("tab.rename", "Rename Tab", &[], rename_tab),
-    action("tab.close", "Close Tab", &["ctrl-alt-w"], |w, _, cx| w.close_current_tabs(cx)),
-    action("tab.close_others", "Close Other Tabs", &[], |w, _, cx| w.close_other_tabs(cx)),
+    action("tab.close", "Close Tab", &["ctrl-alt-w"], |w, window, cx| w.close_current_tabs(window, cx)).once(),
+    action("tab.close_others", "Close Other Tabs", &[], |w, window, cx| w.close_other_tabs(window, cx)),
     action("tab.filter", "Filter Tabs", &["ctrl-alt-f"], |w, window, cx| w.focus_filter(window, cx)),
 
     action("pane.split.right", "Split Right", &["alt-d", "alt-shift-right"], |w, _, cx| split(w, Right, cx)).once(),
@@ -104,14 +109,15 @@ pub const ACTIONS: &[Action] = &[
     action("pane.rename", "Rename Pane", &[], rename_pane),
     action("pane.reset", "Reset Terminal", &[], |w, _, cx| w.with_pane(cx, Workspace::reset_pane)),
     action("pane.copy_id", "Copy Block ID", &[], |w, _, cx| w.with_pane(cx, |w, _, block, cx| w.copy_pane_id(block, cx))),
-    action("pane.close", "Close Pane", &["alt-w"], |w, _, cx| w.with_pane(cx, Workspace::close_pane)).once(),
-    action("pane.close_others", "Close Other Panes", &[], |w, _, cx| w.with_pane(cx, Workspace::close_other_panes)),
+    action("pane.close", "Close Pane", &["alt-w"], |w, window, cx| w.close_current_pane(window, cx)).once(),
+    action("pane.close_others", "Close Other Panes", &[], |w, window, cx| w.close_other_panes(window, cx)),
 
     // Their shortcuts are in the terminal view, which gets the key first.
     action("terminal.copy", "Copy", &[], |w, window, cx| to_terminal(w, &Copy, window, cx)),
     action("terminal.paste", "Paste", &[], |w, window, cx| to_terminal(w, &Paste, window, cx)),
 
     action("view.toggle_sidebar", "Toggle Sidebar", &["alt-/"], |w, _, cx| w.toggle_sidebar(cx)),
+    action("notice.dismiss", "Dismiss Notice", &["ctrl-shift-."], |w, _, cx| w.notices().update(cx, |notices, cx| notices.dismiss(cx))),
     action("view.toggle_layout", "Toggle Toolbar Layout", &["ctrl-shift-s"], |w, _, cx| w.toggle_placement(cx)),
 ];
 
@@ -148,12 +154,6 @@ fn swap_pane(w: &mut Workspace, toward: Toward, cx: &mut Context<Workspace>) {
 fn rename_pane(w: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     if let Some((session, block)) = w.current_pane(cx) {
         w.start_rename(Named::Pane(session, block), window, cx);
-    }
-}
-
-fn close_session(w: &mut Workspace, _: &mut Window, cx: &mut Context<Workspace>) {
-    if let Some(session) = w.current_session() {
-        w.close_session(&session, cx);
     }
 }
 
@@ -261,6 +261,7 @@ fn as_typed(keys: &'static str) -> &'static str {
     match keys {
         "ctrl-shift-]" => "ctrl-}",
         "ctrl-shift-[" => "ctrl-{",
+        "ctrl-shift-." => "ctrl->",
         _ => keys,
     }
 }

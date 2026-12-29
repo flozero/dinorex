@@ -1,4 +1,4 @@
-//! Closing, moving and stepping through tabs and sessions.
+//! Moving and stepping through tabs and sessions.
 
 use super::{Named, Workspace};
 use dinorex_ui::Settings;
@@ -13,7 +13,7 @@ impl Workspace {
             Some(Named::Session(_)) => None,
             Some(Named::Pane(..)) | None => {
                 let session = self.session(cx)?;
-                Some((session.id.clone(), session.active_window.clone()?))
+                Some((session.id.clone(), self.tab(&session)?.id.clone()))
             }
         }
     }
@@ -24,14 +24,14 @@ impl Workspace {
     }
 
     /// The current tab with the ones picked with it.
-    fn current_tabs(&self, cx: &App) -> Option<(SessionId, Vec<WindowId>)> {
+    pub(super) fn current_tabs(&self, cx: &App) -> Option<(SessionId, Vec<WindowId>)> {
         let (session, tab) = self.current_tab(cx)?;
         let tabs = self.tabs_of(&session, cx);
         let around = self.selection.around(&tab, &tabs);
         Some((session, around))
     }
 
-    fn tabs_of(&self, session: &SessionId, cx: &App) -> Vec<WindowId> {
+    pub(super) fn tabs_of(&self, session: &SessionId, cx: &App) -> Vec<WindowId> {
         let session = self.find(session, cx);
         let windows = session.iter().flat_map(|session| &session.windows);
         windows.map(|window| window.id.clone()).collect()
@@ -56,8 +56,8 @@ impl Workspace {
     pub fn step_tab(&mut self, forward: bool, cx: &mut Context<Self>) {
         let tabs = self.tabs_on_screen(cx);
         let current = self.session(cx).and_then(|session| {
-            let active = session.active_window.clone()?;
-            Some((session.id.clone(), active))
+            let tab = self.tab(&session)?.id.clone();
+            Some((session.id.clone(), tab))
         });
         let place = tabs.iter().position(|tab| Some(tab) == current.as_ref());
         if let Some(place) = place {
@@ -86,42 +86,6 @@ impl Workspace {
             let next = step(place, sessions.len(), forward);
             self.show_session(&sessions[next].id, cx);
         }
-    }
-
-    pub fn close_tabs(&mut self, session: &SessionId, tabs: &[WindowId], cx: &mut Context<Self>) {
-        let undo = Settings::get(cx).undo_close_limit;
-        let active = self
-            .find(session, cx)
-            .and_then(|found| found.active_window.clone());
-        // The one on screen goes last, so that the tab used before it is not one of these.
-        let (last, first): (Vec<_>, Vec<_>) =
-            tabs.iter().partition(|tab| Some(*tab) == active.as_ref());
-        self.core.update(cx, |core, cx| {
-            for tab in first.into_iter().chain(last) {
-                core.act(cx, |rex| rex.close_window(session, tab, undo));
-            }
-        });
-    }
-
-    pub fn close_current_tabs(&mut self, cx: &mut Context<Self>) {
-        if let Some((session, tabs)) = self.current_tabs(cx) {
-            self.close_tabs(&session, &tabs, cx);
-        }
-    }
-
-    pub fn close_other_tabs(&mut self, cx: &mut Context<Self>) {
-        if let Some((session, kept)) = self.current_tabs(cx) {
-            let mut others = self.tabs_of(&session, cx);
-            others.retain(|tab| !kept.contains(tab));
-            self.close_tabs(&session, &others, cx);
-        }
-    }
-
-    pub fn close_session(&mut self, session: &SessionId, cx: &mut Context<Self>) {
-        let undo = Settings::get(cx).undo_close_limit;
-        self.core.update(cx, |core, cx| {
-            core.act(cx, |rex| rex.close_session(session, undo))
-        });
     }
 
     /// Moves a tab one place left or right.

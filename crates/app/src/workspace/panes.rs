@@ -1,25 +1,14 @@
 //! What the user does to the panes of the tab on screen.
 
 use super::{Named, Workspace};
-use crate::panes::{Places, even_ratios, split_around};
-use dinorex_ui::{Metrics, Settings};
-use gpui::{App, AppContext, ClipboardItem, Context};
-use rex_client::{
-    Anchor, BlockId, Direction, NewSplit, Rect, SessionId, Side, SplitId, Toward, Window, WindowId,
-};
-use std::collections::{HashMap, HashSet};
+use crate::failure;
+use crate::panes::{Places, split_around};
+use dinorex_ui::Metrics;
+use gpui::{App, ClipboardItem, Context};
+use rex_client::{Anchor, BlockId, Direction, NewSplit, Rect, SessionId, Side, SplitId, Toward};
 
 /// How far a key moves a divider, as a share of its split.
 const RESIZE_STEP: f32 = 0.05;
-
-/// What autobalance needs to know.
-#[derive(Default)]
-pub struct Splits {
-    /// The panes of each tab of the session on screen, as they were at the last look.
-    panes: HashMap<WindowId, HashSet<BlockId>>,
-    /// The dividers the user has moved: they stay where they are until Balance Splits.
-    kept: HashSet<SplitId>,
-}
 
 impl Workspace {
     /// The pane an action is about: the one of the open menu, else the focused one.
@@ -28,7 +17,7 @@ impl Workspace {
             return Some((session.clone(), block.clone()));
         }
         let session = self.session(cx)?;
-        let block = session.active()?.focused_block.clone()?;
+        let block = self.tab(&session)?.focused_block.clone()?;
         Some((session.id.clone(), block))
     }
 
@@ -87,10 +76,12 @@ impl Workspace {
         let Some(session) = self.session(cx) else {
             return;
         };
-        let focused = session.active().and_then(|tab| tab.focused_block.as_ref());
+        let focused = self
+            .tab(&session)
+            .and_then(|tab| tab.focused_block.as_ref());
         if focused != Some(block) {
             self.core.update(cx, |core, cx| {
-                core.act(cx, |rex| rex.focus_block(&session.id, block))
+                let _ = core.try_act(cx, |rex| rex.focus_block(&session.id, block));
             });
         }
     }
@@ -98,7 +89,7 @@ impl Workspace {
     pub fn focus_toward(&mut self, toward: Toward, cx: &mut Context<Self>) {
         if let Some(session) = self.session.clone() {
             self.core.update(cx, |core, cx| {
-                core.act(cx, |rex| rex.focus_toward(&session, toward, true))
+                let _ = core.try_act(cx, |rex| rex.focus_toward(&session, toward, true));
             });
         }
     }
@@ -106,7 +97,7 @@ impl Workspace {
     pub fn step_pane(&mut self, forward: bool, cx: &mut Context<Self>) {
         if let Some(session) = self.session.clone() {
             self.core.update(cx, |core, cx| {
-                core.act(cx, |rex| rex.focus_step(&session, forward, true))
+                let _ = core.try_act(cx, |rex| rex.focus_step(&session, forward, true));
             });
         }
     }
@@ -184,44 +175,13 @@ impl Workspace {
         });
     }
 
-    /// Closes a pane, and the tab with its last pane.
-    pub fn close_pane(&mut self, session: &SessionId, block: &BlockId, cx: &mut Context<Self>) {
-        let found = self.find(session, cx);
-        let tab = found.as_ref().and_then(|session| session.window_of(block));
-        let Some(tab) = tab else { return };
-        if tab.blocks().count() < 2 {
-            return self.close_tabs(session, std::slice::from_ref(&tab.id), cx);
-        }
-        let undo = Settings::get(cx).undo_close_limit;
-        self.core.update(cx, |core, cx| {
-            core.act(cx, |rex| rex.close_block(session, block, undo))
-        });
-    }
-
-    pub fn close_other_panes(
-        &mut self,
-        session: &SessionId,
-        block: &BlockId,
-        cx: &mut Context<Self>,
-    ) {
-        let found = self.find(session, cx);
-        let tab = found.as_ref().and_then(|session| session.window_of(block));
-        let undo = Settings::get(cx).undo_close_limit;
-        let others = tab.into_iter().flat_map(Window::blocks);
-        self.core.update(cx, |core, cx| {
-            for other in others.filter(|other| other.id != *block) {
-                core.act(cx, |rex| rex.close_block(session, &other.id, undo));
-            }
-        });
-    }
-
     /// Clears the terminal and its modes, when a program has left it in a bad state.
     pub fn reset_pane(&mut self, session: &SessionId, block: &BlockId, cx: &mut Context<Self>) {
         let rex = self.core.read(cx).rex();
         let reset = rex.call_block(session, block, "reset", serde_json::json!({}));
-        cx.background_spawn(async move {
+        cx.spawn(async move |_, cx| {
             if let Err(error) = reset.await {
-                eprintln!("dinorex: the terminal is not reset: {error}");
+                cx.update(|cx| failure::tell(&error, cx));
             }
         })
         .detach();
@@ -236,7 +196,9 @@ impl Workspace {
         let Some(session) = self.session(cx) else {
             return;
         };
-        let Some(tab) = session.active() else { return };
+        let Some(tab) = self.tab(&session) else {
+            return;
+        };
         let layout = tab.tiled().and_then(|layer| layer.layout.as_ref());
         let (Some(layout), Some(block), None) = (layout, &tab.focused_block, &tab.zoomed_block)
         else {
@@ -259,11 +221,9 @@ impl Workspace {
 
     /// Puts a divider where the user wants it. Autobalance leaves it there.
     pub fn set_ratio(&mut self, split: &SplitId, ratio: f64, cx: &mut Context<Self>) {
-        self.splits.kept.insert(split.clone());
         if let Some(session) = self.session.clone() {
-            self.core.update(cx, |core, cx| {
-                core.act(cx, |rex| rex.resize_split(&session, split, ratio))
-            });
+            self.core
+                .update(cx, |core, cx| core.set_ratio(&session, split, ratio, cx));
         }
     }
 
@@ -272,80 +232,22 @@ impl Workspace {
         let Some(session) = self.session(cx) else {
             return;
         };
-        let Some(tab) = session.active() else { return };
-        let layout = tab.tiled().and_then(|layer| layer.layout.as_ref());
-        for (split, _) in layout.map(even_ratios).unwrap_or_default() {
-            self.splits.kept.remove(&split);
+        if let Some(tab) = self.tab(&session) {
+            self.core
+                .update(cx, |core, cx| core.balance(&session.id, tab, cx));
         }
-        self.even(&session.id, tab, cx);
     }
 
     /// Evens one split, and leaves its divider to autobalance again.
     pub fn even_split(&mut self, split: &SplitId, cx: &mut Context<Self>) {
-        self.splits.kept.remove(split);
         let Some(session) = self.session(cx) else {
             return;
         };
-        let Some(tab) = session.active() else { return };
-        let changes = ratios_to_change(tab, &HashSet::new());
-        if let Some((_, ratio)) = changes.iter().find(|(id, _)| id == split) {
-            self.core.update(cx, |core, cx| {
-                core.act(cx, |rex| rex.resize_split(&session.id, split, *ratio))
-            });
+        if let Some(tab) = self.tab(&session) {
+            self.core
+                .update(cx, |core, cx| core.even_split(&session.id, tab, split, cx));
         }
     }
-
-    /// Autobalance: evens a tab of the session on screen when a pane has opened or closed in it.
-    pub(super) fn balance_new_panes(&mut self, cx: &mut Context<Self>) {
-        let state = self.core.read(cx).state().clone();
-        let session = self.session.as_ref().and_then(|id| state.session(id));
-        let Some(session) = session.filter(|_| state.is_connected()) else {
-            return;
-        };
-        let mut seen = HashMap::new();
-        let mut changed = Vec::new();
-        for tab in &session.windows {
-            let panes: HashSet<_> = tab.blocks().map(|block| block.id.clone()).collect();
-            let before = self.splits.panes.get(&tab.id);
-            if before.is_some_and(|before| *before != panes) {
-                changed.push(tab);
-            }
-            seen.insert(tab.id.clone(), panes);
-        }
-        // Set before the changes below, which come back here.
-        self.splits.panes = seen;
-        if Settings::get(cx).autobalance_splits {
-            for tab in changed {
-                self.even(&session.id, tab, cx);
-            }
-        }
-    }
-
-    fn even(&mut self, session: &SessionId, tab: &Window, cx: &mut Context<Self>) {
-        let changes = ratios_to_change(tab, &self.splits.kept);
-        if changes.is_empty() {
-            return;
-        }
-        self.core.update(cx, |core, cx| {
-            for (split, ratio) in &changes {
-                core.act(cx, |rex| rex.resize_split(session, split, *ratio));
-            }
-        });
-    }
-}
-
-/// The dividers that are not at their even place, without the ones to keep.
-fn ratios_to_change(tab: &Window, kept: &HashSet<SplitId>) -> Vec<(SplitId, f64)> {
-    const CLOSE: f64 = 0.001;
-    let Some(layout) = tab.tiled().and_then(|layer| layer.layout.as_ref()) else {
-        return Vec::new();
-    };
-    let mut ratios = even_ratios(layout);
-    ratios.retain(|(id, ratio)| {
-        let now = layout.split(id).map(|split| split.ratio);
-        !kept.contains(id) && now.is_some_and(|now| (now - ratio).abs() > CLOSE)
-    });
-    ratios
 }
 
 /// The split that puts something on that side.

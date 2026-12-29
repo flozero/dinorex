@@ -3,7 +3,7 @@
 use super::Sidebar;
 use super::rows::place;
 use crate::reorder::Reorder;
-use crate::workspace::{Named, clamp_sidebar};
+use crate::workspace::{Closing, Named, clamp_sidebar};
 use dinorex_ui::{Metrics, Settings, ToolbarPlacement};
 use gpui::{
     App, Context, CursorStyle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
@@ -17,11 +17,11 @@ pub enum Dragged {
 }
 
 impl Sidebar {
-    pub(super) fn close(&mut self, named: &Named, cx: &mut Context<Self>) {
+    pub(super) fn close(&mut self, named: &Named, window: &mut Window, cx: &mut Context<Self>) {
         if let Named::Tab(session, tab) = named {
-            self.workspace.update(cx, |workspace, cx| {
-                workspace.close_tabs(session, std::slice::from_ref(tab), cx)
-            });
+            let closing = Closing::Tabs(session.clone(), vec![tab.clone()]);
+            self.workspace
+                .update(cx, |workspace, cx| workspace.ask_close(closing, window, cx));
         }
     }
 
@@ -132,8 +132,7 @@ impl Sidebar {
 
     pub(super) fn release_mouse(&mut self, cx: &mut Context<Self>) {
         if self.resize.take().is_some() {
-            self.workspace
-                .update(cx, |workspace, cx| workspace.remember(cx));
+            crate::windows::save(cx);
         }
         let Some((_, drag)) = self.drag.take() else {
             return;

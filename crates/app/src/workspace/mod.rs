@@ -1,9 +1,12 @@
-//! What one window shows: its session, the picked tabs, the name being changed, the open popup.
+//! What one window shows: its session and tab, the picked tabs, the name being changed, the open
+//! popup.
 //!
-//! The tab a session shows is `Session::active_window`. The server keeps it, and every client
-//! of the session follows it.
+//! The server keeps the active tab of each session, `Session::active_window`, and every client
+//! follows it. When several windows show a session, only the one used last does: the others keep
+//! their own tab.
 
 mod arrange;
+mod close;
 mod filter;
 mod panes;
 mod placement;
@@ -11,18 +14,19 @@ mod popup;
 mod rename;
 mod selection;
 
+pub use close::Closing;
 pub use filter::{Filter, matches};
 pub use placement::clamp_sidebar;
 pub use popup::{OpenPopup, Popup};
 pub use rename::Named;
 
 use crate::core::Core;
-use crate::memory::Memory;
-use dinorex_ui::{Settings, ToolbarPlacement};
+use crate::failure;
+use crate::windows::{self, WindowMemory};
+use dinorex_ui::{Notice, NoticeArea, Settings, Target, ToolbarPlacement};
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Window};
-use panes::Splits;
 use rename::Rename;
-use rex_client::{BlockSpec, Session, SessionId, WindowId};
+use rex_client::{BlockId, BlockSpec, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -33,7 +37,8 @@ pub struct Workspace {
     /// The terminal of the focused pane, if there is one on screen.
     keyboard: Option<FocusHandle>,
     session: Option<SessionId>,
-    /// A session created here, to show as soon as the state has it.
+    tab: Option<WindowId>,
+    /// A session created or reopened here, to show as soon as the state has it.
     awaited: Option<SessionId>,
     /// The sessions shown before, the last one at the end.
     recent: Vec<SessionId>,
@@ -44,6 +49,9 @@ pub struct Workspace {
     target: Option<Named>,
     rename: Option<Rename>,
     popup: Option<OpenPopup>,
+    /// What the question on screen is about, and where its button is.
+    asked: Option<(Named, Target)>,
+    notices: Entity<NoticeArea>,
     filter: Filter,
     collapsed: BTreeSet<String>,
     folded: bool,
@@ -52,29 +60,47 @@ pub struct Workspace {
     sidebar: ToolbarPlacement,
     /// The room for the panes, set when they are drawn.
     pub pane_area: Size<Pixels>,
-    splits: Splits,
     /// A key that must act only once is still down.
     held: bool,
-    remembered: Memory,
+    /// The window it is in.
+    id: gpui::WindowId,
+    fullscreen: bool,
+    remembered: WindowMemory,
 }
 
 impl Workspace {
-    pub fn new(core: Entity<Core>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let remembered = Memory::load();
+    pub fn new(
+        core: Entity<Core>,
+        remembered: WindowMemory,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let placement = Settings::get(cx).toolbar_placement;
         cx.observe_in(&core, window, |this, _, window, cx| this.follow(window, cx))
             .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             // The release of a key goes to the window that is active then.
             this.held = false;
+            if window.is_window_active() {
+                this.come_back(cx);
+            }
             this.follow(window, cx);
         })
         .detach();
+        cx.observe_window_bounds(window, |this, window, cx| {
+            this.fullscreen = window.is_fullscreen();
+            this.remember(cx);
+        })
+        .detach();
+        let shortcut = crate::actions::shortcut("notice.dismiss");
+        let id = window.window_handle().window_id();
+        windows::set(id, remembered.clone(), cx);
         let mut this = Self {
             core,
             focus: cx.focus_handle(),
             keyboard: None,
             session: remembered.session.as_deref().map(SessionId::new),
+            tab: remembered.tab.as_deref().map(WindowId::new),
             awaited: None,
             recent: Vec::new(),
             welcomed: false,
@@ -82,6 +108,8 @@ impl Workspace {
             target: None,
             rename: None,
             popup: None,
+            asked: None,
+            notices: cx.new(|_| NoticeArea::new(shortcut)),
             filter: Filter::new(window, cx),
             collapsed: remembered.collapsed_sessions.clone(),
             folded: remembered.sidebar_folded,
@@ -94,8 +122,9 @@ impl Workspace {
                 false => ToolbarPlacement::Left,
             },
             pane_area: Size::default(),
-            splits: Splits::default(),
             held: false,
+            id,
+            fullscreen: remembered.fullscreen,
             remembered,
         };
         this.take_focus(window, cx);
@@ -158,8 +187,32 @@ impl Workspace {
         self.core.read(cx).state().session(id).cloned()
     }
 
+    /// The tab on screen in this window.
+    pub fn tab<'a>(&self, session: &'a Session) -> Option<&'a Tab> {
+        session.window(self.tab.as_ref()?)
+    }
+
+    pub fn tab_id(&self) -> Option<&WindowId> {
+        self.tab.as_ref()
+    }
+
+    /// False once the connection has been lost for a moment.
     pub fn is_connected(&self, cx: &App) -> bool {
-        self.core.read(cx).state().is_connected()
+        !self.core.read(cx).is_down()
+    }
+
+    /// Opens another window that shows the same.
+    pub fn new_window(&self, cx: &mut Context<Self>) {
+        let id = self.id;
+        cx.defer(move |cx| windows::open_beside(id, cx));
+    }
+
+    pub fn notices(&self) -> &Entity<NoticeArea> {
+        &self.notices
+    }
+
+    pub fn notify(&self, notice: Notice, cx: &mut Context<Self>) {
+        self.notices.update(cx, |area, cx| area.show(notice, cx));
     }
 
     pub fn is_picked(&self, id: &WindowId) -> bool {
@@ -193,8 +246,15 @@ impl Workspace {
             self.welcomed = true;
         }
 
+        // For the other windows: what this one shows decides who follows the server.
+        self.remember(cx);
         let session = self.session.as_ref().and_then(|id| state.session(id));
-        let title = match session.and_then(|session| Some((session, session.active()?))) {
+        if let Some(session) = session.filter(|_| state.is_connected()) {
+            self.follow_tab(session, cx);
+            self.core
+                .update(cx, |core, cx| core.balance_new_panes(session, cx));
+        }
+        let title = match session.and_then(|session| Some((session, self.tab(session)?))) {
             Some((session, tab)) => {
                 if window.is_window_active() {
                     self.core.update(cx, |core, cx| core.show(tab, cx));
@@ -205,9 +265,62 @@ impl Workspace {
             None => "dinorex".to_owned(),
         };
         window.set_window_title(&title);
-        self.balance_new_panes(cx);
         self.remember(cx);
         cx.notify();
+    }
+
+    fn follow_tab(&mut self, session: &Session, cx: &mut Context<Self>) {
+        let is_gone = self.tab(session).is_none();
+        if (is_gone || windows::leads(self.id, &session.id, cx))
+            && self.tab != session.active_window
+        {
+            self.show_tab(session.active_window.clone(), cx);
+        }
+    }
+
+    /// Changes the tab on screen, here only.
+    fn show_tab(&mut self, tab: Option<WindowId>, cx: &mut Context<Self>) {
+        if self.tab == tab {
+            return;
+        }
+        let before = std::mem::replace(&mut self.tab, tab);
+        self.remember(cx);
+        self.core.update(cx, |core, cx| {
+            let before = before.filter(|before| !windows::shows(before, cx));
+            let mut sessions = core.state().sessions.iter();
+            let left = before.and_then(|id| sessions.find_map(|session| session.window(&id)));
+            let blocks = left.into_iter().flat_map(Tab::blocks);
+            let blocks = blocks.map(|block| block.id.clone()).collect();
+            core.saw(blocks, cx);
+        });
+    }
+
+    /// The user is in this window again: its tab becomes the active one of the session.
+    fn come_back(&mut self, cx: &mut Context<Self>) {
+        windows::used(self.id, cx);
+        let (Some(session), Some(tab)) = (self.session(cx), self.tab.clone()) else {
+            return;
+        };
+        if session.window(&tab).is_some() && session.active_window.as_ref() != Some(&tab) {
+            self.focus_tab(&session.id, &tab, cx);
+        }
+    }
+
+    /// Shows a pane and gives it the focus, whatever tab it is in.
+    pub fn go_to_pane(&mut self, session: &SessionId, pane: &BlockId, cx: &mut Context<Self>) {
+        let found = self.find(session, cx);
+        let tab = found.as_ref().and_then(|session| session.window_of(pane));
+        if let Some(tab) = tab {
+            self.go_to(session, &tab.id, cx);
+            self.focus_pane(pane, cx);
+        }
+    }
+
+    fn focus_tab(&mut self, session: &SessionId, tab: &WindowId, cx: &mut Context<Self>) {
+        self.core.update(cx, |core, cx| {
+            // Without connection, the tab only changes here.
+            let _ = core.try_act(cx, |rex| rex.focus_window(session, tab));
+        });
     }
 
     pub fn show_session(&mut self, id: &SessionId, cx: &mut Context<Self>) {
@@ -219,6 +332,10 @@ impl Workspace {
         }
         self.recent.retain(|other| other != id);
         self.selection.clear();
+        let active = self
+            .session(cx)
+            .and_then(|found| found.active_window.clone());
+        self.show_tab(active, cx);
         self.core.update(cx, |_, cx| cx.notify());
     }
 
@@ -226,13 +343,12 @@ impl Workspace {
     pub fn go_to(&mut self, session: &SessionId, tab: &WindowId, cx: &mut Context<Self>) {
         self.selection.clear();
         self.show_session(session, cx);
+        self.show_tab(Some(tab.clone()), cx);
         let is_active = |found: Arc<Session>| found.active_window.as_ref() == Some(tab);
         if self.find(session, cx).is_some_and(is_active) {
             return cx.notify();
         }
-        self.core.update(cx, |core, cx| {
-            core.act(cx, |rex| rex.focus_window(session, tab))
-        });
+        self.focus_tab(session, tab, cx);
     }
 
     /// Creates a session and shows it.
@@ -241,20 +357,27 @@ impl Workspace {
         let created = rex.create_session(name.as_deref(), &BlockSpec::shell());
         cx.spawn(async move |this, cx| match created.await {
             // It fails only when the window has closed.
-            Ok(id) => drop(this.update(cx, |this, cx| {
-                this.awaited = Some(id);
-                // Notified by the core, the workspace looks at the state again.
-                this.core.update(cx, |_, cx| cx.notify());
-            })),
-            Err(error) => eprintln!("dinorex: {error}"),
+            Ok(id) => drop(this.update(cx, |this, cx| this.await_session(id, cx))),
+            Err(error) => cx.update(|cx| failure::tell(&error, cx)),
         })
         .detach();
+    }
+
+    /// Shows a session as soon as the state has it.
+    fn await_session(&mut self, id: SessionId, cx: &mut Context<Self>) {
+        self.awaited = Some(id);
+        // Notified by the core, the workspace looks at the state again.
+        self.core.update(cx, |_, cx| cx.notify());
     }
 
     pub fn new_tab(&mut self, session: &SessionId, cx: &mut Context<Self>) {
         self.selection.clear();
         self.show_session(session, cx);
-        self.core.update(cx, |core, cx| core.new_tab(session, cx));
+        let found = self.session(cx);
+        let tab = found.as_ref().and_then(|session| self.tab(session));
+        let beside = tab.and_then(|tab| tab.focused_block.clone());
+        self.core
+            .update(cx, |core, cx| core.new_tab(session, beside.as_ref(), cx));
     }
 
     /// A click on a tab: alone it shows the tab, with Ctrl or Shift it picks several.
@@ -271,7 +394,7 @@ impl Workspace {
         else {
             return self.go_to(session, tab, cx);
         };
-        let active = found.active_window.as_ref();
+        let active = self.tab.as_ref();
         if modifiers.shift {
             let tabs: Vec<_> = found.windows.iter().map(|tab| tab.id.clone()).collect();
             self.selection.extend(tab, active, &tabs);
@@ -281,25 +404,18 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Saves what the next run needs, when it has changed.
+    /// Notes what the next run needs, when it has changed.
     pub fn remember(&mut self, cx: &mut Context<Self>) {
-        let settings = Settings::get(cx);
-        let memory = Memory {
+        let memory = WindowMemory {
             session: self.session.as_ref().map(ToString::to_string),
+            tab: self.tab.as_ref().map(ToString::to_string),
             collapsed_sessions: self.collapsed.clone(),
-            tabs: Some(crate::options::placement_name(settings.toolbar_placement).to_owned()),
-            sidebar_width: Some(settings.sidebar_width.into()),
             sidebar_folded: self.folded,
+            fullscreen: self.fullscreen,
         };
-        if memory == self.remembered {
-            return;
+        if memory != self.remembered {
+            self.remembered = memory.clone();
+            windows::set(self.id, memory, cx);
         }
-        self.remembered = memory.clone();
-        cx.background_spawn(async move {
-            if let Err(error) = memory.save() {
-                eprintln!("dinorex: what it remembers is not saved: {error}");
-            }
-        })
-        .detach();
     }
 }

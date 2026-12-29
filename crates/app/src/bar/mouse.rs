@@ -3,7 +3,7 @@
 use super::TabBar;
 use super::layout::GAP;
 use crate::reorder::Reorder;
-use crate::workspace::Named;
+use crate::workspace::{Closing, Named};
 use gpui::{
     Context, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent, SharedString, Window,
     canvas, prelude::*,
@@ -69,7 +69,12 @@ impl TabBar {
     }
 
     /// The tabs keep their width, so that the next cross comes under the pointer.
-    pub(super) fn close_with_mouse(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn close_with_mouse(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (Some(session), Some(tab)) = (self.shown.session.clone(), self.shown.tabs.get(index))
         else {
             return;
@@ -79,10 +84,9 @@ impl TabBar {
             true => None,
             false => self.shown.layout.map(|layout| layout.tab),
         };
-        let id = tab.id.clone();
-        self.workspace.update(cx, |workspace, cx| {
-            workspace.close_tabs(&session, &[id], cx)
-        });
+        let closing = Closing::Tabs(session, vec![tab.id.clone()]);
+        self.workspace
+            .update(cx, |workspace, cx| workspace.ask_close(closing, window, cx));
     }
 
     pub(super) fn scroll_by(

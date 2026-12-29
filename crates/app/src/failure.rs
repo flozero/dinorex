@@ -1,0 +1,82 @@
+//! What the user hears when the server refuses something.
+
+use dinorex_ui::{Notice, NoticeKind};
+use gpui::App;
+use rex_client::Error;
+
+/// Shows the error in the window used last.
+pub fn tell(error: &Error, cx: &mut App) {
+    if is_gone(error) {
+        return;
+    }
+    crate::shell::notify(notice(error), cx);
+}
+
+pub fn notice(error: &Error) -> Notice {
+    let why = match error {
+        Error::Server { message, .. } if !message.is_empty() => sentence(message),
+        error => sentence(error),
+    };
+    Notice::new(NoticeKind::Error, "Action Failed").detail(why)
+}
+
+/// Whether the user would miss this action.
+pub fn matters(action: &str, error: &Error) -> bool {
+    const QUIET: [&str; 6] = [
+        // What a terminal tells by itself.
+        "block.event",
+        "session.own_block",
+        "session.disown_block",
+        // The screen already shows where the focus and the dividers are.
+        "session.focus_block",
+        "session.focus_window",
+        "session.resize_pane",
+    ];
+    !QUIET.contains(&action) && !is_gone(error)
+}
+
+/// What it was about has just closed: there is nothing more to say.
+fn is_gone(error: &Error) -> bool {
+    matches!(error, Error::Unknown(_)) || error.code() == Some("not_found")
+}
+
+/// Errors start with a small letter and have no point at the end.
+pub fn sentence(error: impl ToString) -> String {
+    let text = error.to_string();
+    let mut letters = text.chars();
+    let Some(first) = letters.next() else {
+        return text;
+    };
+    let end = if text.ends_with('.') { "" } else { "." };
+    format!("{}{}{end}", first.to_uppercase(), letters.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refused(code: &str) -> Error {
+        Error::Server {
+            method: "session.set_label".into(),
+            code: code.into(),
+            status: 400,
+            message: "the label is too long".into(),
+        }
+    }
+
+    #[test]
+    fn only_what_the_user_asked_for_matters() {
+        assert!(matters("session.set_label", &refused("invalid")));
+        assert!(!matters("session.set_label", &refused("not_found")));
+        assert!(!matters("block.event", &refused("invalid")));
+        assert!(!matters("session.focus_block", &Error::ConnectionLost));
+    }
+
+    #[test]
+    fn errors_become_sentences() {
+        let stopped = sentence(Error::ServerNotRunning);
+        assert_eq!(stopped, "The Rex server is not running.");
+        assert_eq!(sentence("done."), "Done.");
+        assert_eq!(sentence(""), "");
+    }
+}

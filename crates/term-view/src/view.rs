@@ -302,7 +302,10 @@ impl TerminalView {
         let focused = self.focus.is_focused(window) && window.is_window_active();
         if focused != self.told_focus {
             self.told_focus = focused;
-            self.terminal.input(&Input::Focus(focused));
+            // A pane also loses the focus when it closes: the server no longer knows it then.
+            if self.rex.state().session_of(&self.block).is_some() {
+                self.terminal.input(&Input::Focus(focused));
+            }
         }
     }
 

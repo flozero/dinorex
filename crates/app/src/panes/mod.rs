@@ -5,6 +5,7 @@
 
 mod content;
 mod divider;
+mod ended;
 mod header;
 mod motion;
 mod places;
@@ -103,7 +104,7 @@ impl PaneArea {
         let session = workspace.read(cx).session(cx);
         let found = session
             .as_ref()
-            .and_then(|session| Some((session, session.active()?)))
+            .and_then(|session| Some((session, workspace.read(cx).tab(session)?)))
             .and_then(|(session, tab)| Some((session, tab, tab.tiled()?.layout.as_ref()?)));
         self.shown = found.map(|(_, tab, _)| tab.id.clone());
         let mut keyboard = None;
@@ -193,6 +194,19 @@ impl PaneArea {
                 .border(hairline(window))
                 .border_color(border)
         });
+        let core = self.workspace.read(cx).core().read(cx);
+        let status = core.state().blocks.get(&state.block);
+        let exit_code = status.and_then(|status| status.exit_code);
+        let ended = exit_code.map(|code| {
+            ended::ended(
+                &self.workspace,
+                &state.session,
+                &state.block,
+                code,
+                window,
+                cx,
+            )
+        });
         let hovered = pane.header.clone();
         let place = div()
             .id(gpui::SharedString::from(frame.block.to_string()))
@@ -211,6 +225,7 @@ impl PaneArea {
                     .size_full()
                     .opacity(frame.content_opacity)
                     .child(content)
+                    .children(ended)
                     .child(header_view),
             )
             .children(edge)

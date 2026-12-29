@@ -1,6 +1,7 @@
-//! The popup of the window: the list of sessions, or a menu.
+//! The popup of the window: the list of sessions, a menu, or the question before closing.
 
 use super::{Named, Workspace};
+use crate::close_card::CloseCard;
 use crate::menu::{Item, Menu};
 use crate::session_popup::SessionPopup;
 use gpui::{AppContext, Context, Entity, Pixels, Point, Window};
@@ -15,6 +16,7 @@ pub struct OpenPopup {
 pub enum Popup {
     Sessions(Entity<SessionPopup>),
     Menu(Entity<Menu>),
+    Close(Entity<CloseCard>),
 }
 
 impl Workspace {
@@ -48,6 +50,17 @@ impl Workspace {
                 closing: false
             })
         )
+    }
+
+    /// The question on screen.
+    pub fn close_card(&self) -> Option<Entity<CloseCard>> {
+        match self.popup.as_ref()? {
+            OpenPopup {
+                popup: Popup::Close(card),
+                closing: false,
+            } => Some(card.clone()),
+            _ => None,
+        }
     }
 
     /// Opens the menu of a tab, of a session or of a pane.
@@ -94,6 +107,15 @@ impl Workspace {
         self.open_popup(Popup::Menu(menu), cx);
     }
 
+    /// The action of the menu has run. It may have opened another popup, that stays.
+    pub fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.target = None;
+        let popup = self.popup.as_ref().map(|open| &open.popup);
+        if matches!(popup, Some(Popup::Menu(_))) {
+            self.close_popup(window, cx);
+        }
+    }
+
     pub fn close_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.target = None;
         let Some(open) = &mut self.popup else { return };
@@ -101,6 +123,7 @@ impl Workspace {
             return;
         }
         open.closing = true;
+        self.asked = None;
         if self.rename.is_none() {
             self.take_focus(window, cx);
         }
