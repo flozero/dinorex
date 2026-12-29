@@ -45,6 +45,7 @@ svg_set! { Icon in "icons" {
     Check => "check",
     ChevronDown => "chevron-down",
     ChevronRight => "chevron-right",
+    ChevronUp => "chevron-up",
     ClearText => "circle-x",
     Close => "x",
     Command => "command",

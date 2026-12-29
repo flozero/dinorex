@@ -33,6 +33,8 @@ pub enum Motion {
     Chevron,
     /// The filter of the sidebar that opens.
     Filter,
+    /// The find bar that moves off the text it found.
+    FindBar,
 }
 
 impl Motion {
@@ -71,7 +73,7 @@ impl Motion {
             Self::NoticeReplace => 380,
             Self::NoticeOut => 210,
             Self::SidebarFold | Self::Filter => 300,
-            Self::Chevron => 180,
+            Self::Chevron | Self::FindBar => 180,
         })
     }
 

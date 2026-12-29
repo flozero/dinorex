@@ -64,6 +64,17 @@ pub struct Surfaces {
     /// The selected row of a popup.
     pub selection: Hsla,
     pub on_selection: Hsla,
+    pub find_bar: Hsla,
+    pub find_bar_edge: Hsla,
+    /// The match that the find bar is on, and its text.
+    pub match_current: Hsla,
+    pub on_match_current: Hsla,
+    /// The other matches.
+    pub match_other: Hsla,
+    pub match_other_edge: Hsla,
+    /// The chip of a mode that takes the keys, such as copy mode.
+    pub key_mode: Hsla,
+    pub on_key_mode: Hsla,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -201,6 +212,14 @@ impl Surfaces {
             notice_edge: palette.stroke,
             selection,
             on_selection: most_readable(selection, [palette.accent_on_solid, white()]),
+            find_bar: palette.surface,
+            find_bar_edge: light_line(0.2),
+            match_current: hex(0xe4dc1c),
+            on_match_current: hex(0x0d1117),
+            match_other: palette.content.opacity(0.14),
+            match_other_edge: palette.content.opacity(0.4),
+            key_mode: hex(0x1a335d),
+            on_key_mode: palette.content,
         }
     }
 
@@ -264,6 +283,14 @@ impl Surfaces {
             notice_edge: dark_line(0.14),
             selection: palette.accent_solid,
             on_selection: palette.accent_on_solid,
+            find_bar: palette.surface,
+            find_bar_edge: dark_line(0.18),
+            match_current: hex(0xffe63d),
+            on_match_current: palette.content,
+            match_other: palette.content.opacity(0.08),
+            match_other_edge: palette.content.opacity(0.3),
+            key_mode: hex(0xd6e6fb),
+            on_key_mode: palette.accent,
         }
     }
 }
