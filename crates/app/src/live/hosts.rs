@@ -356,3 +356,39 @@ fn a_link_and_a_restart_are_about_this_computer(cx: &mut TestAppContext) {
     app.rest();
     assert!(app.status(&host).is_connected());
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn one_port_is_forwarded_from_two_hosts(cx: &mut TestAppContext) {
+    let servers = [Server::start(), Server::start(), Server::start()];
+    for server in &servers {
+        session(&TestApp::other(server), 1);
+    }
+    let mut app = TestApp::open(&servers[0].socket(), vec![WindowMemory::default()], cx);
+    let studio = app.add_host("Studio", &servers[1].socket());
+    let attic = app.add_host("Attic", &servers[2].socket());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    for host in [&studio, &attic] {
+        app.wait_host(host, "the connection", HostStatus::is_connected);
+        app.key(0, "escape");
+        app.enter(host);
+        app.run(0, "client.host.forward_port");
+        app.cx.simulate_input(app.windows[0], &port);
+        app.key(0, "enter");
+        app.rest();
+    }
+    let open = |app: &mut TestApp| {
+        app.cx.update(|cx| {
+            let open = crate::tunnels::shared(cx).read(cx).open().iter();
+            open.map(|forward| forward.server.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(open(&mut app), [studio, attic]);
+    app.run(0, "client.host.close_port_forward");
+    app.key(0, "down");
+    app.key(0, "down");
+    app.key(0, "enter");
+    assert_eq!(open(&mut app), Vec::<HostId>::new());
+}

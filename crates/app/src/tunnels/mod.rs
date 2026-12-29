@@ -81,6 +81,11 @@ impl Tunnels {
         open.find(|forward| forward.host == address.host && forward.port == address.port)
     }
 
+    fn close_all(&mut self, cx: &mut Context<Self>) {
+        self.open.clear();
+        cx.notify();
+    }
+
     fn close(&mut self, id: usize, cx: &mut Context<Self>) {
         self.open.retain(|forward| forward.id != id);
         cx.notify();

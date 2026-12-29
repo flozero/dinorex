@@ -3,6 +3,7 @@
 use super::address::Address;
 use super::{After, Forward, shared};
 use crate::files::Place;
+use crate::hosts;
 use crate::palette::{Choice, Content, Then};
 use crate::workspace::Workspace;
 use dinorex_ui::Icon;
@@ -14,6 +15,7 @@ use serde_json::json;
 
 const OPEN: &str = "open:";
 const CLOSE: &str = "close";
+const CLOSE_ALL: &str = "close-all";
 
 pub struct ForwardPage {
     /// Where new ones go through. Without it, the page only closes.
@@ -102,7 +104,7 @@ impl Listening {
     }
 }
 
-fn open_item(forward: &Forward) -> Item {
+fn open_item(forward: &Forward, cx: &App) -> Item {
     let title = match forward.host.as_str() {
         "localhost" => format!("Port {}", forward.port),
         host => format!("{host}:{}", forward.port),
@@ -113,17 +115,26 @@ fn open_item(forward: &Forward) -> Item {
     };
     Item::new(format!("{OPEN}{}", forward.id), title)
         .icon(Icon::Link)
-        .detail(detail)
+        .detail(match hosts::name_among_others(&forward.server, cx) {
+            Some(host) => format!("{host} · {detail}"),
+            None => detail,
+        })
 }
 
 impl Content for ForwardPage {
-    fn page(&self, _: &Workspace, cx: &App) -> Page {
-        let open = shared(cx).read(cx).open();
-        let mut sections = vec![Section::titled(
-            "Open Here",
-            open.iter().map(open_item).collect(),
-        )];
-        if self.place.is_none() {
+    fn page(&self, w: &Workspace, cx: &App) -> Page {
+        let open = shared(cx).read(cx).open().iter();
+        let closes = self.place.is_none();
+        // A port is opened on the host of the window, and closed on any one.
+        let open = open.filter(|forward| closes || forward.server == *w.host(cx));
+        let open: Vec<_> = open.collect();
+        let items = open.iter().map(|forward| open_item(forward, cx));
+        let mut sections = vec![Section::titled("Open Here", items.collect())];
+        if closes {
+            if open.len() > 1 {
+                let all = Item::new(CLOSE_ALL, "Close All Port Forwards").icon(Icon::Close);
+                sections.push(Section::new(vec![all]));
+            }
             let mut page = Page::new("close-port", "Search ports…", sections)
                 .titled("Close Port Forward")
                 .enter("Close");
@@ -131,7 +142,7 @@ impl Content for ForwardPage {
             return page;
         }
         let is_known = |port: u16| {
-            let is_same = |forward: &Forward| forward.host == "localhost" && forward.port == port;
+            let is_same = |forward: &&Forward| forward.host == "localhost" && forward.port == port;
             open.iter().any(is_same)
         };
         let ports = self.listening.read(cx).0.iter();
@@ -175,6 +186,9 @@ impl Content for ForwardPage {
             .and_then(|id| id.parse::<usize>().ok());
         let tunnels = shared(cx).clone();
         if closes {
+            if item == CLOSE_ALL {
+                tunnels.update(cx, |tunnels, cx| tunnels.close_all(cx));
+            }
             if let Some(id) = id {
                 tunnels.update(cx, |tunnels, cx| tunnels.close(id, cx));
             }
