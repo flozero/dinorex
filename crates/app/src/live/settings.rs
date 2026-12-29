@@ -568,10 +568,11 @@ fn swipe(test: &mut Keyboard, window: gpui::WindowHandle<Shell>, alt: bool) -> b
         };
         // The shell must be free: it hears the event.
         let window = gpui::AnyWindowHandle::from(window);
-        window.update(test.app.cx, |_, window, cx| {
-            window.dispatch_event(gpui::PlatformInput::Scroll(event), cx);
-        })
-        .unwrap();
+        window
+            .update(test.app.cx, |_, window, cx| {
+                window.dispatch_event(gpui::PlatformInput::Scroll(event), cx);
+            })
+            .unwrap();
     }
     // Longer than fingers that rest.
     std::thread::sleep(Duration::from_millis(300));

@@ -43,7 +43,9 @@ enum Heard {
 impl Swipe {
     /// These fingers move the sidebar: the rest of their way is not for a program.
     fn is_on(&self, now: Instant) -> bool {
-        let is_same = self.last.is_some_and(|last| now.duration_since(last) <= REST);
+        let is_same = self
+            .last
+            .is_some_and(|last| now.duration_since(last) <= REST);
         is_same && matches!(self.way, Way::Sideways | Way::Done)
     }
 

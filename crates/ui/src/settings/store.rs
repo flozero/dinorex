@@ -158,6 +158,13 @@ fn is_wrong(setting: &Setting, cx: &App) -> bool {
     mistakes.any(|(name, _)| *name == setting.name)
 }
 
+/// Whether what the user has chosen for it is not known: the file, or its value there, is wrong.
+/// To follow it, observe the global [`Store`].
+pub fn is_setting_unsure(name: &str, cx: &App) -> bool {
+    let store = cx.global::<Store>();
+    store.failure.is_some() || store.mistakes.iter().any(|(wrong, _)| *wrong == name)
+}
+
 /// `settings.json`, when there is one to follow.
 pub fn settings_file(cx: &App) -> Option<PathBuf> {
     cx.global::<Store>().file.clone()
