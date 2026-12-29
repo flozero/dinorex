@@ -18,11 +18,15 @@ pub fn marked_text(text: impl Into<SharedString>, search: &str, cx: &App) -> Sty
 
 /// Where the words are, in order and without overlap.
 fn marks(text: &str, search: &str) -> Vec<Range<usize>> {
-    let lower = text.to_lowercase();
     // A letter that changes its length would move the marks.
-    if lower.len() != text.len() {
+    let is_same_length = |letter: char| {
+        let lower = letter.to_lowercase().map(char::len_utf8);
+        lower.sum::<usize>() == letter.len_utf8()
+    };
+    if !text.chars().all(is_same_length) {
         return Vec::new();
     }
+    let lower = text.to_lowercase();
     let mut found = Vec::new();
     for word in search.to_lowercase().split_whitespace() {
         let places = lower.match_indices(word);
@@ -49,5 +53,11 @@ mod tests {
         assert_eq!(marks("Tabs, tabs", "TABS ab"), [0..4, 6..10]);
         assert!(marks("Tabs", "").is_empty());
         assert!(marks("İstanbul", "stan").is_empty());
+    }
+
+    #[test]
+    fn letters_that_change_their_length_are_not_cut() {
+        // One letter longer in lower case, and one shorter.
+        assert!(marks("İẞab", "ab").is_empty());
     }
 }

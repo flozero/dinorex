@@ -16,10 +16,14 @@ struct Page {
     choice: usize,
     tried: Vec<Option<usize>>,
     share: f32,
+    /// Some of the choices are gone.
+    has_less: bool,
 }
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let names = ["Nord", "Dracula", "Night Owl"];
+        let names = names.into_iter().take(if self.has_less { 1 } else { 3 });
         let view = cx.entity();
         let set = move |change: fn(&mut Page, f32), value: f32, cx: &mut App| {
             view.update(cx, |page, cx| {
@@ -45,7 +49,7 @@ impl Render for Page {
                 }),
             )
             .child(
-                menu_button("menu", ["Nord", "Dracula", "Night Owl"], Some(self.choice))
+                menu_button("menu", names, Some(self.choice))
                     .on_change(move |index, _, cx| {
                         choice(|page, value| page.choice = value as usize, index as f32, cx)
                     })
@@ -101,6 +105,20 @@ fn a_menu_tries_then_chooses_or_goes_back(cx: &mut TestAppContext) {
         assert_eq!(page.tried, [Some(2), None]);
         assert_eq!(page.choice, 2);
     });
+}
+
+#[gpui::test]
+fn a_choice_goes_away_while_the_menu_is_open(cx: &mut TestAppContext) {
+    let (page, cx) = open(cx);
+    press("tab tab tab tab down down down", cx);
+    page.update(cx, |page, cx| {
+        page.has_less = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    page.update(cx, |page, _| page.choice = 9);
+    press("enter", cx);
+    page.read_with(cx, |page, _| assert_eq!(page.choice, 0));
 }
 
 #[gpui::test]
