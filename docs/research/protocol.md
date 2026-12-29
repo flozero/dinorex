@@ -171,7 +171,9 @@ Binary messages of raw bytes both ways. **An empty message means "end of my inpu
 | Cut or cancelled upload | Nothing stays: it writes in a hidden folder first |
 | Path in the tar that is absolute, has `..`, or goes through a link | Refused, 4006. Also for hard links. A fifo is skipped |
 | Disk almost full | `too_large`: 2 GB must stay free |
-| `path` of a download | A **pattern**: escape `* ? [ {` with `\`. A folder needs `recursive`. A link at the top is followed |
+| `path` of a download | A **pattern** when it has `*`, `?` or `[`: then put `\` before these three and before `\`. Any other path is read as it is, `{`, `]` and `\` too: an escape there gives `not_found`. A folder needs `recursive`. A link at the top is followed |
+| Names in a download | The last part of each path. Two paths with the same one give `bad_request`. `~` gives the real name of the home folder |
+| `size` and `entries` of a download | Exact: a file that grows meanwhile is cut at the size that was said, and new files are left out |
 | Many copies | 16 can wait per block, then `conflict` |
 | Many small files | About 5 ms each on the server's side, with the `rex` command too |
 
