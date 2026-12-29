@@ -1,10 +1,11 @@
 //! One line of text that fades out where it does not fit, instead of ending in "…".
 
 use gpui::{
-    App, AvailableSpace, Bounds, Edges, Element, ElementId, GlobalElementId, Hsla,
+    App, AvailableSpace, Bounds, Edges, Element, ElementId, FontWeight, GlobalElementId, Hsla,
     InspectorElementId, LayoutId, Pixels, ShapedLine, SharedString, Style, TextAlign, TextRun,
     Window, point, px, size,
 };
+use std::ops::Range;
 
 const FADE: Pixels = px(20.);
 
@@ -16,6 +17,8 @@ pub fn fading_text(text: impl Into<SharedString>) -> FadingText {
     FadingText {
         text: text.into(),
         end: None,
+        marks: Vec::new(),
+        mark_color: None,
         scrolled: None,
     }
 }
@@ -23,6 +26,9 @@ pub fn fading_text(text: impl Into<SharedString>) -> FadingText {
 pub struct FadingText {
     text: SharedString,
     end: Option<(SharedString, Hsla)>,
+    /// Letters to show in semibold, in order and without overlap.
+    marks: Vec<Range<usize>>,
+    mark_color: Option<Hsla>,
     scrolled: Option<Pixels>,
 }
 
@@ -30,6 +36,13 @@ impl FadingText {
     /// More text on the same line, in another color.
     pub fn then(mut self, text: impl Into<SharedString>, color: Hsla) -> Self {
         self.end = Some((text.into(), color));
+        self
+    }
+
+    /// Shows some letters in semibold and in another color: those that a search found.
+    pub fn marked(mut self, marks: Vec<Range<usize>>, color: Hsla) -> Self {
+        self.marks = marks;
+        self.mark_color = Some(color);
         self
     }
 
@@ -42,21 +55,46 @@ impl FadingText {
     fn shape(&self, window: &mut Window) -> ShapedLine {
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
-        let start = style.to_run(self.text.len());
-        let (text, runs) = match &self.end {
-            None => (self.text.clone(), vec![start]),
+        let mut runs = self.runs(style.to_run(self.text.len()));
+        let text = match &self.end {
+            None => self.text.clone(),
             Some((end, color)) => {
-                let end_run = TextRun {
-                    len: end.len(),
+                runs.push(TextRun {
                     color: *color,
-                    ..start.clone()
-                };
-                (format!("{}{end}", self.text).into(), vec![start, end_run])
+                    ..style.to_run(end.len())
+                });
+                format!("{}{end}", self.text).into()
             }
         };
         window
             .text_system()
             .shape_line(text, font_size, &runs, None)
+    }
+
+    /// Cuts the text at its marks.
+    fn runs(&self, plain: TextRun) -> Vec<TextRun> {
+        let mut marked = plain.clone();
+        marked.font.weight = FontWeight::SEMIBOLD;
+        marked.color = self.mark_color.unwrap_or(plain.color);
+        let mut runs = Vec::new();
+        let mut done = 0;
+        for mark in &self.marks {
+            runs.push(TextRun {
+                len: mark.start - done,
+                ..plain.clone()
+            });
+            runs.push(TextRun {
+                len: mark.len(),
+                ..marked.clone()
+            });
+            done = mark.end;
+        }
+        runs.push(TextRun {
+            len: self.text.len() - done,
+            ..plain
+        });
+        runs.retain(|run| run.len > 0);
+        runs
     }
 
     fn fade(&self, text: Pixels, available: Pixels) -> Edges<Pixels> {

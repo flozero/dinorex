@@ -106,6 +106,9 @@ pub struct Settings {
     /// A shorter loss of the connection does not show.
     pub connection_grace: Duration, // guess
 
+    /// Ctrl+J and Ctrl+K move in the lists that have a search field.
+    pub vim_motions_in_lists: bool, // guess
+
     pub terminal_font: SharedString,
     pub terminal_font_size: Pixels,
     pub terminal_padding_x: Pixels,
@@ -147,6 +150,8 @@ impl Default for Settings {
             notice_duration: Duration::from_secs(5),
             warning_duration: Duration::from_secs(10),
             connection_grace: Duration::from_millis(700),
+
+            vim_motions_in_lists: true,
 
             terminal_font: "JetBrains Mono".into(),
             terminal_font_size: px(13.),

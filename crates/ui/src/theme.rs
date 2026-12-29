@@ -55,6 +55,10 @@ pub struct Surfaces {
     pub pane_inactive_border: Hsla,
     pub popup: Hsla,
     pub popup_field: Hsla,
+    /// What an empty field says.
+    pub placeholder: Hsla,
+    /// Behind the name of a page, in the field of a picker.
+    pub popup_chip: Hsla,
     pub popup_divider: Hsla,
     /// The card that asks a question, and its thin edge.
     pub card: Hsla,
@@ -194,6 +198,8 @@ impl Surfaces {
             pane_inactive_border: light_line(0.07),
             popup: palette.surface_raised,
             popup_field: palette.content.opacity(0.05),
+            placeholder: palette.content.opacity(0.5),
+            popup_chip: palette.accent.opacity(0.35),
             popup_divider: palette.stroke_subtle,
             card: palette.surface_raised,
             card_edge: palette.stroke,
@@ -224,6 +230,8 @@ impl Surfaces {
             pane_inactive_border: hex(0x3a3a3a),
             popup: hex(0x2b2b29),
             popup_field: hex(0x323230),
+            placeholder: hex(0xa6a5a2),
+            popup_chip: hex(0x456486),
             popup_divider: light_line(0.08),
             card: hex(0x464644),
             card_edge: hex(0x6a6a68),
@@ -257,6 +265,8 @@ impl Surfaces {
             pane_inactive_border: palette.stroke.opacity(0.5),
             popup: palette.surface_raised,
             popup_field: palette.content.opacity(0.05),
+            placeholder: palette.content.opacity(0.5),
+            popup_chip: palette.accent.opacity(0.18),
             popup_divider: palette.stroke_subtle,
             card: hex(0xf5f7f6),
             card_edge: dark_line(0.14),
