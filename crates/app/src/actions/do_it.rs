@@ -16,7 +16,6 @@ use dinorex_ui::{ColorScheme, Notice, NoticeKind, Settings, Theme, Themes, updat
 use gpui::{App, ClipboardItem, Context, Focusable, Window};
 use rex_client::{SessionId, Toward};
 use serde_json::json;
-use std::path::Path;
 
 type Cx<'a, 'b> = &'a mut Context<'b, Workspace>;
 type WhyNot = Option<&'static str>;
@@ -118,10 +117,14 @@ pub fn change_theme(w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx)
 
 pub fn import_theme(_: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
     let path = args.text("path").unwrap_or_default();
-    if let Err(problem) = settings::import_theme(Path::new(path), cx) {
-        let notice = Notice::new(NoticeKind::Error, "Theme Not Imported").detail(problem);
-        crate::shell::notify(notice, cx);
-    }
+    let imported = settings::import_theme(path.into(), cx);
+    cx.spawn(async move |_, cx| {
+        if let Err(problem) = imported.await {
+            let notice = Notice::new(NoticeKind::Error, "Theme Not Imported").detail(problem);
+            cx.update(|cx| crate::shell::notify(notice, cx));
+        }
+    })
+    .detach();
 }
 
 pub fn switch_mode(_: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {

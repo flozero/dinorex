@@ -1,7 +1,7 @@
 //! The themes on their page: a sample of each one, and what can be done with their files.
 
 use super::controls::{change, theme_setting};
-use super::files::{open_file, short};
+use super::files::{open_themes_folder, short};
 use super::screen::{Question, Screen};
 use super::theme_editor::ThemeEditor;
 use dinorex_ui::controls::{button, card, card_section, setting_row};
@@ -129,7 +129,7 @@ impl Screen {
         if let Some(folder) = themes_folder() {
             let open = folder.clone();
             let open = button("folder", "Open", PillKind::Quiet)
-                .on_click(move |_, _, cx| open_file(&open, cx));
+                .on_click(move |_, _, cx| open_themes_folder(&open, cx));
             let row = setting_row("Folder of your themes").about(short(&folder));
             card = card.child(row.control(open));
         }
