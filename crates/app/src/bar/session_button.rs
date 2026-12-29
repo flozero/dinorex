@@ -3,7 +3,7 @@
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::{
     AnimationStyle, Icon, Metrics, Motion, TextRole, Theme, Tooltip, Typography, fading_text,
-    text_field,
+    text_field, text_width,
 };
 use gpui::{
     AnyElement, App, Entity, IntoElement, MouseButton, MouseDownEvent, Pixels, SharedString,
@@ -17,22 +17,18 @@ const GAP: Pixels = px(6.);
 const TRAILING: Pixels = px(9.);
 const WIDEST: Pixels = px(224.);
 
-/// The width of the button with this name. The bar needs it before it draws the tabs.
-pub fn width(name: &SharedString, window: &mut Window) -> Pixels {
-    let mut style = window.text_style();
-    style.font_family = dinorex_ui::UI_FONT.into();
-    style.font_weight = gpui::FontWeight::SEMIBOLD;
-    let run = style.to_run(name.len());
-    let size = dinorex_ui::ui_font_size(13.);
-    let text = window.text_system();
-    let line = text.shape_line(name.clone(), size, &[run], None);
-    let wanted = LEADING + ICON + GAP + line.width() + TRAILING;
-    wanted.ceil().min(WIDEST)
+/// The width of the button with this name, or with its icon only. The bar needs it before it
+/// draws the tabs.
+pub fn width(name: Option<&SharedString>, window: &Window) -> Pixels {
+    let name = name.map_or(px(0.), |name| {
+        GAP + text_width(name, TextRole::SessionName, window)
+    });
+    (LEADING + ICON + name + TRAILING).ceil().min(WIDEST)
 }
 
 pub fn session_button(
     workspace: &Entity<Workspace>,
-    name: SharedString,
+    name: Option<SharedString>,
     width: Pixels,
     window: &mut Window,
     cx: &mut App,
@@ -60,8 +56,11 @@ pub fn session_button(
     };
 
     let name = match &field {
-        Some(input) => crate::rename_field::rename_field(workspace, text_field(input, cx)),
-        None => fading_text(name).into_any_element(),
+        Some(input) => Some(crate::rename_field::rename_field(
+            workspace,
+            text_field(input, cx),
+        )),
+        None => name.map(|name| fading_text(name).into_any_element()),
     };
     let button = div()
         .id("session-button")
@@ -87,7 +86,7 @@ pub fn session_button(
                 .w(ICON)
                 .child(Icon::Session.view(px(15.)).text_color(icon)),
         )
-        .child(div().flex_1().min_w_0().child(name))
+        .children(name.map(|name| div().flex_1().min_w_0().child(name)))
         .children(asked.map(|target| target.mark()))
         .on_hover(move |is_hovered, _, cx| {
             hovered.update(cx, |hovered, cx| {

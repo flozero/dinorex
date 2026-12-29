@@ -23,14 +23,17 @@ impl Workspace {
         self.folded
     }
 
-    /// In a sidebar, folds it or opens it. With a bar, moves the tabs to a sidebar.
+    /// In a sidebar, folds it or opens it. With a bar, moves the tabs to a sidebar, and back the
+    /// next time.
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
-        if Settings::get(cx).toolbar_placement.is_sidebar() {
+        let is_sidebar = Settings::get(cx).toolbar_placement.is_sidebar();
+        if !is_sidebar || self.sidebar_is_for_now {
+            self.toggle_placement(cx);
+            self.sidebar_is_for_now = !is_sidebar;
+        } else {
             self.folded = !self.folded;
             self.remember(cx);
             cx.notify();
-        } else {
-            self.toggle_placement(cx);
         }
     }
 
@@ -45,6 +48,7 @@ impl Workspace {
 
     /// Moves the tabs between the bar and the sidebar.
     pub fn toggle_placement(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_is_for_now = false;
         let now = Settings::get(cx).toolbar_placement;
         let next = match now.is_sidebar() {
             true => {

@@ -3,18 +3,26 @@
 use super::Core;
 use crate::panes::even_ratios;
 use crate::windows;
-use dinorex_ui::Settings;
+use dinorex_ui::{Notice, NoticeKind, Settings};
 use gpui::Context;
 use rex_client::{BlockId, Session, SessionId, SplitId, Window, WindowId};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub struct Splits {
-    /// The panes of each tab of the sessions on screen, as they were at the last look.
-    panes: HashMap<WindowId, HashSet<BlockId>>,
+    /// What each tab of the sessions on screen had at the last look.
+    seen: HashMap<WindowId, Seen>,
     /// The dividers the user has moved: they stay where they are until Balance Splits.
     kept: HashSet<SplitId>,
 }
+
+struct Seen {
+    panes: HashSet<BlockId>,
+    splits: HashSet<SplitId>,
+}
+
+/// The notice about a split that wanted something else than its even share.
+const EVENED: &str = "evened";
 
 impl Core {
     /// Puts a divider where the user wants it. Autobalance leaves it there.
@@ -57,22 +65,31 @@ impl Core {
     /// look.
     pub fn balance_new_panes(&mut self, session: &Session, cx: &mut Context<Self>) {
         let state = self.state.clone();
-        self.splits.panes.retain(|tab, _| {
+        self.splits.seen.retain(|tab, _| {
             let mut sessions = state.sessions.iter();
             let session = sessions.find(|session| session.window(tab).is_some());
             session.is_some_and(|session| windows::shows_session(&session.id, cx))
         });
         let mut changed = Vec::new();
         for tab in &session.windows {
-            let panes: HashSet<_> = tab.blocks().map(|block| block.id.clone()).collect();
+            let now = Seen {
+                panes: tab.blocks().map(|block| block.id.clone()).collect(),
+                splits: split_ratios(tab).map(|(split, _)| split).collect(),
+            };
+            let panes = now.panes.clone();
             // Noted before the changes below, which come back here.
-            let before = self.splits.panes.insert(tab.id.clone(), panes.clone());
-            if before.is_some_and(|before| before != panes) {
-                changed.push(tab);
+            let before = self.splits.seen.insert(tab.id.clone(), now);
+            if let Some(before) = before
+                && before.panes != panes
+            {
+                changed.push((tab, before));
             }
         }
         if Settings::get(cx).autobalance_splits {
-            for tab in changed {
+            for (tab, before) in changed {
+                if asked_for_ratio(tab, &before.splits, &self.splits.kept) {
+                    tell_evened(cx);
+                }
                 self.even(&session.id, tab, cx);
             }
         }
@@ -85,13 +102,42 @@ impl Core {
     }
 }
 
+/// Two ratios this close are the same.
+const CLOSE: f64 = 0.001;
+
 fn tiles(tab: &Window) -> Option<&rex_client::Node> {
     tab.tiled()?.layout.as_ref()
 }
 
+fn split_ratios(tab: &Window) -> impl Iterator<Item = (SplitId, f64)> {
+    let layout = tiles(tab);
+    let splits = layout.map(even_ratios).unwrap_or_default().into_iter();
+    splits.filter_map(move |(id, _)| {
+        let ratio = layout?.split(&id)?.ratio;
+        Some((id, ratio))
+    })
+}
+
+/// Whether autobalance changes a new split that was not made in two halves, such as one from
+/// `rex split --ratio`.
+fn asked_for_ratio(tab: &Window, before: &HashSet<SplitId>, kept: &HashSet<SplitId>) -> bool {
+    const HALF: f64 = 0.5;
+    let changes = ratios_to_change(tab, kept);
+    split_ratios(tab).any(|(split, ratio)| {
+        let is_changed = changes.iter().any(|(changed, _)| *changed == split);
+        is_changed && !before.contains(&split) && (ratio - HALF).abs() > CLOSE
+    })
+}
+
+fn tell_evened(cx: &mut Context<Core>) {
+    let notice = Notice::new(NoticeKind::Info, "Autobalance Evened the New Split")
+        .detail("Drag its divider to keep another size.")
+        .about(EVENED);
+    crate::shell::notify(notice, cx);
+}
+
 /// The dividers that are not at their even place, without the ones to keep.
 fn ratios_to_change(tab: &Window, kept: &HashSet<SplitId>) -> Vec<(SplitId, f64)> {
-    const CLOSE: f64 = 0.001;
     let Some(layout) = tiles(tab) else {
         return Vec::new();
     };

@@ -67,6 +67,8 @@ pub struct Workspace {
     /// Where the tabs go when they leave the sidebar, and when they come back.
     bar: ToolbarPlacement,
     sidebar: ToolbarPlacement,
+    /// Toggle Sidebar has moved the tabs there.
+    sidebar_is_for_now: bool,
     /// The room for the panes, set when they are drawn.
     pub pane_area: Size<Pixels>,
     /// A key that must act only once is still down.
@@ -133,6 +135,7 @@ impl Workspace {
                 true => placement,
                 false => ToolbarPlacement::Left,
             },
+            sidebar_is_for_now: false,
             pane_area: Size::default(),
             held: false,
             id,

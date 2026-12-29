@@ -6,6 +6,7 @@
 #[allow(dead_code)]
 mod server;
 
+mod arrange;
 mod drops;
 
 use crate::actions::{self, Run};

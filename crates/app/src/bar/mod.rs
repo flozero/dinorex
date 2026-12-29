@@ -10,7 +10,7 @@ use crate::core::Tab;
 use crate::drag::{drag, zone};
 use crate::reorder::Reorder;
 use crate::window_mover::moves_window;
-use crate::workspace::Workspace;
+use crate::workspace::{Named, Workspace};
 use dinorex_ui::{Icon, Metrics, Settings, Tooltip, icon_button};
 use gpui::{AnyElement, Context, Div, Entity, Pixels, SharedString, Window, div, prelude::*, px};
 use layout::{INSET, SPACE, TabsLayout};
@@ -133,18 +133,25 @@ impl TabBar {
     ) -> AnyElement {
         let metrics = Metrics::get(cx);
         let session = self.workspace.read(cx).session(cx);
-        let name: SharedString = match &session {
-            Some(session) => session.label.clone().into(),
-            None => "Sessions".into(),
+        let workspace = self.workspace.read(cx);
+        let core = workspace.core().read(cx);
+        let is_renamed = |session: &Session| {
+            let named = Named::Session(session.id.clone());
+            workspace.rename_field(&named).is_some()
         };
-        let core = self.workspace.read(cx).core().read(cx);
+        let name: Option<SharedString> = match &session {
+            // Alone, it is the only one that the button can be about.
+            Some(session) if core.state().sessions.len() == 1 && !is_renamed(session) => None,
+            Some(session) => Some(session.label.clone().into()),
+            None => Some("Sessions".into()),
+        };
         let tabs: Vec<Tab> = session
             .iter()
             .flat_map(|session| &session.windows)
             .map(|tab| core.tab(tab))
             .collect();
 
-        let button = session_button::width(&name, window);
+        let button = session_button::width(name.as_ref(), window);
         self.tabs_x = metrics.bar_inset + button + SPACE + INSET;
         let room = layout::room_for_tabs(width, button, &metrics);
         let fill = Settings::get(cx).tabs_fill_space;

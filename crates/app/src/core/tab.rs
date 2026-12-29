@@ -32,7 +32,7 @@ pub struct Tab {
     /// The same for the whole life of the tab, even before the server has given its id.
     pub key: SharedString,
     pub title: Title,
-    /// The focused pane first.
+    /// The pane used last is the first.
     pub tiles: Vec<Tile>,
     pub badge: Option<Badge>,
     pub activity: Activity,
@@ -46,7 +46,7 @@ impl Core {
         let status = |block: &Block| self.state.blocks.get(&block.id).map_or(&empty, |s| &**s);
 
         let mut blocks: Vec<&Block> = window.blocks().collect();
-        blocks.sort_by_key(|block| Some(&block.id) != window.focused_block.as_ref());
+        blocks.sort_by_key(|block| self.recent.rank(&window.id, &block.id));
         let title = match (window.custom_label(), blocks.first()) {
             (Some(label), _) if !label.is_empty() => Title {
                 text: label.to_owned().into(),

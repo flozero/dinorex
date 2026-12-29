@@ -88,18 +88,19 @@ impl Workspace {
         }
     }
 
-    /// Moves a tab one place left or right.
-    pub fn shift_tab(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some((session, tab)) = self.current_tab(cx) else {
+    /// Moves the current tabs one place left or right.
+    pub fn shift_tabs(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some((session, tabs)) = self.current_tabs(cx) else {
             return;
         };
-        let tabs = self.tabs_of(&session, cx);
-        let Some(place) = tabs.iter().position(|other| *other == tab) else {
+        let Some(before) = shifted(&self.tabs_of(&session, cx), &tabs, forward) else {
             return;
         };
-        if let Some(to) = shifted(place, tabs.len(), forward) {
-            self.move_tab(&session, &tab, to, cx);
-        }
+        self.core.update(cx, |core, cx| {
+            for tab in &tabs {
+                core.act(cx, |rex| rex.move_window(&session, tab, before.as_ref()));
+            }
+        });
     }
 
     /// Puts a tab at that place among the others.
@@ -120,22 +121,31 @@ impl Workspace {
         let Some(session) = self.current_session() else {
             return;
         };
-        let sessions = &self.core.read(cx).state().sessions;
-        let Some(place) = sessions.iter().position(|other| other.id == session) else {
-            return;
-        };
-        if let Some(to) = shifted(place, sessions.len(), forward) {
-            self.move_session(&session, to, cx);
+        let ids = self.sessions(cx);
+        if let Some(before) = shifted(&ids, std::slice::from_ref(&session), forward) {
+            self.put_session(&session, before.as_ref(), cx);
         }
     }
 
     pub fn move_session(&mut self, session: &SessionId, to: usize, cx: &mut Context<Self>) {
-        let sessions = &self.core.read(cx).state().sessions;
-        let ids: Vec<_> = sessions.iter().map(|other| other.id.clone()).collect();
-        let before = before(&ids, session, to);
+        let before = before(&self.sessions(cx), session, to);
+        self.put_session(session, before.as_ref(), cx);
+    }
+
+    fn put_session(
+        &mut self,
+        session: &SessionId,
+        before: Option<&SessionId>,
+        cx: &mut Context<Self>,
+    ) {
         self.core.update(cx, |core, cx| {
-            core.act(cx, |rex| rex.move_session(session, before.as_ref()))
+            core.act(cx, |rex| rex.move_session(session, before))
         });
+    }
+
+    fn sessions(&self, cx: &App) -> Vec<SessionId> {
+        let sessions = &self.core.read(cx).state().sessions;
+        sessions.iter().map(|session| session.id.clone()).collect()
     }
 
     /// Sends the current tabs to the next session, or to the one before, and follows them.
@@ -175,11 +185,16 @@ fn step(place: usize, count: usize, forward: bool) -> usize {
     }
 }
 
-/// One place further, or `None` at the end.
-fn shifted(place: usize, count: usize, forward: bool) -> Option<usize> {
-    match forward {
-        true => Some(place + 1).filter(|place| *place < count),
-        false => place.checked_sub(1),
+/// What comes just after these things once they are one place further. `None` when they are at the
+/// end already.
+fn shifted<T: PartialEq + Clone>(ids: &[T], moved: &[T], forward: bool) -> Option<Option<T>> {
+    let is_moved = |id: &T| moved.contains(id);
+    if forward {
+        let last = ids.iter().rposition(is_moved)?;
+        (last + 1 < ids.len()).then(|| ids.get(last + 2).cloned())
+    } else {
+        let first = ids.iter().position(is_moved)?;
+        Some(Some(ids[first.checked_sub(1)?].clone()))
     }
 }
 
@@ -197,9 +212,16 @@ mod tests {
         assert_eq!(step(2, 3, true), 0);
         assert_eq!(step(0, 3, false), 2);
         assert_eq!(step(0, 1, true), 0);
-        assert_eq!(shifted(2, 3, true), None);
-        assert_eq!(shifted(0, 3, false), None);
-        assert_eq!(shifted(1, 3, true), Some(2));
+    }
+
+    #[test]
+    fn things_move_one_place_together() {
+        let ids = ["a", "b", "c", "d"];
+        assert_eq!(shifted(&ids, &["b"], true), Some(Some("d")));
+        assert_eq!(shifted(&ids, &["b", "c"], true), Some(None));
+        assert_eq!(shifted(&ids, &["b", "c"], false), Some(Some("a")));
+        assert_eq!(shifted(&ids, &["d"], true), None);
+        assert_eq!(shifted(&ids, &["a", "c"], false), None);
     }
 
     #[test]

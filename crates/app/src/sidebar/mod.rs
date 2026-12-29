@@ -113,11 +113,10 @@ impl Render for Sidebar {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .child(
+                // A margin would not count in how far the list scrolls.
                 div()
-                    .relative()
-                    .h(height + px(4.))
-                    .mt(metrics.sidebar_list_top - metrics.sidebar_header)
-                    .children(rows),
+                    .pt(metrics.sidebar_list_top - metrics.sidebar_header)
+                    .child(div().relative().h(height + px(4.)).children(rows)),
             );
         let buttons_y = (metrics.sidebar_header + px(8.) - metrics.sidebar_button) / 2.;
         div()

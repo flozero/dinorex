@@ -73,15 +73,15 @@ pub const ACTIONS: &[Action] = &[
     action("session.expand", "Expand Session", &[], |w, _, cx| collapse(w, false, cx)),
     action("session.collapse_others", "Collapse Other Sessions", &[], |w, _, cx| w.collapse_others(true, cx)),
     action("session.expand_all", "Expand All Sessions", &[], |w, _, cx| w.collapse_others(false, cx)),
-    action("session.refresh", "Refresh Sessions", &["alt-r"], |w, _, cx| w.core().read(cx).rex().retry_now()),
+    action("session.refresh", "Refresh Sessions", &["alt-r"], |w, _, cx| w.core().read(cx).rex().refresh()),
     action("session.close", "Close Session", &[], |w, window, cx| w.close_current_session(window, cx)).asks(),
     action("session.undo_close", "Undo Close", &["ctrl-shift-t"], |w, _, cx| w.undo_close(cx)),
 
     action("tab.new", "New Tab", &["alt-t"], new_tab),
     action("tab.next", "Next Tab", &["ctrl-tab", "ctrl-shift-]"], |w, _, cx| w.step_tab(true, cx)),
     action("tab.previous", "Previous Tab", &["ctrl-shift-tab", "ctrl-shift-["], |w, _, cx| w.step_tab(false, cx)),
-    action("tab.move_forward", "Move Tab Forward", &["ctrl-shift-pagedown"], |w, _, cx| w.shift_tab(true, cx)),
-    action("tab.move_backward", "Move Tab Backward", &["ctrl-shift-pageup"], |w, _, cx| w.shift_tab(false, cx)),
+    action("tab.move_forward", "Move Tab Forward", &["ctrl-shift-pagedown"], |w, _, cx| w.shift_tabs(true, cx)),
+    action("tab.move_backward", "Move Tab Backward", &["ctrl-shift-pageup"], |w, _, cx| w.shift_tabs(false, cx)),
     action("tab.to_next_session", "Move to Next Session", &[], |w, _, cx| w.send_tabs(true, cx)),
     action("tab.to_previous_session", "Move to Previous Session", &[], |w, _, cx| w.send_tabs(false, cx)),
     action("tab.to_new_window", "Move Tab to New Window", &[], |w, _, cx| w.tabs_to_new_window(cx)),
@@ -265,21 +265,29 @@ pub fn handle_actions<E: InteractiveElement>(element: E, cx: &mut Context<Worksp
 /// Ctrl+Shift+1 to 9 go to a tab, and Ctrl+1 to 9 choose in the list of sessions. They are not
 /// in the list above because Shift changes the key on most keyboards: `1` arrives as `!`.
 fn digit(event: &KeyDownEvent, window: &Window) -> Option<usize> {
-    const SHIFTED: &str = "!@#$%^&*(";
     let modifiers = window.modifiers();
     if !modifiers.control || modifiers.alt || modifiers.platform {
         return None;
     }
     let mut key = event.keystroke.key.chars();
-    let (key, None) = (key.next()?, key.next()) else {
-        return None;
-    };
-    if modifiers.shift
-        && let Some(place) = SHIFTED.find(key)
-    {
-        return Some(place + 1);
-    }
-    let digit = key.to_digit(10).filter(|digit| *digit > 0)?;
+    let typed = key.next().filter(|_| key.next().is_none());
+    let raw = gpui::raw_key();
+    let without_shift = raw.and_then(|raw| raw.unshifted);
+    digit_of(typed, without_shift, raw.map(|raw| raw.code))
+}
+
+/// The digit that the key types, with Shift or without, or else the one of its place. In that
+/// order: a virtual keyboard can have any key at any place.
+fn digit_of(
+    typed: Option<char>,
+    without_shift: Option<char>,
+    evdev_code: Option<u32>,
+) -> Option<usize> {
+    let digit = |key: Option<char>| key?.to_digit(10).filter(|digit| *digit > 0);
+    let from_place = |code: u32| Some(code.checked_sub(1)?).filter(|place| (1..=9).contains(place));
+    let digit = digit(typed)
+        .or_else(|| digit(without_shift))
+        .or_else(|| from_place(evdev_code?))?;
     Some(digit as usize)
 }
 
@@ -328,5 +336,16 @@ mod tests {
     fn shift_is_part_of_a_typed_bracket() {
         assert_eq!(as_typed("ctrl-shift-]"), "ctrl-}");
         assert_eq!(as_typed("ctrl-shift-tab"), "ctrl-shift-tab");
+    }
+
+    #[test]
+    fn digits_are_found_on_every_layout() {
+        let us = digit_of(Some('@'), Some('2'), Some(3));
+        let french = digit_of(Some('2'), Some('é'), Some(3));
+        let french_without_shift = digit_of(Some('é'), Some('é'), Some(3));
+        assert_eq!([us, french, french_without_shift], [Some(2); 3]);
+        assert_eq!(digit_of(Some('0'), Some('0'), Some(11)), None);
+        assert_eq!(digit_of(Some('q'), Some('q'), Some(16)), None);
+        assert_eq!(digit_of(None, None, None), None);
     }
 }

@@ -218,6 +218,8 @@ impl Shell {
                 .pt(margins.top + metrics.pane_header)
                 .child(lost)
         });
+        let width = inner(area, margins).width;
+        notices.update(cx, |notices, _| notices.width = width);
         let over = div()
             .absolute()
             .top(margins.top)

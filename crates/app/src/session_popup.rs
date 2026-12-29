@@ -2,7 +2,10 @@
 
 use crate::actions::Run;
 use crate::workspace::Workspace;
-use dinorex_ui::{Elevation, Icon, TextRole, Theme, Typography, fading_text, popup, text_field};
+use dinorex_ui::{
+    Elevation, Icon, TextRole, Theme, Tooltip, Typography, fading_text, popup, text_field,
+    text_width,
+};
 use gpui::{
     AnyElement, App, Context, Entity, KeyDownEvent, MouseButton, Pixels, ScrollHandle,
     SharedString, Subscription, Window, div, prelude::*, px,
@@ -15,6 +18,9 @@ const PADDING: Pixels = px(6.);
 /// From the side of a row to its check mark, and to its name.
 const CHECK_X: Pixels = px(5.5);
 const NAME_X: Pixels = px(29.);
+const WIDEST: Pixels = px(360.);
+/// What is left of the widest list for a name beside its shortcut.
+const WIDEST_NAME: Pixels = px(260.);
 
 pub struct SessionPopup {
     workspace: Entity<Workspace>,
@@ -116,7 +122,7 @@ impl SessionPopup {
         cx.notify();
     }
 
-    fn row(&self, index: usize, row: &Row, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&self, index: usize, row: &Row, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let surfaces = &Theme::get(cx).surfaces;
         let selected = self.selected == index;
         let (text, quiet) = match selected {
@@ -138,8 +144,11 @@ impl SessionPopup {
                 (Some(Icon::SessionPlus), title, None)
             }
         };
+        let is_cut = text_width(&name, TextRole::Row, window) > WIDEST_NAME;
+        let full_name = Tooltip::new(name.clone()).build();
         div()
             .id(index)
+            .when(is_cut, |row| row.tooltip(full_name))
             .relative()
             .flex()
             .flex_none()
@@ -212,9 +221,9 @@ impl Render for SessionPopup {
         let list: Vec<_> = sessions
             .iter()
             .enumerate()
-            .map(|(index, row)| self.row(index, row, cx))
+            .map(|(index, row)| self.row(index, row, window, cx))
             .collect();
-        let new = self.row(sessions.len(), new, cx);
+        let new = self.row(sessions.len(), new, window, cx);
         let field = text_field(&self.input, cx);
         let surfaces = &Theme::get(cx).surfaces;
         let line = div()
@@ -231,7 +240,7 @@ impl Render for SessionPopup {
             .flex_col()
             .rounded(RADIUS)
             .min_w(px(190.))
-            .max_w(px(360.))
+            .max_w(WIDEST)
             .max_h(crate::window_frame::content_size(window).height * 0.7)
             .p(PADDING)
             .capture_key_down(cx.listener(Self::key))

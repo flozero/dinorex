@@ -7,7 +7,7 @@ use crate::tab_parts::{Ink, activity, close_button, deck, deck_extra, part, titl
 use crate::workspace::Named;
 use dinorex_ui::{
     AnimationStyle, Icon, Metrics, Motion, Settings, TextRole, Theme, Tooltip, Typography,
-    fading_text, text_field, ui_font_size,
+    fading_text, text_field, text_width, ui_font_size,
 };
 use gpui::{
     AnyElement, App, BoxShadow, Context, Hsla, MouseButton, MouseDownEvent, Pixels, SharedString,
@@ -17,6 +17,8 @@ use gpui_base::motion::transition;
 use rex_client::{Session, SessionId};
 
 const CLOSE: Pixels = px(20.);
+/// What a heading has beside the name of its session: the chevron, the button and the gaps.
+const AROUND_NAME: Pixels = px(56.);
 
 pub struct RowState {
     pub selected: bool,
@@ -226,6 +228,11 @@ impl Sidebar {
         if renaming {
             return heading.into_any_element();
         }
+        let room = Settings::get(cx).sidebar_width - Metrics::get(cx).sidebar_inset * 2.;
+        let full_name: SharedString = session.label.clone().into();
+        let is_cut = text_width(&full_name, TextRole::Heading, window) > room - AROUND_NAME;
+        let full_name = Tooltip::new(full_name).build();
+        let heading = heading.when(is_cut, |heading| heading.tooltip(full_name));
         let press = named.clone();
         heading
             .child(div().flex_1())

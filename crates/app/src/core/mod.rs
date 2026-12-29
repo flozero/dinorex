@@ -10,6 +10,7 @@ mod emptied;
 mod known_programs;
 mod link;
 mod programs;
+mod recent;
 mod screens;
 mod server;
 mod tab;
@@ -27,7 +28,7 @@ use rex_client::{
     Window, WindowId,
 };
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -41,6 +42,7 @@ pub struct Core {
     home: String,
     shell_titles: titles::ShellTitles,
     results: tab::Results,
+    recent: recent::Recent,
     screens: screens::Screens,
     link: link::Link,
     emptied: emptied::Emptied,
@@ -68,6 +70,8 @@ struct Closed {
 pub enum ServerStart {
     #[default]
     NotAsked,
+    /// The question before a restart is on screen.
+    RestartAsked,
     Starting,
     Failed(SharedString),
 }
@@ -86,6 +90,7 @@ impl Core {
             home: std::env::var("HOME").unwrap_or_default(),
             shell_titles: Default::default(),
             results: Default::default(),
+            recent: Default::default(),
             screens: Default::default(),
             link: Default::default(),
             emptied: Default::default(),
@@ -247,10 +252,31 @@ impl Core {
     }
 
     pub fn start_server(&mut self, cx: &mut Context<Self>) {
+        self.run_server(server::start, cx);
+    }
+
+    /// Asks before, or takes the question back.
+    pub fn ask_restart(&mut self, asked: bool, cx: &mut Context<Self>) {
+        self.server_start = match asked {
+            true => ServerStart::RestartAsked,
+            false => ServerStart::NotAsked,
+        };
+        cx.notify();
+    }
+
+    pub fn restart_server(&mut self, cx: &mut Context<Self>) {
+        self.run_server(server::restart, cx);
+    }
+
+    fn run_server(
+        &mut self,
+        command: fn(&Path) -> std::result::Result<(), String>,
+        cx: &mut Context<Self>,
+    ) {
         self.server_start = ServerStart::Starting;
         let socket = self.socket.clone();
         cx.notify();
-        let start = cx.background_spawn(async move { server::start(&socket) });
+        let start = cx.background_spawn(async move { command(&socket) });
         cx.spawn(async move |core, cx| {
             let result = start.await;
             // It fails only when the app is closing.
@@ -285,9 +311,13 @@ impl Core {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.state, self.rex.state());
+        if self.state.is_connected() {
+            self.server_start = ServerStart::NotAsked;
+        }
         self.name_tabs();
         self.shell_titles.update(&self.state);
         self.results.update(&self.state);
+        self.recent.update(&self.state);
         self.screens.update(&self.state);
         self.follow_link(cx);
         if self.screens.starts_over(&self.state) {
