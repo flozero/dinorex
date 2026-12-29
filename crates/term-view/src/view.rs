@@ -19,6 +19,7 @@ use crate::images::ImageCache;
 use crate::leader::{leader, set_leader};
 use crate::links::Links;
 use crate::mouse::Mouse;
+use crate::opening::Opening;
 use crate::prompt::Prompt;
 use crate::row::RowCache;
 use crate::scroll::{Glide, Scrollbar};
@@ -85,6 +86,7 @@ pub struct TerminalView {
     pub(crate) pressed_keys: Vec<u32>,
     /// What an input method shows before it sends it.
     pub(crate) preedit: String,
+    pub(crate) opening: Opening,
     pub(crate) prompt: Option<Prompt>,
     pub(crate) steps: Steps,
     pub(crate) copied: Option<Instant>,
@@ -124,14 +126,6 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
-        let mut frames = terminal.frames();
-        let frame_task = cx.spawn(async move |view, cx| {
-            while frames.changed().await {
-                if view.update(cx, |view, cx| view.frame_arrived(cx)).is_err() {
-                    return;
-                }
-            }
-        });
         let subscriptions = vec![
             cx.on_focus(&focus, window, |view, window, cx| {
                 view.claim(cx);
@@ -157,10 +151,11 @@ impl TerminalView {
                 cx.notify();
             }),
         ];
-        TerminalView {
+        let mut view = TerminalView {
             rex: rex.clone(),
             session: session.clone(),
             block: block.clone(),
+            _frames: follow_frames(&terminal, cx),
             terminal,
             focus,
             frame: Arc::default(),
@@ -183,12 +178,24 @@ impl TerminalView {
             links: Links::default(),
             pressed_keys: Vec::new(),
             preedit: String::new(),
+            opening: Opening::default(),
             prompt: None,
             steps: Steps::default(),
             copied: None,
-            _frames: frame_task,
             _subscriptions: subscriptions,
-        }
+        };
+        view.wait_for_output(cx);
+        view
+    }
+
+    /// Shows another stream of the same block.
+    pub(crate) fn set_terminal(&mut self, terminal: Terminal, cx: &mut Context<Self>) {
+        self._frames = follow_frames(&terminal, cx);
+        self.terminal = terminal;
+        self.links.forget();
+        self.watch_status(cx);
+        self.wait_for_output(cx);
+        cx.notify();
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -202,7 +209,10 @@ impl TerminalView {
         }
         self.visible = visible;
         self.terminal.set_visible(visible);
-        if !visible {
+        if visible {
+            // A hidden terminal says nothing.
+            self.wait_for_output(cx);
+        } else {
             self.let_go();
             self.blink.set_needed(false, cx);
             self.glide.stop();
@@ -340,6 +350,7 @@ impl TerminalView {
     }
 
     fn frame_arrived(&mut self, cx: &mut Context<Self>) {
+        self.watch_status(cx);
         cx.notify();
     }
 
@@ -400,8 +411,21 @@ impl Render for TerminalView {
             .on_key_up(cx.listener(Self::key_up))
             .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .child(content.size_full())
+            .children(self.render_opening(window, cx))
             .children(self.render_prompt(window, cx))
     }
+}
+
+/// Draws again for each new frame, for as long as the task lives.
+fn follow_frames(terminal: &Terminal, cx: &Context<TerminalView>) -> Task<()> {
+    let mut frames = terminal.frames();
+    cx.spawn(async move |view, cx| {
+        while frames.changed().await {
+            if view.update(cx, |view, cx| view.frame_arrived(cx)).is_err() {
+                return;
+            }
+        }
+    })
 }
 
 fn server_theme(colors: &TerminalColors, dark: bool) -> rex_client::Theme {

@@ -1,10 +1,10 @@
 //! The two questions a terminal asks, in a small card over it.
 
 use dinorex_term::Target;
-use dinorex_ui::{Elevation, TextRole, Theme, Typography, popup};
+use dinorex_ui::{Elevation, Settings, TextRole, Theme, Typography, popup};
 use gpui::{
-    AnyElement, Context, Hsla, IntoElement, Keystroke, MouseButton, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, App, Context, Div, Hsla, IntoElement, Keystroke, MouseButton, SharedString,
+    Stateful, Window, div, prelude::*, px,
 };
 use rex_client::Input;
 
@@ -104,39 +104,12 @@ impl TerminalView {
         let prompt = self.prompt.as_ref()?;
         let theme = Theme::get(cx);
         let (text, danger) = (theme.surfaces.text, theme.palette.danger);
-        let details = prompt.details().into_iter().map(|line| {
-            let line = if line.is_empty() { " ".into() } else { line };
-            div().truncate().child(line)
-        });
         let cancel = button("cancel", "Cancel", text)
             .on_click(cx.listener(|view, _, _, cx| view.cancel_prompt(cx)));
         let accept = button("accept", prompt.accept(), danger)
             .on_click(cx.listener(|view, _, _, cx| view.accept_prompt(cx)));
-        let card = popup(Elevation::Popup, window, cx)
-            .occlude()
-            .w(px(300.0))
-            .max_w_full()
-            .p(px(12.0))
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(
-                div()
-                    .text_role(TextRole::SessionName)
-                    .text_center()
-                    .child(prompt.title()),
-            )
-            .child(
-                div()
-                    .p(px(8.0))
-                    .rounded(px(8.0))
-                    .bg(theme.surfaces.popup_field)
-                    .text_color(theme.surfaces.text_secondary)
-                    .text_role(TextRole::Caption)
-                    .font_family(dinorex_ui::Settings::get(cx).terminal_font.clone())
-                    .children(details),
-            )
-            .child(div().flex().gap(px(8.0)).child(cancel).child(accept));
+        let buttons = vec![cancel, accept];
+        let card = card(prompt.title(), prompt.details(), buttons, window, cx);
         let layer = div()
             .absolute()
             .inset_0()
@@ -150,7 +123,46 @@ impl TerminalView {
     }
 }
 
-fn button(id: &'static str, label: &'static str, color: Hsla) -> gpui::Stateful<gpui::Div> {
+/// What a terminal has to say, over it.
+pub fn card(
+    title: &'static str,
+    details: Vec<SharedString>,
+    buttons: Vec<Stateful<Div>>,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let theme = Theme::get(cx);
+    let title = div()
+        .text_role(TextRole::SessionName)
+        .text_center()
+        .child(title);
+    let has_details = !details.is_empty();
+    let details = details.into_iter().map(|line| {
+        let line = if line.is_empty() { " ".into() } else { line };
+        div().truncate().child(line)
+    });
+    let details = div()
+        .p(px(8.0))
+        .rounded(px(8.0))
+        .bg(theme.surfaces.popup_field)
+        .text_color(theme.surfaces.text_secondary)
+        .text_role(TextRole::Caption)
+        .font_family(Settings::get(cx).terminal_font.clone())
+        .children(details);
+    popup(Elevation::Popup, window, cx)
+        .occlude()
+        .w(px(300.0))
+        .max_w_full()
+        .p(px(12.0))
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(title)
+        .when(has_details, |card| card.child(details))
+        .child(div().flex().gap(px(8.0)).children(buttons))
+}
+
+pub fn button(id: &'static str, label: &'static str, color: Hsla) -> Stateful<Div> {
     div()
         .id(id)
         .flex_1()

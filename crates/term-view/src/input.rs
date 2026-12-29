@@ -23,6 +23,9 @@ impl TerminalView {
         if self.prompt.is_some() {
             return self.prompt_key(&event.keystroke, window, cx);
         }
+        if self.has_failed() && event.keystroke.key == "enter" {
+            return self.retry(cx);
+        }
         let action = if event.is_held {
             KeyAction::Repeat
         } else {

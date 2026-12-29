@@ -6,7 +6,7 @@ use rex_client::{BlockId, Input, KeyAction, Mods, MouseButton, Rex, SessionId};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::engine::{Command, Engine, Shared, Source};
-use crate::frame::Frame;
+use crate::frame::{Frame, Status};
 use crate::link::Spot;
 use crate::router::{Action, Router};
 use crate::screen::{CursorDefaults, ScrollTo};
@@ -75,6 +75,11 @@ impl Terminal {
     pub fn frame(&self) -> Arc<Frame> {
         self.shared.mark_seen();
         self.frames.borrow().clone()
+    }
+
+    /// The status of the last frame. It does not count as a look.
+    pub fn status(&self) -> Status {
+        self.frames.borrow().status.clone()
     }
 
     /// Tells when there is a new frame. Each view of the terminal needs its own.

@@ -374,3 +374,13 @@ fn a_button_held_in_a_hidden_tab_is_let_go(cx: &mut TestAppContext) {
     });
     assert!(!held);
 }
+
+#[gpui::test]
+fn a_terminal_that_failed_can_be_opened_again(cx: &mut TestAppContext) {
+    let ([side, _], cx) = open(["", ""], cx);
+    let error = rex_client::Error::Stream("broken".into());
+    side.send(TerminalOutput::Ended(Some(error)));
+    side.wait(cx, |view| view.has_failed());
+    cx.simulate_keystrokes("enter");
+    side.wait(cx, |view| !view.has_failed());
+}

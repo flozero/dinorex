@@ -53,6 +53,7 @@ mod keys;
 mod leader;
 mod links;
 mod mouse;
+mod opening;
 mod paint;
 mod paste;
 mod prompt;
