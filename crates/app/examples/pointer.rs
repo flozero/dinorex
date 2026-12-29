@@ -2,7 +2,7 @@
 //!
 //! `pointer 1060x650 move 100 20 down move 200 20 up wait 500 right key ctrl+shift+s shot a.png`
 //!
-//! `right` clicks with the right button, `key` presses keys with wtype, `hold` keeps a modifier
+//! `scroll 100` turns the wheel down, `right` clicks with the right button, `key` presses keys with wtype, `hold` keeps a modifier
 //! down for two seconds, `type` writes a word, and `shot` takes a screenshot at that moment, for
 //! animations.
 //!
@@ -13,7 +13,10 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::{wl_pointer::ButtonState, wl_registry, wl_seat};
+use wayland_client::protocol::{
+    wl_pointer::{Axis, AxisSource, ButtonState},
+    wl_registry, wl_seat,
+};
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 use wayland_protocols_wlr::virtual_pointer::v1::client::{
     zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1 as Manager,
@@ -65,6 +68,12 @@ fn main() {
             }
             "down" => pointer.button(time, LEFT_BUTTON, ButtonState::Pressed),
             "up" => pointer.button(time, LEFT_BUTTON, ButtonState::Released),
+            "scroll" => {
+                let points = args.next().expect("how far to scroll");
+                let points = points.parse().expect("a number of points");
+                pointer.axis_source(AxisSource::Finger);
+                pointer.axis(time, Axis::VerticalScroll, points);
+            }
             "right" => {
                 pointer.button(time, RIGHT_BUTTON, ButtonState::Pressed);
                 pointer.frame();

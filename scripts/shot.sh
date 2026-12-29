@@ -9,7 +9,7 @@
 #   --float           a floating window on a plain background, not a tiled one
 #   --mouse STEPS     moves the mouse before the screenshot, with steps such as
 #                     "move 100 20 down move 200 20 up wait 500". Also right,
-#                     key ctrl+shift+s, hold ctrl, type word and shot file.png
+#                     scroll 100, key ctrl+shift+s, hold ctrl, type word and shot file.png
 #   --wait 2          seconds before the mouse moves and before the screenshot
 #
 # Needs sway and grim, wtype to make the window active, and foot for the

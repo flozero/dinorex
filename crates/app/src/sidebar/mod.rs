@@ -12,10 +12,11 @@ use crate::drag::{drag, zone};
 use crate::reorder::Reorder;
 use crate::window_mover::moves_window;
 use crate::workspace::{Named, Workspace};
-use dinorex_ui::{Icon, Metrics, Settings, Tooltip, fading_edges, icon_button};
+use dinorex_ui::{Icon, Metrics, Motion, Settings, Tooltip, fading_edges, icon_button};
 use gpui::{
     Context, Edges, Entity, Pixels, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
+use gpui_base::motion::spring;
 use mouse::Dragged;
 
 pub struct Sidebar {
@@ -98,6 +99,9 @@ impl Render for Sidebar {
         let workspace = self.workspace.clone();
         let connected = workspace.read(cx).is_connected(cx);
         let (rows, height) = self.list(width, window, cx);
+        // Scrolled to its end, the list follows its height: it slides down with the rows.
+        let policy = Motion::sidebar_rows(Settings::get(cx).animation);
+        let height = height.max(spring("list-height", height, policy, window, cx));
 
         // The fades grow with what is hidden above and below.
         let hidden_above = -self.scroll.offset().y;
