@@ -1,0 +1,185 @@
+//! The handle the app keeps.
+
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use tokio::runtime::Runtime;
+use tokio::sync::{mpsc, oneshot};
+
+use crate::shared::{Shared, Update};
+use crate::state::State;
+use crate::{Error, Result, connection, outbox};
+
+/// The API revision this client is written for.
+pub const API_REVISION: u32 = 69;
+/// How long closing waits for the server.
+const CLOSE_TIMEOUT: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub socket: PathBuf,
+    /// Shown to people in the server's list of clients.
+    pub name: String,
+    pub version: String,
+    /// The newest revision to use. Lower it only to test what an older server gives.
+    pub api_revision: u32,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            socket: crate::socket::default_socket(),
+            name: "dinorex".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            api_revision: API_REVISION,
+        }
+    }
+}
+
+/// A client of a Rex server. Cheap to clone. Dropping the last one closes the client.
+#[derive(Clone)]
+pub struct Rex {
+    pub(crate) shared: Arc<Shared>,
+    client: Arc<Client>,
+}
+
+struct Client {
+    shared: Arc<Shared>,
+    runtime: Option<Runtime>,
+    ended: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl Rex {
+    /// Starts the client on its own threads and returns at once. It connects on its own, and
+    /// connects again each time the server goes away.
+    pub fn start(options: Options) -> Result<(Rex, Updates)> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("rex-client")
+            .enable_all()
+            .build()?;
+        let (update_sender, updates) = mpsc::unbounded_channel();
+        let (outbox, ops) = mpsc::unbounded_channel();
+        let shared = Arc::new(Shared::new(
+            runtime.handle().clone(),
+            options.socket.clone(),
+            update_sender,
+            outbox,
+        ));
+        let (end, ended) = std::sync::mpsc::channel();
+        runtime.spawn(outbox::run(shared.clone(), ops));
+        let connection = connection::run(shared.clone(), options);
+        runtime.spawn(async move {
+            connection.await;
+            let _ = end.send(());
+        });
+        let updates = Updates {
+            receiver: updates,
+            change_queued: shared.change_queued.clone(),
+        };
+        let client = Client {
+            shared: shared.clone(),
+            runtime: Some(runtime),
+            ended: ended.into(),
+        };
+        let client = Arc::new(client);
+        Ok((Rex { shared, client }, updates))
+    }
+
+    /// What the server has, with our changes already in it. Takes no time: call it at each draw.
+    pub fn state(&self) -> Arc<State> {
+        self.shared.model().state()
+    }
+
+    /// Tries to connect now instead of at the next attempt.
+    pub fn retry_now(&self) {
+        self.shared.retry.notify_one();
+    }
+
+    /// Leaves the server: our blocks go to the other clients at once. Waits half a second at
+    /// most. Dropping the last `Rex` does the same.
+    pub fn close(&self) {
+        self.client.close();
+    }
+
+    /// Runs the call on the client's threads and gives a future any executor can wait for.
+    pub(crate) fn spawn<T: Send + 'static>(
+        &self,
+        call: impl Future<Output = Result<T>> + Send + 'static,
+    ) -> Reply<T> {
+        let (sender, receiver) = oneshot::channel();
+        self.shared.runtime.spawn(async move {
+            let _ = sender.send(call.await);
+        });
+        Reply(receiver)
+    }
+}
+
+impl Client {
+    fn close(&self) {
+        self.shared.closing.send_replace(true);
+        // A second call finds the channel closed, and returns at once.
+        let _ = crate::shared::lock(&self.ended).recv_timeout(CLOSE_TIMEOUT);
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.close();
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+/// The news of the client, for one reader.
+pub struct Updates {
+    receiver: mpsc::UnboundedReceiver<Update>,
+    change_queued: Arc<AtomicBool>,
+}
+
+impl Updates {
+    /// Waits for the next update. Works on any executor. `None` when the client is gone.
+    pub async fn recv(&mut self) -> Option<Update> {
+        let update = self.receiver.recv().await;
+        self.read(update)
+    }
+
+    /// The same, for a thread of its own.
+    pub fn blocking_recv(&mut self) -> Option<Update> {
+        let update = self.receiver.blocking_recv();
+        self.read(update)
+    }
+
+    fn read(&self, update: Option<Update>) -> Option<Update> {
+        if update == Some(Update::Changed) {
+            // Before the reader looks at the state, so a change from now on is told again.
+            self.change_queued.store(false, Ordering::Release);
+        }
+        update
+    }
+}
+
+/// The answer to a question. It is a future for any executor. The call goes on if it is dropped.
+pub struct Reply<T>(oneshot::Receiver<Result<T>>);
+
+impl<T> Reply<T> {
+    /// Waits for the answer on this thread. Do not call it on the thread that draws.
+    pub fn wait(self) -> Result<T> {
+        self.0.blocking_recv().unwrap_or(Err(Error::Closed))
+    }
+}
+
+impl<T> Future for Reply<T> {
+    type Output = Result<T>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let answer = Pin::new(&mut self.0).poll(context);
+        answer.map(|answer| answer.unwrap_or(Err(Error::Closed)))
+    }
+}

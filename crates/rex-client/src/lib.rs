@@ -1,0 +1,104 @@
+//! A client for the Rex terminal server. No drawing here: this crate keeps the connection, a
+//! live picture of the sessions, and the output of each terminal.
+//!
+//! ```no_run
+//! use rex_client::{Options, Rex, TerminalOutput, Update};
+//!
+//! # async fn demo() -> rex_client::Result<()> {
+//! let (rex, mut updates) = Rex::start(Options::default())?;
+//! while let Some(update) = updates.recv().await {
+//!     if update == Update::Changed && rex.state().is_connected() {
+//!         break;
+//!     }
+//! }
+//! let state = rex.state();
+//! let session = &state.sessions[0];
+//! let block = session.blocks().next().unwrap();
+//! let mut terminal = rex.open_terminal(&session.id, &block.id)?;
+//! while let Some(output) = terminal.recv().await {
+//!     if let TerminalOutput::Bytes(bytes) = output {
+//!         println!("{} bytes", bytes.len());
+//!     }
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # How to use it from a GPUI app
+//!
+//! The client has its own threads. Nothing here needs a tokio runtime, and only `Reply::wait`,
+//! the `blocking_…` functions and `Rex::close` can block. So:
+//!
+//! - **Draw** from [`Rex::state`]. It is a cheap `Arc`: call it at each frame.
+//! - **Refresh** when [`Updates::recv`] gives [`Update::Changed`], in a `cx.spawn` loop.
+//! - **Act** with the functions of [`Rex`], such as [`Rex::split`] or [`Rex::focus_block`]. They
+//!   return at once, and the next `state()` already shows the result. If the server refuses,
+//!   the state goes back and [`Update::Failed`] says why.
+//! - **Ask** with the functions that return a [`Reply`], a future for any executor.
+//!
+//! # Terminals
+//!
+//! [`Rex::open_terminal`] gives a [`TerminalStream`]: a snapshot, then output, sizes and themes
+//! in the right order. Read it on the thread that owns the terminal. If that thread is slow, the
+//! queue fills and the server waits, so nothing is lost and memory stays small.
+//!
+//! The size goes the other way: call [`Rex::own_blocks`] when a pane gets the focus and
+//! [`Rex::resize_terminal`] when it changes size, but resize the drawn terminal only on
+//! [`TerminalOutput::Resize`].
+//!
+//! # Lost connections
+//!
+//! The client connects again by itself, with [`ConnectionState`] in the state. The last sessions
+//! stay in it, and actions fail with [`Error::NotConnected`]: typed keys are never kept for
+//! later. Streams say [`TerminalOutput::Reconnecting`], then go on where they were, or send a new
+//! snapshot. If the server was restarted, the client claims its blocks and sizes again.
+//!
+//! # Ids of new panes
+//!
+//! `split` and `new_window` return before the server knows the pane, with a pending id. It works
+//! everywhere an id does, for the whole life of the client. The state shows the real id as soon
+//! as it is known, and [`Update::Created`] ties the two together.
+//!
+//! Try it: `cargo run -p rex-client --example watch`.
+
+mod actions;
+mod backoff;
+mod calls;
+mod change;
+mod connection;
+mod control;
+mod edit;
+mod error;
+mod events;
+mod hello;
+mod ids;
+mod input;
+mod layout;
+mod model;
+mod outbox;
+mod rex;
+mod shared;
+mod socket;
+mod spec;
+mod state;
+mod status;
+mod terminal;
+mod view;
+
+pub use calls::{BlockDetails, CurrentSize, Reopened};
+pub use error::{Error, Result};
+pub use events::BlockEvent;
+pub use ids::*;
+pub use input::{Input, Key, KeyAction, Mods, Mouse, MouseAction, MouseButton, Pixel, Wheel};
+pub use layout::{Anchor, Toward};
+pub use rex::{API_REVISION, Options, Reply, Rex, Updates};
+pub use shared::Update;
+pub use socket::default_socket;
+pub use spec::{BlockSpec, NewSplit, TermSize, Theme};
+pub use state::{ConnectionState, Server, State};
+pub use status::{BlockStatus, Process, Processes, Program, ProgramState, Progress};
+pub use terminal::{StreamSize, StreamTheme, TerminalOutput, TerminalStream};
+pub use view::{
+    Availability, Block, Content, Direction, Layer, Node, Rect, SHELL_FLAVOR, Session, Side, Split,
+    TERMINAL_CREATOR, Window,
+};

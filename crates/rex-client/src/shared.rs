@@ -1,0 +1,247 @@
+//! What the caller's thread and the tasks share.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::runtime::Handle;
+use tokio::sync::{Notify, mpsc, watch};
+
+use crate::control::{Answer, Control};
+use crate::events::BlockEvent;
+use crate::ids::*;
+use crate::model::{Model, OpId};
+use crate::outbox::{Latest, Op};
+use crate::spec::{TermSize, Theme};
+use crate::{Error, Result};
+
+/// News for the app.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Update {
+    /// `Rex::state` changed. Several changes in a row make one update.
+    Changed,
+    /// The server created what `Rex::split` or `Rex::new_window` returned as a pending block.
+    /// The pending id still works, but the state now shows the real one.
+    Created { pending: BlockId, block: BlockId },
+    /// The server refused an action, or did not answer. What it changed on screen is undone.
+    Failed { action: String, error: Error },
+    Block {
+        session: SessionId,
+        block: BlockId,
+        event: BlockEvent,
+    },
+}
+
+/// The connection in use.
+#[derive(Clone)]
+pub(crate) struct Link {
+    pub control: Control,
+    /// Which run of the server this is.
+    pub instance_id: String,
+}
+
+pub(crate) struct Shared {
+    pub runtime: Handle,
+    pub socket: PathBuf,
+    model: Mutex<Model>,
+    updates: mpsc::UnboundedSender<Update>,
+    /// True while an unread `Update::Changed` is in the queue.
+    pub change_queued: Arc<AtomicBool>,
+    pub link: watch::Sender<Option<Link>>,
+    pub outbox: mpsc::UnboundedSender<Op>,
+    pub latest: Latest,
+    /// Wakes what waits for the server's id of something created here.
+    named: Notify,
+    /// Ends the wait before the next attempt to connect.
+    pub retry: Notify,
+    pub closing: watch::Sender<bool>,
+    /// What we last asked for each terminal, to ask again when the server forgot us.
+    pub wishes: Mutex<HashMap<BlockId, Wish>>,
+    next_op: AtomicU64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Wish {
+    pub size: Option<TermSize>,
+    pub theme: Option<Theme>,
+}
+
+impl Shared {
+    pub fn new(
+        runtime: Handle,
+        socket: PathBuf,
+        updates: mpsc::UnboundedSender<Update>,
+        outbox: mpsc::UnboundedSender<Op>,
+    ) -> Self {
+        Shared {
+            runtime,
+            socket,
+            model: Mutex::default(),
+            updates,
+            change_queued: Arc::default(),
+            link: watch::Sender::new(None),
+            outbox,
+            latest: Latest::default(),
+            named: Notify::new(),
+            retry: Notify::new(),
+            closing: watch::Sender::new(false),
+            wishes: Mutex::default(),
+            next_op: AtomicU64::new(1),
+        }
+    }
+
+    /// Never hold it across an `await`.
+    pub fn model(&self) -> MutexGuard<'_, Model> {
+        lock(&self.model)
+    }
+
+    pub fn next_op(&self) -> OpId {
+        self.next_op.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub fn update(&self, update: Update) {
+        // Nobody reads the updates any more: nothing to tell.
+        let _ = self.updates.send(update);
+    }
+
+    pub fn changed(&self) {
+        if !self.change_queued.swap(true, Ordering::AcqRel) {
+            self.update(Update::Changed);
+        }
+    }
+
+    /// Edits the model, then tells the app if what it sees changed.
+    pub fn edit<T>(&self, edit: impl FnOnce(&mut Model) -> T) -> T {
+        let mut model = self.model();
+        let result = edit(&mut model);
+        let changed = model.publish();
+        drop(model);
+        if changed {
+            self.changed();
+        }
+        result
+    }
+
+    /// Shows a change now and sends its request.
+    pub fn act(
+        &self,
+        session: &SessionId,
+        mut op: Op,
+        change: impl FnOnce(&mut Model, OpId),
+    ) -> Result<()> {
+        self.link()?;
+        op.session = Some(session.clone());
+        self.edit(|model| {
+            change(model, op.id);
+            // Sent under the lock, so requests leave in the order of the changes.
+            self.outbox.send(op).map_err(|_| Error::Closed)
+        })
+    }
+
+    pub fn fail(&self, op: OpId, action: &str, error: Error) {
+        log::warn!("{action} failed: {error}");
+        self.edit(|model| model.cancel(op));
+        self.update(Update::Failed {
+            action: action.to_owned(),
+            error,
+        });
+    }
+
+    /// Notes the server's id of something created here, or that it was refused.
+    pub fn name(&self, pending: &str, real: Option<&str>) {
+        self.edit(|model| model.name(pending, real));
+        let wish = lock(&self.wishes).remove(&BlockId::new(pending));
+        if let (Some(wish), Some(real)) = (wish, real) {
+            lock(&self.wishes).insert(BlockId::new(real), wish);
+        }
+        self.named.notify_waiters();
+    }
+
+    /// Waits for the server's id of something created here.
+    pub async fn real_id(&self, id: &str) -> Result<Arc<str>> {
+        if !is_pending(id) {
+            return Ok(id.into());
+        }
+        loop {
+            // Made before the check, so a name that comes in between is not missed.
+            let named = self.named.notified();
+            let name = self.model().names.get(id);
+            match name {
+                Some(Some(real)) => return Ok(real),
+                Some(None) => return Err(Error::Unknown("block")),
+                None => named.await,
+            }
+        }
+    }
+
+    pub fn send_size(self: &Arc<Self>, session: &SessionId, block: &BlockId, size: TermSize) {
+        self.send_latest("resize", session, block, json!(size));
+    }
+
+    pub fn send_theme(self: &Arc<Self>, session: &SessionId, block: &BlockId, theme: &Theme) {
+        self.send_latest("set_theme", session, block, json!(theme));
+    }
+
+    fn send_latest(
+        self: &Arc<Self>,
+        method: &str,
+        session: &SessionId,
+        block: &BlockId,
+        args: Value,
+    ) {
+        let payload = block_payload(session, block, method, args);
+        let op = Op::new(self.next_op(), "block.method", payload);
+        self.latest.send(self, format!("{method} {block}"), op);
+    }
+
+    pub fn link(&self) -> Result<Link> {
+        self.link.borrow().clone().ok_or(Error::NotConnected)
+    }
+
+    /// Waits until the server is connected.
+    pub async fn wait_link(&self) -> Result<Link> {
+        let mut links = self.link.subscribe();
+        let link = links.wait_for(Option::is_some).await;
+        let link = link.map_err(|_| Error::Closed)?.clone();
+        link.ok_or(Error::NotConnected)
+    }
+
+    pub async fn call(&self, method: &str, payload: &Value) -> Result<Answer> {
+        self.link()?.control.call(method, payload).await
+    }
+
+    pub async fn call_block(
+        &self,
+        session: &SessionId,
+        block: &BlockId,
+        method: &str,
+        args: Value,
+    ) -> Result<Answer> {
+        let payload = block_payload(session, block, method, args);
+        self.call("block.method", &payload).await
+    }
+}
+
+/// `block.method` works for every block that is drawn as a terminal, whatever made it.
+pub(crate) fn block_payload(
+    session: &SessionId,
+    block: &BlockId,
+    method: &str,
+    args: Value,
+) -> Value {
+    json!({
+        "session_id": session, "block_id": block, "method": method, "args": args,
+    })
+}
+
+/// A panic in another thread does not make the data unusable here.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How long to wait for the server to come back before giving up a request that is safe to
+/// send twice.
+pub(crate) const RETRY_TIMEOUT: Duration = Duration::from_secs(30);
