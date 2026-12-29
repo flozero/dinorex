@@ -1,6 +1,7 @@
 //! What a launch of dinorex asks of the app that already runs. The socket is open to any program of
 //! the user, so there is a fixed list of requests, and none of them runs a command.
 
+use crate::rex_link::RexLink;
 use crate::shell::Shell;
 use crate::{quick_terminal, windows};
 use gpui::App;
@@ -18,11 +19,15 @@ pub enum Request {
     ToggleQuickTerminal,
     ToggleVisibility,
     Quit,
+    NewWindow,
+    /// Shows a place of the app.
+    OpenLink(RexLink),
 }
 
 const QUICK_TERMINAL: &[u8] = b"quick-terminal";
 const TOGGLE: &[u8] = b"toggle";
 const QUIT: &[u8] = b"quit";
+const NEW_WINDOW: &[u8] = b"new-window";
 
 /// The longest message: a folder and a token.
 pub const LONGEST: usize = 8 * 1024;
@@ -36,6 +41,8 @@ impl Request {
             Self::ToggleQuickTerminal => quick_terminal::toggle(cx),
             Self::ToggleVisibility => windows::toggle_visibility(cx),
             Self::Quit => cx.quit(),
+            Self::NewWindow => new_window(cx),
+            Self::OpenLink(link) => open_link(link, cx),
         }
     }
 }
@@ -58,6 +65,28 @@ fn open_folder(folder: PathBuf, cx: &mut App) {
     windows::show(cx);
 }
 
+/// Beside the window used last. Without one, the first window is the new one.
+fn new_window(cx: &mut App) {
+    match windows::last_normal(cx) {
+        Some(window) => windows::open_beside(window.window_id(), cx),
+        None => windows::show(cx),
+    }
+}
+
+fn open_link(link: RexLink, cx: &mut App) {
+    windows::show(cx);
+    let window = windows::last_normal(cx).and_then(|window| window.downcast::<Shell>());
+    if let Some(window) = window {
+        // It fails only when the window has just closed.
+        let _ = window.update(cx, |shell, window, cx| {
+            let workspace = &shell.workspace;
+            workspace.update(cx, |workspace, cx| {
+                workspace.open_rex_link(link, window, cx)
+            })
+        });
+    }
+}
+
 /// What goes through the socket: the token on a line of its own, then the request.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Message {
@@ -77,12 +106,18 @@ impl Message {
     }
 
     pub fn write(&self) -> Vec<u8> {
+        let link;
         let request = match &self.request {
             Request::Show => b"",
             Request::OpenFolder(folder) => folder.as_os_str().as_bytes(),
             Request::ToggleQuickTerminal => QUICK_TERMINAL,
             Request::ToggleVisibility => TOGGLE,
             Request::Quit => QUIT,
+            Request::NewWindow => NEW_WINDOW,
+            Request::OpenLink(place) => {
+                link = place.to_string();
+                link.as_bytes()
+            }
         };
         let token = self.token.as_deref().unwrap_or_default();
         [token.as_bytes(), b"\n", request].concat()
@@ -97,10 +132,11 @@ impl Message {
             QUICK_TERMINAL => Request::ToggleQuickTerminal,
             TOGGLE => Request::ToggleVisibility,
             QUIT => Request::Quit,
+            NEW_WINDOW => Request::NewWindow,
             folder if folder.starts_with(b"/") => {
                 Request::OpenFolder(OsStr::from_bytes(folder).into())
             }
-            _ => return None,
+            link => Request::OpenLink(RexLink::read(std::str::from_utf8(link).ok()?)?),
         };
         let token = match token {
             "" => None,
@@ -128,6 +164,8 @@ mod tests {
             Request::ToggleQuickTerminal,
             Request::ToggleVisibility,
             Request::Quit,
+            Request::NewWindow,
+            Request::OpenLink(RexLink::read("rex://tab/12").unwrap()),
         ];
         for request in requests {
             for token in [None, Some("a-token_1".to_owned())] {
@@ -143,7 +181,15 @@ mod tests {
     #[test]
     fn nothing_else_is_understood() {
         let long = format!("{}\n", "a".repeat(LONGEST_TOKEN + 1));
-        for message in ["", "quick-terminal", "\nrm", "\nfolder", "a b\n", &long] {
+        for message in [
+            "",
+            "quick-terminal",
+            "\nrm",
+            "\nfolder",
+            "\nrex://run",
+            "a b\n",
+            &long,
+        ] {
             assert_eq!(Message::read(message.as_bytes()), None, "{message:?}");
         }
     }

@@ -178,7 +178,7 @@ fn shown(setting: &Setting, cx: &App) -> SharedString {
             let choice = choices.find(|choice| value == choice.name);
             choice.map_or("", |choice| choice.label).into()
         }
-        Control::Font | Control::Theme { .. } => {
+        Control::Font | Control::FontStyle | Control::Theme { .. } => {
             value.as_str().unwrap_or_default().to_owned().into()
         }
         _ => SharedString::default(),

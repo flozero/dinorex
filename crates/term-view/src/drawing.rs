@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use dinorex_term::{Cursor, CursorShape, Frame};
 use dinorex_ui::settings::ShownWhen;
-use dinorex_ui::{Settings, TerminalColors, Theme};
+use dinorex_ui::{AnimationStyle, Settings, TerminalColors, Theme};
 use gpui::{
     App, Bounds, Context, CursorStyle, ElementInputHandler, Entity, Hitbox, HitboxBehavior, Hsla,
     Pixels, TextRun, UnderlineStyle, Window, fill, px, rgb,
@@ -61,7 +61,7 @@ impl TerminalView {
 
         let scene = self.scene(frame, now, window, cx);
         self.update_blink(window, cx);
-        if self.scrollbar.is_fading(now) || scene.flash.is_some() {
+        if self.scrollbar.is_fading(now) || scene.flash.is_some() || self.cursor_glide.is_moving() {
             window.request_animation_frame();
         }
         Prepared {
@@ -151,8 +151,24 @@ impl TerminalView {
         }
     }
 
+    /// Where a cursor that slides is.
+    fn cursor_away(&mut self, frame: &Frame, focused: bool, cx: &App) -> (f32, f32) {
+        let settings = Settings::get(cx);
+        let slides = settings.cursor_smooth && settings.animation != AnimationStyle::Off;
+        let Some(cursor) = frame
+            .cursor
+            .filter(|_| slides && focused && !cx.reduce_motion())
+        else {
+            self.cursor_glide.stop();
+            return (0.0, 0.0);
+        };
+        let top = frame.scroll.top;
+        self.cursor_glide
+            .step(cursor.column, cursor.row, top, Instant::now())
+    }
+
     fn cursor(
-        &self,
+        &mut self,
         frame: &Frame,
         colors: &TerminalColors,
         window: &Window,
@@ -188,6 +204,7 @@ impl TerminalView {
             },
             color,
             text,
+            away: self.cursor_away(frame, focused, cx),
         })
     }
 

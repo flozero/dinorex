@@ -37,6 +37,7 @@ use crate::keymap::{self, Keys};
 use crate::palette::{Openers, Palette};
 use crate::prompts;
 use crate::reveal::Reveal;
+use crate::rex_link::RexLink;
 use crate::settings::Panel;
 use crate::welcome;
 use crate::windows::{self, WindowMemory};
@@ -65,6 +66,8 @@ pub struct Workspace {
     tab: Option<WindowId>,
     /// A session created here, or a tab reopened here, to show as soon as the state has it.
     awaited: Option<(SessionId, Option<WindowId>)>,
+    /// A link to follow once the server is there.
+    pub(crate) linked: Option<RexLink>,
     /// The last tab sent to another session, until the server has answered.
     sent: Option<Sent>,
     /// As the last connection told it. Each connection makes a new one.
@@ -119,8 +122,8 @@ pub struct Workspace {
     ignores_text: bool,
     pub(crate) hints: Hints,
     places: places::Places,
-    /// The tab that the user looks at, until the window is behind another one.
-    visited: Option<WindowId>,
+    /// The panes that the user sees, until the window is behind another one.
+    visited: Vec<BlockId>,
     /// The window it is in.
     pub(crate) id: gpui::WindowId,
     fullscreen: bool,
@@ -179,6 +182,7 @@ impl Workspace {
             session: remembered.session.as_deref().map(SessionId::new),
             tab: remembered.tab.as_deref().map(WindowId::new),
             awaited: None,
+            linked: None,
             sent: None,
             server: None,
             recent: Vec::new(),
@@ -221,7 +225,7 @@ impl Workspace {
             ignores_text: false,
             hints: Hints::default(),
             places: places::Places::default(),
-            visited: None,
+            visited: Vec::new(),
             id,
             fullscreen: remembered.fullscreen,
             remembered,
@@ -380,6 +384,7 @@ impl Workspace {
             Some((session, None)) => self.show_session(&session, cx),
             None => {}
         }
+        self.follow_rex_link(window, cx);
         let gone = self
             .session
             .as_ref()
@@ -422,13 +427,15 @@ impl Workspace {
         }
         let title = match session.and_then(|session| Some((session, self.tab(session)?))) {
             Some((session, tab)) => {
-                let is_seen = window.is_window_active() && !self.is_elsewhere(&tab.id, cx);
-                let visited = std::mem::replace(&mut self.visited, is_seen.then(|| tab.id.clone()));
-                if is_seen {
-                    let is_visit = visited != self.visited;
-                    self.core
-                        .update(cx, |core, cx| core.show(tab, is_visit, cx));
-                }
+                let is_active = window.is_window_active();
+                let panes = tab.blocks().map(|block| &block.id);
+                let seen = panes
+                    .filter(|pane| is_active && self.is_watched(&session.id, pane, cx))
+                    .cloned()
+                    .collect();
+                let before = std::mem::replace(&mut self.visited, seen);
+                self.core
+                    .update(cx, |core, cx| core.show(&self.visited, &before, cx));
                 let title = self.core.read(cx).tab(tab).title.plain();
                 format!("{title} – {}", session.label)
             }
@@ -449,6 +456,7 @@ impl Workspace {
             return;
         }
         self.core.update(cx, |core, _| core.is_first_run = false);
+        cx.defer(windows::save);
         match welcome::is_known(self, cx) {
             true => welcome::show(self, cx),
             false if self.session.is_none() => self.new_session(None, cx),

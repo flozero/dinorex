@@ -3,14 +3,19 @@
 mod list;
 mod memory;
 
-pub use memory::{Memory, WindowMemory, is_first_run};
+pub use memory::{Memory, WindowMemory, state_folder};
 
 use crate::core::Core;
 use crate::drag::drag;
 use crate::palette::recent_paths;
 use crate::quick_terminal;
+use crate::shell::Shell;
+use crate::workspace::Workspace;
 use dinorex_ui::{Notice, Settings};
-use gpui::{AnyWindowHandle, App, BorrowAppContext, Entity, Global, QuitMode, Window, WindowId};
+use gpui::{
+    AnyWindowHandle, App, BorrowAppContext, Entity, Global, QuitMode, Window, WindowHandle,
+    WindowId,
+};
 use list::WindowList;
 use memory::Saver;
 use std::time::Instant;
@@ -60,7 +65,7 @@ pub fn show(cx: &mut App) {
         return activate(id, cx);
     }
     if !open_waiting(cx) {
-        open(WindowMemory::default(), cx);
+        open_one(cx);
     }
 }
 
@@ -141,6 +146,11 @@ pub fn open_beside(id: WindowId, cx: &mut App) {
     );
 }
 
+/// Opens a window that shows what it finds.
+pub fn open_one(cx: &mut App) {
+    open(WindowMemory::default(), cx);
+}
+
 /// Opens a window that shows this session.
 pub fn open_session(session: &rex_client::SessionId, cx: &mut App) {
     let memory = WindowMemory {
@@ -171,10 +181,17 @@ pub fn count(cx: &App) -> usize {
 }
 
 pub fn activate(id: WindowId, cx: &mut App) {
-    if quick(cx) != Some(id) {
-        quick_terminal::give_way(cx);
-    }
+    make_way(id, cx);
     later(id, cx, |window| window.activate_window());
+}
+
+/// The user goes to this window: the panel of the Quick Terminal leaves, or stays if it is this
+/// one.
+pub fn make_way(id: WindowId, cx: &mut App) {
+    match quick(cx) == Some(id) {
+        true => quick_terminal::show(cx),
+        false => quick_terminal::give_way(cx),
+    }
 }
 
 pub fn close(id: WindowId, cx: &mut App) {
@@ -210,6 +227,23 @@ pub fn last_normal(cx: &App) -> Option<AnyWindowHandle> {
     handle(id, cx)
 }
 
+/// See [`WindowList::last_with_tabs`].
+pub fn last_with_tabs(cx: &App) -> Option<WindowHandle<Shell>> {
+    let id = cx.global::<Windows>().list.last_with_tabs()?;
+    handle(id, cx)?.downcast::<Shell>()
+}
+
+/// See [`WindowList::home`].
+pub fn home(
+    session: &rex_client::SessionId,
+    tab: Option<&rex_client::WindowId>,
+    cx: &App,
+) -> Option<WindowHandle<Shell>> {
+    let list = &cx.global::<Windows>().list;
+    let id = list.home(session.as_str(), tab.map(rex_client::WindowId::as_str))?;
+    handle(id, cx)?.downcast::<Shell>()
+}
+
 fn handle(id: WindowId, cx: &App) -> Option<AnyWindowHandle> {
     let mut windows = cx.windows().into_iter();
     windows.find(|window| window.window_id() == id)
@@ -237,6 +271,11 @@ pub fn keep_notice(notice: Notice, cx: &mut App) {
     });
 }
 
+pub fn keeps_notice(topic: &str, cx: &App) -> bool {
+    let mut notices = cx.global::<Windows>().notices.iter();
+    notices.any(|notice| notice.topic.as_deref() == Some(topic))
+}
+
 pub fn take_notices(cx: &mut App) -> Vec<Notice> {
     cx.update_global(|windows: &mut Windows, _| std::mem::take(&mut windows.notices))
 }
@@ -252,12 +291,11 @@ impl Windows {
     }
 }
 
-/// The tab that the user looks at, if the window in front shows one. `None`: no window of the app
-/// is in front.
-pub fn front_tab(cx: &App) -> Option<Option<rex_client::WindowId>> {
-    let front = cx.active_window()?;
-    let memory = cx.global::<Windows>().list.memory(front.window_id())?;
-    Some(memory.tab.as_deref().map(rex_client::WindowId::new))
+/// What the user works in, if a window of the app is in front.
+pub fn front(cx: &App) -> Option<Entity<Workspace>> {
+    let shell = cx.active_window()?.downcast::<Shell>()?;
+    // It fails only when the window has just closed.
+    Some(shell.read(cx).ok()?.workspace.clone())
 }
 
 /// Notes what a window shows, for the other windows and for the next run.
@@ -294,7 +332,8 @@ pub fn save(cx: &mut App) {
     let Some(windows) = cx.try_global::<Windows>() else {
         return;
     };
-    let marks = windows.core.read(cx).marks().clone();
+    let core = windows.core.read(cx);
+    let (marks, welcomed) = (core.marks().clone(), !core.is_first_run);
     let settings = Settings::get(cx);
     let sidebar_width = settings.sidebar_width.into();
     let recent_paths = recent_paths::get(cx).to_vec();
@@ -312,6 +351,7 @@ pub fn save(cx: &mut App) {
             sidebar_width: Some(sidebar_width),
             recent_paths,
             marks,
+            welcomed,
         };
         if memory != windows.saved {
             windows.saved = memory.clone();

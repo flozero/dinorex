@@ -214,3 +214,42 @@ fn hidden_windows_come_back_with_a_new_one(cx: &mut TestAppContext) {
     app.rest();
     assert_eq!(normal(&mut app), 2, "none waits any more");
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_notification_of_its_session_opens_the_quick_terminal(cx: &mut TestAppContext) {
+    let (lab, mut app) = Lab::open(cx);
+    toggle(&mut app);
+    let session = quick_session(&mut app).unwrap();
+    let pane = tab_pane(&session);
+    let close = |app: &mut TestApp| {
+        let shell = panel(app).unwrap();
+        let _ = shell.update(app.cx, |_, window, _| window.remove_window());
+        app.rest();
+    };
+    let open = |app: &mut TestApp, session: &SessionId, pane: &BlockId| {
+        let (session, pane) = (session.clone(), pane.clone());
+        app.cx
+            .update(|cx| crate::notify::open_pane(session, pane, None, cx));
+        app.rest();
+    };
+    close(&mut app);
+    open(&mut app, &session.id, &pane);
+    let shell = panel(&mut app).expect("the panel is open");
+    let front = app.cx.update(|cx| cx.active_window()).unwrap();
+    assert_eq!(front.window_id(), shell.window_id());
+
+    // It comes back when it is on its way out.
+    app.cx.update(quick_terminal::hide);
+    app.cx.run_until_parked();
+    open(&mut app, &session.id, &pane);
+    app.rest_for(Duration::from_secs(1));
+    assert!(panel(&mut app).is_some());
+
+    // The others stay in the window with tabs, and the panel leaves.
+    let other = tab_pane(app.state().session(&lab.session).unwrap());
+    open(&mut app, &lab.session, &other);
+    assert!(panel(&mut app).is_none());
+    let front = app.cx.update(|cx| cx.active_window()).unwrap();
+    assert_eq!(front.window_id(), app.windows[0].window_id());
+}

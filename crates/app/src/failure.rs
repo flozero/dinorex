@@ -36,6 +36,9 @@ pub fn say(why: impl Into<SharedString>, cx: &mut App) {
 
 pub fn notice(error: &Error) -> Notice {
     let why = match error {
+        error if error.is_unsupported() => {
+            "The Rex server may be too old for this. Settings, Server says more.".into()
+        }
         Error::TooLarge { .. } => "The text is too large for the Rex server.".into(),
         Error::Server { message, .. } if !message.is_empty() => sentence(message),
         error => sentence(error),

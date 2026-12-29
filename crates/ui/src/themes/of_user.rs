@@ -3,7 +3,7 @@
 
 use super::{ThemeFile, Themes, ghostty, is_iterm, read_text, read_theme};
 use crate::settings::files;
-use crate::{TerminalColors, update_settings};
+use crate::update_settings;
 use gpui::{App, SharedString};
 use std::path::Path;
 
@@ -11,14 +11,19 @@ use std::path::Path;
 /// sentence for the user.
 pub fn import_theme(file: &Path, folder: &Path) -> Result<ThemeFile, String> {
     let theme = read_theme(file)?;
-    let copy = folder.join(theme.name.as_str());
-    if copy.exists() {
+    if folder.join(theme.name.as_str()).exists() {
         return Err(format!("There is already a theme \"{}\".", theme.name));
     }
-    write(&copy, &ghostty::write(&theme))?;
+    write_theme(&theme, folder)
+}
+
+/// Writes a new theme in the folder, and gives it back with its file.
+pub(super) fn write_theme(theme: &ThemeFile, folder: &Path) -> Result<ThemeFile, String> {
+    let file = folder.join(theme.name.as_str());
+    write(&file, &ghostty::write(theme))?;
     Ok(ThemeFile {
-        file: Some(copy),
-        ..theme
+        file: Some(file),
+        ..theme.clone()
     })
 }
 
@@ -40,7 +45,7 @@ fn text_of(file: &Path) -> Result<String, String> {
 pub fn save_theme(
     theme: &ThemeFile,
     name: &str,
-    colors: TerminalColors,
+    changed: ThemeFile,
     folder: &Path,
     cx: &mut App,
 ) -> Result<(), String> {
@@ -48,8 +53,7 @@ pub fn save_theme(
     check_name(name, theme, Themes::get(cx))?;
     let saved = ThemeFile {
         name: name.to_owned().into(),
-        colors,
-        ..theme.clone()
+        ..changed
     };
     let file = match old {
         Some(old) if theme.name == name && !is_iterm(old) => old.to_owned(),
@@ -170,10 +174,10 @@ mod tests {
         cx.update(|cx| {
             crate::init(Settings::default(), cx);
             update_settings(cx, |settings| settings.dark_theme = "Mine".into());
-            let mut colors = theme.colors.clone();
-            colors.background = 0x332211;
+            let mut changed = theme.clone();
+            changed.colors.background = 0x332211;
             let save =
-                |name: &str, cx: &mut App| save_theme(&theme, name, colors.clone(), &folder, cx);
+                |name: &str, cx: &mut App| save_theme(&theme, name, changed.clone(), &folder, cx);
             for wrong in ["", "a/b", ".mine", "Mine.conf", "Nord"] {
                 assert!(save(wrong, cx).is_err(), "{wrong}");
             }
@@ -204,9 +208,9 @@ mod tests {
         std::fs::write(&file, edit).unwrap();
         cx.update(|cx| {
             crate::init(Settings::default(), cx);
-            let mut colors = theme.colors.clone();
-            colors.foreground = 0xabcdef;
-            save_theme(&theme, name, colors, &folder, cx).unwrap();
+            let mut changed = theme.clone();
+            changed.colors.foreground = 0xabcdef;
+            save_theme(&theme, name, changed, &folder, cx).unwrap();
         });
         let theme = read_folder(&folder).0.remove(0);
         let text = std::fs::read_to_string(theme.file.as_ref().unwrap()).unwrap();
@@ -236,7 +240,7 @@ mod tests {
         cx.update(|cx| {
             crate::init(Settings::default(), cx);
             let theme = Themes::get(cx).find("Nord").unwrap().copy("Broken".into());
-            let saved = save_theme(&theme, "Broken", theme.colors.clone(), &folder, cx);
+            let saved = save_theme(&theme, "Broken", theme.clone(), &folder, cx);
             assert!(saved.unwrap_err().contains("already"));
         });
         assert_eq!(

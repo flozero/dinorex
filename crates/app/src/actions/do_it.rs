@@ -8,10 +8,12 @@ use crate::keymap::{self, Key};
 use crate::palette::{Commands, GoToFolder, PaneToTab, SettingPage, TabToSession};
 use crate::panes::split_around;
 use crate::remote;
+use crate::rex_link::RexLink;
 use crate::settings::{self, Route, theme_setting};
 use crate::workspace::{Named, Workspace, side};
 use dinorex_term_view::TerminalView;
 use dinorex_ui::settings::{ShownWhen, list};
+use dinorex_ui::themes::has_ghostty_config;
 use dinorex_ui::{ColorScheme, Notice, NoticeKind, Settings, Theme, Themes, update_settings};
 use gpui::{App, ClipboardItem, Context, Focusable, Window};
 use rex_client::{BlockId, SessionId, Toward, WindowId};
@@ -43,15 +45,38 @@ pub fn restart_server(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
 /// The system opens it: a file or a program must not start that way.
 pub fn no_address(args: &Args, _: &Workspace, _: &App) -> WhyNot {
     const KINDS: [&str; 3] = ["http://", "https://", "mailto:"];
-    let url = args.text("url").unwrap_or_default().to_lowercase();
+    let url = args.text("url").unwrap_or_default();
+    if RexLink::is_one(url) {
+        let is_known = RexLink::read(url).is_some();
+        return (!is_known).then_some("dinorex does not know this place.");
+    }
+    let url = url.to_lowercase();
     let is_address = KINDS.iter().any(|kind| url.starts_with(kind));
     (!is_address).then_some("Only web and mail addresses can be opened.")
 }
 
-pub fn open_url(_: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
-    if let Some(url) = args.text("url") {
-        cx.open_url(url);
+pub fn open_url(w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx) {
+    let url = args.text("url").unwrap_or_default();
+    match RexLink::read(url) {
+        Some(link) => w.open_rex_link(link, window, cx),
+        None => cx.open_url(url),
     }
+}
+
+pub fn copy_session_link(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    if let Some(session) = w.current_session() {
+        copy_link(RexLink::Session(session), cx);
+    }
+}
+
+pub fn copy_tab_link(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    if let Some((_, tab)) = w.current_tab(cx) {
+        copy_link(RexLink::Tab(tab), cx);
+    }
+}
+
+fn copy_link(link: RexLink, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(link.to_string()));
 }
 
 pub fn copy_version(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
@@ -112,6 +137,17 @@ pub fn change_theme(w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx)
         settings::change(setting, name, cx);
     } else if let Some(page) = SettingPage::of(setting, cx) {
         w.toggle_page(page, None, window, cx);
+    }
+}
+
+pub fn no_ghostty() -> WhyNot {
+    (!has_ghostty_config()).then_some("Ghostty has no settings on this computer.")
+}
+
+pub fn bring_ghostty(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    w.open_settings(Route::named("themes"), window, cx);
+    if let Some(screen) = w.settings().cloned() {
+        screen.update(cx, |screen, cx| screen.read_ghostty(window, cx));
     }
 }
 

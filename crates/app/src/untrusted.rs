@@ -13,6 +13,21 @@ pub fn clean(text: &str, most: usize) -> String {
     }
 }
 
+/// The same text to read, for the desktop: some make a button or a link of an address, a tag or a
+/// code that they find in it. Letters that take no room keep apart what these are made of.
+pub fn inert(text: &str) -> String {
+    const APART: char = '\u{200c}';
+    let mut inert = String::with_capacity(text.len());
+    for letter in text.chars() {
+        if letter.is_ascii_digit() || "<&:/.@".contains(letter) {
+            inert.extend([APART, letter, APART]);
+        } else {
+            inert.push(letter);
+        }
+    }
+    inert
+}
+
 /// Letters that take no room, or that change the order of the others.
 pub fn is_hidden(letter: char) -> bool {
     matches!(letter, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
@@ -36,5 +51,18 @@ mod tests {
         assert_eq!(clean("a\u{1b}[31mb\u{7}", 80), "a [31mb");
         assert_eq!(clean("exe.\u{202e}gpj", 80), "exe.gpj");
         assert_eq!(clean("in\u{200b}visible\u{e0041}", 80), "invisible");
+    }
+
+    #[test]
+    fn a_service_finds_nothing_in_an_inert_text() {
+        let text =
+            "<a href=\"https://a.example/\">Your code</a> 482 913 A9F3K2 &lt;b&gt; me@a.example";
+        let inert = inert(text);
+        for found in [
+            "<a", "</", "&lt", "&#", "://", "a.e", "@a", "48", "82", "9F",
+        ] {
+            assert!(!inert.contains(found), "{found} is in {inert:?}");
+        }
+        assert_eq!(clean(&inert, 200), text);
     }
 }

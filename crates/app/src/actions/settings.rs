@@ -48,7 +48,7 @@ fn params(setting: &Setting) -> &'static [Param] {
             vec![may_have("value", Kind::OneOf(names.leak()))].leak()
         }
         Control::Number(_) | Control::Share => NUMBER,
-        Control::Text | Control::Font | Control::Theme { .. } => TEXT,
+        _ => TEXT,
     }
 }
 
@@ -82,9 +82,7 @@ fn new_value(setting: &Setting, now: &Value, args: &Args) -> Result<Value, Strin
             };
             stepped(range, now, args)
         }
-        Control::Text | Control::Font | Control::Theme { .. } => {
-            Ok(given.cloned().unwrap_or_default())
-        }
+        _ => Ok(given.cloned().unwrap_or_default()),
     }
 }
 

@@ -66,7 +66,7 @@ impl Motion {
         }
     }
 
-    fn duration(self) -> Duration {
+    pub(crate) fn duration(self) -> Duration {
         Duration::from_millis(match self {
             Self::Hover => 140,
             Self::PaneHeaderButton | Self::Shortcut => 70,

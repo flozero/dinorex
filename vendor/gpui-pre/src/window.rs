@@ -1305,6 +1305,8 @@ pub struct Window {
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
     pub(crate) button_layout_observers: SingleSubscriberSet<AnyObserver>,
     active: Rc<Cell<bool>>,
+    // DINOREX: see `Window::frames`.
+    frames: Cell<u64>,
     visibility: WindowVisibility,
     pub(crate) visibility_observers:
         SingleSubscriberSet<Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool>>,
@@ -1975,7 +1977,10 @@ impl Window {
                     mem::take(&mut deferred_force_render) || request_frame_options.force_render;
 
                 let power_state = handle
-                    .update(&mut cx, |_, _, cx| (cx.thermal_state(), cx.power_mode()))
+                    .update(&mut cx, |_, _, cx| {
+                        let limit = cx.least_frame_interval();
+                        (cx.thermal_state(), cx.power_mode(), limit)
+                    })
                     .with_context(|| {
                         format!(
                             "reading power state for frame request for window {:?}",
@@ -2000,8 +2005,8 @@ impl Window {
                 let should_throttle = !request_frame_options.require_presentation;
                 let inactive_without_high_rate_input =
                     should_throttle && !active.get() && !high_rate_input;
-                let (thermal_state, power_mode) =
-                    power_state.unwrap_or((ThermalState::Nominal, crate::PowerMode::Unknown));
+                let (thermal_state, power_mode, limit) =
+                    power_state.unwrap_or((ThermalState::Nominal, crate::PowerMode::Unknown, None));
                 let min_frame_interval = minimum_frame_interval(
                     should_throttle,
                     inactive_without_high_rate_input,
@@ -2011,6 +2016,8 @@ impl Window {
                     thermal_state,
                     power_mode,
                 );
+                // DINOREX: see `App::set_least_frame_interval`.
+                let min_frame_interval = min_frame_interval.max(limit.filter(|_| should_throttle));
                 let animation_frame_interval = scene_animation_interval
                     .get()
                     .filter(|interval| !has_demand_besides_animation && !interval.is_zero());
@@ -2503,6 +2510,7 @@ impl Window {
             appearance_observers: SingleSubscriberSet::new(),
             button_layout_observers: SingleSubscriberSet::new(),
             active,
+            frames: Cell::new(0),
             visibility,
             visibility_observers: SingleSubscriberSet::new(),
             hovered,
@@ -4165,6 +4173,7 @@ impl Window {
         let _foreground_turn = profiler::journal::foreground_turn();
         #[cfg(feature = "profiler")]
         let present_start = Instant::now();
+        self.frames.set(self.frames.get() + 1);
         self.platform_window.draw(&self.rendered_frame.scene);
         #[cfg(feature = "profiler")]
         self.window_profiler.record_present(
@@ -7829,6 +7838,12 @@ impl Window {
                 .dispatch_tree
                 .on_action(action_type, Rc::new(listener));
         }
+    }
+
+    // DINOREX
+    /// How many frames this window has shown since it opened.
+    pub fn frames(&self) -> u64 {
+        self.frames.get()
     }
 
     /// Read information about the GPU backing this window.

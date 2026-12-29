@@ -16,7 +16,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 use crate::hello::{CONTROL_PROTOCOL, Hello, Welcome};
 use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
-use crate::{Error, Result};
+use crate::{Error, Result, traffic};
 
 pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -59,6 +59,7 @@ pub(crate) struct Numbered {
 /// An answer on its way.
 pub(crate) struct Pending {
     method: String,
+    sent: std::time::Instant,
     answer: oneshot::Receiver<Result<Answer>>,
 }
 
@@ -84,6 +85,7 @@ impl Control {
             .map_err(|_| Error::ConnectionLost)?;
         Ok(Pending {
             method,
+            sent: std::time::Instant::now(),
             answer: receiver,
         })
     }
@@ -109,13 +111,15 @@ impl Control {
 
 impl Pending {
     pub async fn within(self, limit: Duration) -> Result<Answer> {
-        match timeout(limit, self.answer).await {
+        let result = match timeout(limit, self.answer).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(_)) => Err(Error::ConnectionLost),
             Err(_) => Err(Error::Timeout {
-                method: self.method,
+                method: self.method.clone(),
             }),
-        }
+        };
+        traffic::ended(&self.method, self.sent, &result);
+        result
     }
 }
 
@@ -253,12 +257,14 @@ fn receive(
     waiting: &mut HashMap<String, Call>,
     events: &mpsc::UnboundedSender<Numbered>,
 ) {
+    traffic::received(text.len());
     let Ok(message) = crate::json::read::<Incoming>(text) else {
         log::warn!("control: skipped an unreadable message");
         return;
     };
     match message.kind.as_str() {
         "event" => {
+            traffic::event();
             let _ = events.send(Numbered {
                 seq: message.seq,
                 event: message.payload,

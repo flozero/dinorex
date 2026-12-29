@@ -95,6 +95,19 @@ fn is_closing(window: &WindowHandle<Shell>, cx: &App) -> bool {
     panel.is_some_and(Panel::is_closing)
 }
 
+/// Whether a notice on this topic is still there, in any window or for the next one.
+pub fn has_notice(topic: &str, cx: &App) -> bool {
+    let mut shells = cx.windows().into_iter().filter_map(|window| {
+        let shell = window.downcast::<Shell>()?;
+        shell.read(cx).ok()
+    });
+    let is_shown = shells.any(|shell| {
+        let notices = shell.workspace.read(cx).notices();
+        notices.read(cx).has_topic(topic)
+    });
+    is_shown || windows::keeps_notice(topic, cx)
+}
+
 /// What the notices on this topic said is over, in every window.
 pub fn dismiss(topic: impl Into<SharedString>, cx: &mut App) {
     let topic = topic.into();

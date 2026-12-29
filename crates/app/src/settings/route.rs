@@ -113,8 +113,7 @@ mod tests {
         let cursor = named("settings/terminal/cursor").unwrap();
         assert_eq!(cursor.setting, Some("terminal.cursor.style"));
         assert_eq!(named("terminal/nothing"), None);
-        // Nothing is on this page yet.
-        assert_eq!(named("integrations"), None);
+        assert_eq!(named("nothing"), None);
     }
 
     #[test]

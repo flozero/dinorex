@@ -12,6 +12,7 @@ use gpui::{
 fn look(page: Page) -> (Glyph, u32) {
     match page {
         Page::Server => (Glyph::Server, 0x3f7fd9),
+        Page::Diagnostics => (Glyph::Chart, 0x3f7fd9),
         Page::General => (Glyph::Gear, 0x8a8f98),
         Page::RemoteHosts => (Glyph::Network, 0x3f7fd9),
         Page::Interface => (Glyph::Window, 0x3d6fe0),

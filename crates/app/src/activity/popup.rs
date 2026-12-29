@@ -195,7 +195,7 @@ impl ActivityPopup {
         } else {
             Look::Plain
         };
-        let (pane, named) = (entry.pane.clone(), named(entry));
+        let (pane, clicked, named) = (entry.pane.clone(), entry.pane.clone(), named(entry));
         row(entry, look, cx)
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 // A list that scrolls under a pointer that is still must not select.
@@ -205,9 +205,13 @@ impl ActivityPopup {
                     cx.notify();
                 }
             }))
-            .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
-                this.open(event.modifiers().control, window, cx)
-            }))
+            .on_click(
+                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                    // The list can have moved since the pointer selected a row.
+                    this.selected = Some(clicked.clone());
+                    this.open(event.modifiers().control, window, cx)
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {

@@ -57,6 +57,18 @@ pub fn toggle(cx: &mut App) {
     });
 }
 
+/// Opens the panel, or brings it back while it leaves.
+pub fn show(cx: &mut App) {
+    let Some(shell) = open_shell(cx) else {
+        return open_panel(cx);
+    };
+    change(shell, cx, |panel, window, cx| {
+        if panel.is_closing() {
+            panel.come_back(window, cx);
+        }
+    });
+}
+
 pub fn hide(cx: &mut App) {
     if let Some(shell) = open_shell(cx) {
         change(shell, cx, Panel::hide);

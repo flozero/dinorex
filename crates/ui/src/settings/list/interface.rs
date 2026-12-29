@@ -3,8 +3,8 @@
 use super::setting;
 use super::{Control, Page, Section, choice, choices, field, number, range, switch};
 use crate::settings::{
-    AnimationStyle, ColorScheme, ConfirmClose, Density, InterfaceStyle, MinimizedCorner, ShownWhen,
-    ToolbarPlacement,
+    AnimationStyle, ColorScheme, ConfirmClose, Density, InterfaceStyle, MinimizedCorner,
+    MostFrames, ShownWhen, ToolbarPlacement,
 };
 
 pub const SECTIONS: &[Section] = &[
@@ -159,7 +159,7 @@ pub const SECTIONS: &[Section] = &[
             number(
                 "interface.undo_close.time_limit",
                 "Time to undo a close",
-                range(0., 300., 5., "s"),
+                range(0., 600., 5., "s"),
             )
             .about("What was closed keeps running meanwhile. 0 closes for good.")
             .words("reopen restore limit")
@@ -193,15 +193,25 @@ pub const SECTIONS: &[Section] = &[
     Section {
         page: Page::Interface,
         title: "Animation",
-        settings: &[choices(
-            "interface.animation.style",
-            "Animation style",
-            AnimationStyle::CHOICES,
-        )
-        .about("How panes, tabs and lists move.")
-        .words("motion speed spring reduce")
-        .feature("animation-animation-style")
-        .ready(field!(animation))],
+        settings: &[
+            choices(
+                "interface.animation.style",
+                "Animation style",
+                AnimationStyle::CHOICES,
+            )
+            .about("How panes, tabs and lists move.")
+            .words("motion speed spring reduce")
+            .feature("animation-animation-style")
+            .ready(field!(animation)),
+            choices(
+                "interface.rendering.most_frames",
+                "Most frames per second",
+                MostFrames::CHOICES,
+            )
+            .about("Fewer frames save power. A window without the keyboard draws 30 at most.")
+            .words("max fps rendering refresh rate battery cpu limit")
+            .ready(field!(most_frames)),
+        ],
         more: None,
     },
 ];

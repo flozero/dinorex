@@ -96,6 +96,7 @@ pub struct Settings {
     pub window_transparency: f32,
     pub density: Density,
     pub animation: AnimationStyle,
+    pub most_frames: MostFrames,
 
     /// The names of themes. See [`crate::themes`].
     pub light_theme: SharedString,
@@ -182,6 +183,8 @@ pub struct Settings {
     pub terminal_font: SharedString,
     pub terminal_font_size: Pixels,
     /// 400 is regular, 700 is bold.
+    /// The name of a face, such as `Light`. Empty: the weight chooses.
+    pub terminal_font_style: SharedString,
     pub terminal_font_weight: f32,
     /// Added between the lines, as a part of their height.
     pub terminal_line_spacing: f32,
@@ -197,6 +200,8 @@ pub struct Settings {
     /// Such as `ss01, cv02 = 3, -calt`.
     pub terminal_font_features: SharedString,
     pub terminal_font_styles: FontStyles,
+    /// Draws a bold or an italic from the regular face of a font that does not have one.
+    pub terminal_made_up_styles: bool,
     pub improve_contrast: bool,
     /// The text only has the colors of the theme.
     pub force_theme_palette: bool,
@@ -210,6 +215,8 @@ pub struct Settings {
     pub cursor_blink_interval: Duration,
     pub cursor_thickness: Pixels,
     pub cursor_rounded: bool,
+    /// It slides from one cell to the next.
+    pub cursor_smooth: bool,
 
     pub smooth_scrolling: bool,
     pub copy_on_selection: bool,
@@ -240,6 +247,7 @@ impl Default for Settings {
             window_transparency: 0.,
             density: Density::default(),
             animation: AnimationStyle::default(),
+            most_frames: MostFrames::default(),
 
             light_theme: crate::themes::DEFAULT_LIGHT.into(),
             dark_theme: crate::themes::DEFAULT_DARK.into(),
@@ -304,6 +312,7 @@ impl Default for Settings {
 
             terminal_font: "JetBrains Mono".into(),
             terminal_font_size: px(13.),
+            terminal_font_style: SharedString::default(),
             terminal_font_weight: 400.,
             terminal_line_spacing: 0.,
             terminal_letter_spacing: 0.,
@@ -314,6 +323,7 @@ impl Default for Settings {
             terminal_ligatures: true,
             terminal_font_features: SharedString::default(),
             terminal_font_styles: FontStyles::default(),
+            terminal_made_up_styles: true,
             improve_contrast: true,
             force_theme_palette: false,
             bold_bright: BoldBright::default(),
@@ -324,6 +334,7 @@ impl Default for Settings {
             cursor_blink_interval: Duration::from_millis(600),
             cursor_thickness: px(1.),
             cursor_rounded: false,
+            cursor_smooth: false,
 
             smooth_scrolling: false,
             copy_on_selection: false,
