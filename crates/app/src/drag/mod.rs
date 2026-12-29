@@ -276,6 +276,13 @@ impl Drag {
         matches!(held.phase, Phase::Carried).then_some((held.load, held.target))
     }
 
+    /// The end of a drag is told to the window it comes from: without it, it ends now.
+    pub fn window_closed(&mut self, id: gpui::WindowId, cx: &mut Context<Self>) {
+        if self.held.take_if(|held| held.from == id).is_some() {
+            cx.notify();
+        }
+    }
+
     /// Sends the chip back to its place. False when nothing was carried.
     pub fn cancel(&mut self, cx: &mut Context<Self>) -> bool {
         cx.notify();

@@ -1,8 +1,8 @@
 //! What is left on the server and on screen after a drop, also when the server refuses it.
 
 use super::*;
-use crate::drag::{Carried, PaneSpot, Target};
-use gpui::Point;
+use crate::drag::{Carried, Drag, PaneSpot, Target, drag};
+use gpui::{Modifiers, MouseButton, MouseUpEvent, PlatformInput, Point};
 
 impl TestApp<'_> {
     /// Releases this in a window, as at the end of a drag from the window `from`.
@@ -13,6 +13,36 @@ impl TestApp<'_> {
         self.workspace(to, |workspace, window, cx| {
             workspace.land(load, target, window, cx)
         });
+        self.rest();
+    }
+
+    /// The mouse lifts this in a window.
+    fn lift(&mut self, window: Place, carried: Carried) {
+        self.workspace(window, |workspace, window, cx| {
+            let load = workspace.load(carried, Point::default(), cx);
+            let lift = |drag: &mut Drag, cx: &mut Context<Drag>| {
+                drag.lift(load, Point::default(), window, cx)
+            };
+            drag(cx).update(cx, lift);
+        });
+        self.rest();
+    }
+
+    fn is_carrying(&mut self) -> bool {
+        self.cx.update(|cx| drag(cx).read(cx).carried().is_some())
+    }
+
+    fn release_button(&mut self, window: Place, button: MouseButton) {
+        let input = MouseUpEvent {
+            button,
+            position: Point::default(),
+            modifiers: Modifiers::default(),
+            click_count: 1,
+        };
+        let release = |_, window: &mut Window, cx: &mut gpui::App| {
+            window.dispatch_event(PlatformInput::MouseUp(input), cx);
+        };
+        self.windows[window].update(self.cx, release).unwrap();
         self.rest();
     }
 
@@ -183,5 +213,35 @@ fn a_session_that_gets_its_tab_back_stays(cx: &mut TestAppContext) {
     });
     app.rest();
     assert_eq!(TestApp::server_tabs(&rex, &session), Some(tabs));
+    assert_eq!(TestApp::server_panes(&rex, &session), panes);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn only_the_left_button_drops(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (mut app, session, _) = open(&server, &rex, 2, 1, cx);
+    let tabs = TestApp::server_tabs(&rex, &session).unwrap();
+    app.lift(0, Carried::Tabs(session, vec![tabs[0].clone()]));
+    app.release_button(0, MouseButton::Right);
+    assert!(app.is_carrying());
+    app.release_button(0, MouseButton::Left);
+    assert!(!app.is_carrying());
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_drag_ends_with_the_window_it_comes_from(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (mut app, session, panes) = open(&server, &rex, 2, 2, cx);
+    let tabs = TestApp::server_tabs(&rex, &session).unwrap();
+    app.lift(0, Carried::Tabs(session.clone(), vec![tabs[0].clone()]));
+    let close = |_, window: &mut Window, _: &mut gpui::App| window.remove_window();
+    app.windows[0].update(app.cx, close).unwrap();
+    app.rest();
+    assert!(!app.is_carrying());
+    assert_eq!(app.window_count(), 1);
     assert_eq!(TestApp::server_panes(&rex, &session), panes);
 }

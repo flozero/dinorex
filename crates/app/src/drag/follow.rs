@@ -7,8 +7,8 @@ use crate::workspace::Workspace;
 use dinorex_ui::{Metrics, Motion, Settings};
 use gpui::{
     AnyElement, App, Bounds, CursorStyle, Entity, FileDropEvent, Hitbox, HitboxBehavior,
-    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, canvas, deferred, div,
-    prelude::*,
+    MouseButton, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, canvas,
+    deferred, div, prelude::*,
 };
 use gpui_base::motion::Presence;
 use std::time::Duration;
@@ -62,7 +62,7 @@ fn listen(workspace: Entity<Workspace>, window: &mut Window) {
     });
     let here = workspace.clone();
     window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-        if phase.capture() {
+        if phase.capture() && event.button == MouseButton::Left {
             release(&here, event.position, window, cx);
         }
     });
