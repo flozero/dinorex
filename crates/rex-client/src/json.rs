@@ -1,6 +1,5 @@
 //! Reads messages with deep layouts.
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Deserializer, Error};
 
