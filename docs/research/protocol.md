@@ -118,6 +118,9 @@ KEY = {"key":"key_c","mods":"ctrl","consumed_mods":"","text":"","unshifted_codep
 
 - The server encodes keys and mouse for the program's current modes. No local encoder is needed (P).
 - Mouse and wheel payloads have no published schema. Wrong fields are accepted silently (P).
+- Mouse also takes `pixel: {x, y}`, whole numbers. A move without a button leaves `button` out. `mods` takes `+` or `,` (P).
+- One wheel event gives one mouse report, whatever its delta (P).
+- Text without a key (input method, dead key): a `key` event with `key: "unidentified"` and the text (P).
 - Without mouse reporting, the **server** also selects: left drag sends `selection_copied` with the text, a click on a link sends `url_clicked`. The stream carries no highlight, so the client draws it (P).
 
 ### Drag and drop (P)
@@ -180,6 +183,14 @@ Start with `session.bootstrap {event_scope:"session", attach_session_ids:[…], 
 2. Send `resize` with columns, rows and cell pixels. The server remembers one size per client and applies the owner's.
 3. When the owner leaves or disowns, the block goes to the previous client and takes its size. `set_theme` follows the same rule (D).
 4. Resize the local terminal only when the in-band `resize` arrives. Reading a stream needs no ownership.
+
+**Order and closing** (P, `crates/rex-client/tests/live`)
+
+- Labels, `session.move`, `session.destroy`, `resize_pane` and all block methods are not in the ordered list: wait for the answer before the next one that depends on it.
+- A client that closes its connection cancels its calls still running on the server. Wait for the answers first.
+- After a close, focus goes to the pane of that window used last.
+- A terminal made with `command` stays after its program ends. A plain shell closes.
+- `idempotency_key` works across a dropped connection: the same key gives the first answer again.
 
 **Undo close** (P): `block.close {undoable_for_secs:30}`, then `client.undo_close`. Reopen the data stream after (D).
 
