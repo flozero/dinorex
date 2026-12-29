@@ -249,7 +249,7 @@ impl Default for Settings {
             notice_duration: Duration::from_secs(5),
             warning_duration: Duration::from_secs(10),
             tab_activity: true,
-            idle_in_activity: false,
+            idle_in_activity: true,
             activity_grouping: ActivityGrouping::default(),
             system_notifications: true,
             program_notifications: true,

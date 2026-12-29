@@ -44,7 +44,7 @@ use status::Shown;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The server may still be bringing something back when the time for it is over.
 const LATE_UNDO: Duration = Duration::from_secs(10);
@@ -76,6 +76,7 @@ pub struct Core {
     pub folder_to_open: Option<PathBuf>,
     /// The onboarding has not opened by itself yet.
     pub is_first_run: bool,
+    started: SystemTime,
 }
 
 /// Things that were closed together.
@@ -146,6 +147,7 @@ impl Core {
             welcomed: false,
             folder_to_open: None,
             is_first_run: false,
+            started: SystemTime::now(),
         });
         core.update(cx, |core, cx| {
             core.cut(cx);

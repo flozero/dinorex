@@ -72,6 +72,7 @@ pub const SECTIONS: &[Section] = &[
             )
             .words("filter activity")
             .feature("program-activity-include-idle-processes-in-activity")
+            .checked("the changelog of the Mac app")
             .ready(field!(idle_in_activity)),
             switch(
                 "notifications.activity.system_notifications",
@@ -113,20 +114,23 @@ pub const SECTIONS: &[Section] = &[
         page: Page::Notifications,
         title: "When a program waits for you",
         settings: &[
-            switch("notifications.activity.status_blocked", "Show it")
-                .words("status blocked")
-                .feature("program-activity-blocked")
-                .checked("the changelog of the Mac app")
-                .ready(field!(when_blocked.shown)),
+            switch(
+                "notifications.activity.status_blocked",
+                "Show programs that wait",
+            )
+            .words("status blocked")
+            .feature("program-activity-blocked")
+            .checked("the changelog of the Mac app")
+            .ready(field!(when_blocked.shown)),
             switch(
                 "notifications.activity.status_blocked.notifications",
-                "Notification",
+                "Notify when a program waits",
             )
             .words("status blocked desktop")
             .ready(field!(when_blocked.notifies)),
             choices(
                 "notifications.activity.status_blocked.sound",
-                "Sound",
+                "Sound when a program waits",
                 Sound::CHOICES,
             )
             .words("status blocked play")
@@ -138,20 +142,23 @@ pub const SECTIONS: &[Section] = &[
         page: Page::Notifications,
         title: "When a program fails",
         settings: &[
-            switch("notifications.activity.status_error", "Show it")
-                .words("status error")
-                .feature("program-activity-error")
-                .checked("the changelog of the Mac app")
-                .ready(field!(when_failed.shown)),
+            switch(
+                "notifications.activity.status_error",
+                "Show programs that failed",
+            )
+            .words("status error")
+            .feature("program-activity-error")
+            .checked("the changelog of the Mac app")
+            .ready(field!(when_failed.shown)),
             switch(
                 "notifications.activity.status_error.notifications",
-                "Notification",
+                "Notify when a program fails",
             )
             .words("status error desktop")
             .ready(field!(when_failed.notifies)),
             choices(
                 "notifications.activity.status_error.sound",
-                "Sound",
+                "Sound when a program fails",
                 Sound::CHOICES,
             )
             .words("status error play")
@@ -163,20 +170,23 @@ pub const SECTIONS: &[Section] = &[
         page: Page::Notifications,
         title: "When a program finishes",
         settings: &[
-            switch("notifications.activity.status_done", "Show it")
-                .words("status done")
-                .feature("program-activity-done")
-                .checked("the changelog of the Mac app")
-                .ready(field!(when_done.shown)),
+            switch(
+                "notifications.activity.status_done",
+                "Show programs that finished",
+            )
+            .words("status done")
+            .feature("program-activity-done")
+            .checked("the changelog of the Mac app")
+            .ready(field!(when_done.shown)),
             switch(
                 "notifications.activity.status_done.notifications",
-                "Notification",
+                "Notify when a program finishes",
             )
             .words("status done desktop")
             .ready(field!(when_done.notifies)),
             choices(
                 "notifications.activity.status_done.sound",
-                "Sound",
+                "Sound when a program finishes",
                 Sound::CHOICES,
             )
             .words("status done play")
@@ -188,20 +198,23 @@ pub const SECTIONS: &[Section] = &[
         page: Page::Notifications,
         title: "When a program works",
         settings: &[
-            switch("notifications.activity.status_working", "Show it")
-                .words("status working")
-                .feature("program-activity-working")
-                .checked("the changelog of the Mac app")
-                .ready(field!(when_working.shown)),
+            switch(
+                "notifications.activity.status_working",
+                "Show programs that work",
+            )
+            .words("status working")
+            .feature("program-activity-working")
+            .checked("the changelog of the Mac app")
+            .ready(field!(when_working.shown)),
             switch(
                 "notifications.activity.status_working.notifications",
-                "Notification",
+                "Notify when a program works",
             )
             .words("status working desktop")
             .ready(field!(when_working.notifies)),
             choices(
                 "notifications.activity.status_working.sound",
-                "Sound",
+                "Sound when a program works",
                 Sound::CHOICES,
             )
             .words("status working play")

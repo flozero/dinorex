@@ -7,7 +7,7 @@ use gpui::Context;
 use rex_client::{BlockEvent, BlockId, BlockStatus, SessionId, State, WindowId};
 use std::time::{Duration, SystemTime};
 
-/// An older report was there before the app, or before the connection.
+/// An older report was there before the connection.
 const FRESH: Duration = Duration::from_secs(30);
 /// The longest text of a notification.
 const TITLE: usize = 80;
@@ -43,12 +43,14 @@ impl Core {
         if self.marks != marks {
             self.marks_changed(cx);
         }
+        // What the app finds when it starts is no news either.
+        let last_look = self.started.max(SystemTime::now() - FRESH);
         for (block, status) in &self.state.blocks {
             let old = before.blocks.get(block);
             if old.is_some_and(|old| std::sync::Arc::ptr_eq(old, status)) {
                 continue;
             }
-            if let Some(what) = change(old.map(|old| &**old), status, self.shown) {
+            if let Some(what) = change(old.map(|old| &**old), status, last_look, self.shown) {
                 self.tell(block, what, cx);
             }
         }
@@ -83,11 +85,11 @@ impl Core {
 fn change(
     before: Option<&BlockStatus>,
     now: &BlockStatus,
+    last_look: SystemTime,
     shown: super::status::Shown,
 ) -> Option<What> {
     let now = report(now, shown)?;
-    let is_fresh = |since: SystemTime| since.elapsed().unwrap_or_default() < FRESH;
-    if now.kind == Kind::Idle || !now.since.is_some_and(is_fresh) {
+    if now.kind == Kind::Idle || now.since.is_none_or(|since| since < last_look) {
         return None;
     }
     let before = before.and_then(|before| report(before, shown));
@@ -120,7 +122,8 @@ mod tests {
     }
 
     fn kind(before: Option<&BlockStatus>, after: &BlockStatus) -> Option<&'static str> {
-        Some(match change(before, after, Shown::ALL)? {
+        let last_look = SystemTime::now() - FRESH;
+        Some(match change(before, after, last_look, Shown::ALL)? {
             What::Status(_) => "status",
             What::Message(_) => "message",
             _ => "other",
