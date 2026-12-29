@@ -1,19 +1,20 @@
-//! Changing the name of a tab or a session where it is written.
+//! Changing the name of a tab, a session or a pane where it is written.
 
 use super::Workspace;
 use gpui::{AppContext, Context, Entity, Subscription, Window};
 use gpui_base::input::{InputEvent, InputState};
-use rex_client::{SessionId, WindowId};
+use rex_client::{BlockId, SessionId, WindowId};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Named {
     Tab(SessionId, WindowId),
     Session(SessionId),
+    Pane(SessionId, BlockId),
 }
 
 impl Named {
     pub fn session(&self) -> &SessionId {
-        let (Self::Tab(session, _) | Self::Session(session)) = self;
+        let (Self::Tab(session, _) | Self::Session(session) | Self::Pane(session, _)) = self;
         session
     }
 }
@@ -64,6 +65,10 @@ impl Workspace {
                 let window = core.state().session(session)?.window(id)?;
                 Some(core.tab(window).title.text.to_string())
             }
+            Named::Pane(session, id) => {
+                let block = core.state().session(session)?.block(id)?;
+                Some(core.block_title(block).text.to_string())
+            }
         }
     }
 
@@ -81,6 +86,7 @@ impl Workspace {
         self.core.update(cx, |core, cx| match &rename.what {
             Named::Session(id) => core.act(cx, |rex| rex.label_session(id, &name)),
             Named::Tab(session, id) => core.act(cx, |rex| rex.label_window(session, id, &name)),
+            Named::Pane(session, id) => core.act(cx, |rex| rex.label_block(session, id, &name)),
         });
     }
 

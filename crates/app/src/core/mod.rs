@@ -10,6 +10,7 @@ mod tab;
 mod titles;
 
 pub use tab::{Activity, Badge, Tab};
+pub use titles::Title;
 
 use gpui::{App, AppContext, Context, Entity, EventEmitter, SharedString};
 use rex_client::{
@@ -102,20 +103,25 @@ impl Core {
 
     /// Opens a tab at the end of the session, in the folder of its focused pane.
     pub fn new_tab(&mut self, session: &SessionId, cx: &mut Context<Self>) {
-        let spec = match self.focused_folder(session) {
-            Some(folder) => BlockSpec::shell().in_folder(&folder),
-            None => BlockSpec::shell(),
-        };
+        let window = self
+            .state
+            .session(session)
+            .and_then(|session| session.active());
+        let focused = window.and_then(|window| window.focused_block.clone());
+        let spec = self.shell_beside(focused.as_ref());
         let created = self.act(cx, |rex| rex.new_window(session, &spec, true));
         if let Some((window, block)) = created {
             self.created.insert(block, window);
         }
     }
 
-    fn focused_folder(&self, session: &SessionId) -> Option<String> {
-        let window = self.state.session(session)?.active()?;
-        let status = self.state.blocks.get(window.focused_block.as_ref()?)?;
-        titles::folder(status)
+    /// A shell in the folder of this pane.
+    pub fn shell_beside(&self, block: Option<&BlockId>) -> BlockSpec {
+        let status = block.and_then(|block| self.state.blocks.get(block));
+        match status.and_then(|status| titles::folder(status)) {
+            Some(folder) => BlockSpec::shell().in_folder(&folder),
+            None => BlockSpec::shell(),
+        }
     }
 
     /// The panes of this window are on screen: their results are no longer news.

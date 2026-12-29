@@ -11,7 +11,7 @@ impl Workspace {
         match &self.target {
             Some(Named::Tab(session, tab)) => Some((session.clone(), tab.clone())),
             Some(Named::Session(_)) => None,
-            None => {
+            Some(Named::Pane(..)) | None => {
                 let session = self.session(cx)?;
                 Some((session.id.clone(), session.active_window.clone()?))
             }
@@ -114,23 +114,6 @@ impl Workspace {
             let mut others = self.tabs_of(&session, cx);
             others.retain(|tab| !kept.contains(tab));
             self.close_tabs(&session, &others, cx);
-        }
-    }
-
-    /// Closes the focused pane, and the tab with its last pane.
-    pub fn close_pane(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = self.session(cx) else {
-            return;
-        };
-        let Some(tab) = session.active() else { return };
-        let undo = Settings::get(cx).undo_close_limit;
-        match &tab.focused_block {
-            Some(block) if tab.blocks().count() > 1 => {
-                self.core.update(cx, |core, cx| {
-                    core.act(cx, |rex| rex.close_block(&session.id, block, undo))
-                });
-            }
-            _ => self.close_tabs(&session.id, std::slice::from_ref(&tab.id), cx),
         }
     }
 

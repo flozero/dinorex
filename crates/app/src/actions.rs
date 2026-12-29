@@ -6,6 +6,7 @@ use crate::session_popup;
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::Settings;
 use gpui::{App, Context, InteractiveElement, KeyBinding, KeyDownEvent, SharedString, Window};
+use rex_client::Toward::{self, Down, Left, Right, Up};
 
 type Handler = fn(&mut Workspace, &mut Window, &mut Context<Workspace>);
 
@@ -16,6 +17,15 @@ pub struct Action {
     /// Written with the keys as they are on a US keyboard: `ctrl-shift-]`.
     pub keys: &'static [&'static str],
     pub run: Handler,
+    /// A key held down runs it only one time.
+    pub once: bool,
+}
+
+impl Action {
+    const fn once(mut self) -> Self {
+        self.once = true;
+        self
+    }
 }
 
 const fn action(
@@ -29,6 +39,7 @@ const fn action(
         title,
         keys,
         run,
+        once: false,
     }
 }
 
@@ -60,7 +71,38 @@ pub const ACTIONS: &[Action] = &[
     action("tab.close_others", "Close Other Tabs", &[], |w, _, cx| w.close_other_tabs(cx)),
     action("tab.filter", "Filter Tabs", &["ctrl-alt-f"], |w, window, cx| w.focus_filter(window, cx)),
 
-    action("pane.close", "Close", &["alt-w"], |w, _, cx| w.close_pane(cx)),
+    action("pane.split.right", "Split Right", &["alt-d", "alt-shift-right"], |w, _, cx| split(w, Right, cx)).once(),
+    action("pane.split.down", "Split Down", &["alt-shift-d", "alt-shift-down"], |w, _, cx| split(w, Down, cx)).once(),
+    action("pane.split.left", "Split Left", &["alt-shift-left"], |w, _, cx| split(w, Left, cx)).once(),
+    action("pane.split.up", "Split Up", &["alt-shift-up"], |w, _, cx| split(w, Up, cx)).once(),
+    action("pane.split.auto", "Split Best Fit", &["ctrl-shift-d"], |w, _, cx| w.with_pane(cx, Workspace::split_best_fit)).once(),
+    action("pane.focus.left", "Focus Pane Left", &["ctrl-alt-left"], |w, _, cx| w.focus_toward(Left, cx)),
+    action("pane.focus.right", "Focus Pane Right", &["ctrl-alt-right"], |w, _, cx| w.focus_toward(Right, cx)),
+    action("pane.focus.up", "Focus Pane Up", &["ctrl-alt-up"], |w, _, cx| w.focus_toward(Up, cx)),
+    action("pane.focus.down", "Focus Pane Down", &["ctrl-alt-down"], |w, _, cx| w.focus_toward(Down, cx)),
+    action("pane.focus_next", "Focus Next Pane", &["alt-]"], |w, _, cx| w.step_pane(true, cx)),
+    action("pane.focus_previous", "Focus Previous Pane", &["alt-["], |w, _, cx| w.step_pane(false, cx)),
+    action("pane.move.left", "Move Pane Left", &["ctrl-alt-shift-left"], |w, _, cx| move_pane(w, Left, cx)),
+    action("pane.move.right", "Move Pane Right", &["ctrl-alt-shift-right"], |w, _, cx| move_pane(w, Right, cx)),
+    action("pane.move.up", "Move Pane Up", &["ctrl-alt-shift-up"], |w, _, cx| move_pane(w, Up, cx)),
+    action("pane.move.down", "Move Pane Down", &["ctrl-alt-shift-down"], |w, _, cx| move_pane(w, Down, cx)),
+    action("pane.swap.left", "Swap Pane Left", &[], |w, _, cx| swap_pane(w, Left, cx)),
+    action("pane.swap.right", "Swap Pane Right", &[], |w, _, cx| swap_pane(w, Right, cx)),
+    action("pane.swap.up", "Swap Pane Up", &[], |w, _, cx| swap_pane(w, Up, cx)),
+    action("pane.swap.down", "Swap Pane Down", &[], |w, _, cx| swap_pane(w, Down, cx)),
+    action("pane.resize.left", "Resize Pane Left", &[], |w, _, cx| w.resize_pane(Left, cx)),
+    action("pane.resize.right", "Resize Pane Right", &[], |w, _, cx| w.resize_pane(Right, cx)),
+    action("pane.resize.up", "Resize Pane Up", &[], |w, _, cx| w.resize_pane(Up, cx)),
+    action("pane.resize.down", "Resize Pane Down", &[], |w, _, cx| w.resize_pane(Down, cx)),
+    action("pane.balance", "Balance Splits", &[], |w, _, cx| w.balance(cx)),
+    action("pane.zoom", "Zoom Pane", &["ctrl-shift-enter"], |w, _, cx| w.with_pane(cx, Workspace::toggle_zoom)).once(),
+    // Floating windows come later: menus show it disabled.
+    action("pane.float", "Float Pane", &[], |_, _, _| {}),
+    action("pane.rename", "Rename Pane", &[], rename_pane),
+    action("pane.reset", "Reset Terminal", &[], |w, _, cx| w.with_pane(cx, Workspace::reset_pane)),
+    action("pane.copy_id", "Copy Block ID", &[], |w, _, cx| w.with_pane(cx, |w, _, block, cx| w.copy_pane_id(block, cx))),
+    action("pane.close", "Close Pane", &["alt-w"], |w, _, cx| w.with_pane(cx, Workspace::close_pane)).once(),
+    action("pane.close_others", "Close Other Panes", &[], |w, _, cx| w.with_pane(cx, Workspace::close_other_panes)),
 
     action("view.toggle_sidebar", "Toggle Sidebar", &["alt-/"], |w, _, cx| w.toggle_sidebar(cx)),
     action("view.toggle_layout", "Toggle Toolbar Layout", &["ctrl-shift-s"], |w, _, cx| w.toggle_placement(cx)),
@@ -70,6 +112,30 @@ fn new_tab(w: &mut Workspace, _: &mut Window, cx: &mut Context<Workspace>) {
     match w.current_session() {
         Some(session) => w.new_tab(&session, cx),
         None => w.new_session(None, cx),
+    }
+}
+
+fn split(w: &mut Workspace, toward: Toward, cx: &mut Context<Workspace>) {
+    w.with_pane(cx, |w, session, block, cx| {
+        w.split(session, block, toward, cx)
+    });
+}
+
+fn move_pane(w: &mut Workspace, toward: Toward, cx: &mut Context<Workspace>) {
+    w.with_pane(cx, |w, session, block, cx| {
+        w.move_pane(session, block, toward, cx)
+    });
+}
+
+fn swap_pane(w: &mut Workspace, toward: Toward, cx: &mut Context<Workspace>) {
+    w.with_pane(cx, |w, session, block, cx| {
+        w.swap_pane(session, block, toward, cx)
+    });
+}
+
+fn rename_pane(w: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+    if let Some((session, block)) = w.current_pane(cx) {
+        w.start_rename(Named::Pane(session, block), window, cx);
     }
 }
 
@@ -134,7 +200,14 @@ pub fn bind_keys(cx: &mut App) {
 pub fn handle_actions<E: InteractiveElement>(element: E, cx: &mut Context<Workspace>) -> E {
     element
         .key_context(CONTEXT)
-        .on_action(cx.listener(|this, Run(id), window, cx| (find(id).run)(this, window, cx)))
+        .on_action(cx.listener(|this, Run(id), window, cx| {
+            let action = find(id);
+            if action.once && this.hold_key() {
+                return;
+            }
+            (action.run)(this, window, cx)
+        }))
+        .capture_key_up(cx.listener(|this, _, _, _| this.release_key()))
         .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
             let Some(place) = digit(event, window) else {
                 return;

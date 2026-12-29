@@ -4,7 +4,7 @@ use crate::actions::handle_actions;
 use crate::bar::TabBar;
 use crate::core::Core;
 use crate::notice_view::{empty_view, lost_connection};
-use crate::panes::{FOLDED_BUTTON_ROOM, panes};
+use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
 use crate::sidebar::Sidebar;
 use crate::window_frame::{FLOATING_INSET, content_size, window_frame};
 use crate::workspace::{Popup, Workspace};
@@ -13,9 +13,9 @@ use dinorex_ui::{
     icon_button, scaled,
 };
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, IntoElement, MouseButton, ParentElement, Pixels,
-    Render, Size, Styled, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowOptions, deferred, div, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Edges, Entity, IntoElement, MouseButton, ParentElement,
+    Pixels, Render, Size, StyleRefinement, Styled, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowDecorations, WindowOptions, deferred, div, prelude::*, px, size,
 };
 use gpui_base::motion::{Presence, transition};
 
@@ -43,6 +43,7 @@ pub struct Shell {
     workspace: Entity<Workspace>,
     bar: Entity<TabBar>,
     sidebar: Entity<Sidebar>,
+    panes: Entity<PaneArea>,
 }
 
 /// How much of the bar and of the sidebar is on screen, from 0 to 1 for each side.
@@ -54,6 +55,37 @@ struct Shares {
 }
 
 impl Shares {
+    /// The shares once nothing moves any more.
+    fn last(folded: bool, cx: &App) -> Self {
+        let placement = Settings::get(cx).toolbar_placement;
+        let share = |side: ToolbarPlacement| {
+            let shown = placement == side && !(side.is_sidebar() && folded);
+            if shown { 1. } else { 0. }
+        };
+        Self {
+            above: share(ToolbarPlacement::Above),
+            below: share(ToolbarPlacement::Below),
+            left: share(ToolbarPlacement::Left),
+            right: share(ToolbarPlacement::Right),
+        }
+    }
+
+    /// The room between the bar and the sidebar, and in it the margins of the panes. A side
+    /// without bar nor sidebar has the full margin.
+    fn room(&self, full: Size<Pixels>, cx: &App) -> (Size<Pixels>, Edges<Pixels>) {
+        let metrics = Metrics::get(cx);
+        let bar = metrics.bar_height * (self.above + self.below);
+        let side = Settings::get(cx).sidebar_width * (self.left + self.right);
+        let margin = |share: f32| metrics.pane_margin * (1. - share);
+        let margins = Edges {
+            top: margin(self.above),
+            bottom: margin(self.below),
+            left: margin(self.left),
+            right: margin(self.right),
+        };
+        (size(full.width - side, full.height - bar), margins)
+    }
+
     /// They change little by little when the tabs go to another side, or the sidebar folds.
     fn now(folded: bool, window: &mut Window, cx: &mut App) -> Self {
         use ToolbarPlacement::*;
@@ -79,38 +111,51 @@ impl Shell {
         Self {
             bar: cx.new(|cx| TabBar::new(workspace.clone(), cx)),
             sidebar: cx.new(|cx| Sidebar::new(workspace.clone(), cx)),
+            panes: cx.new(|cx| PaneArea::new(workspace.clone(), cx)),
             workspace,
         }
     }
 
-    /// The panes with their margins. A side without bar nor sidebar has the full margin.
+    /// The panes with their margins.
     fn panes(
         &self,
-        area: Size<Pixels>,
+        full: Size<Pixels>,
         shares: &Shares,
         folded: bool,
         window: &Window,
-        cx: &App,
+        cx: &mut App,
     ) -> AnyElement {
         let metrics = Metrics::get(cx);
-        let margin = metrics.pane_margin;
-        let top = margin * (1. - shares.above);
-        let bottom = margin * (1. - shares.below);
-        let left = margin * (1. - shares.left);
-        let right = margin * (1. - shares.right);
-        let inner = size(area.width - left - right, area.height - top - bottom);
+        let (area, margins) = shares.room(full, cx);
+        let (last_area, last_margins) = Shares::last(folded, cx).room(full, cx);
+        let inner = |area: Size<Pixels>, margins: Edges<Pixels>| {
+            size(
+                area.width - margins.left - margins.right,
+                area.height - margins.top - margins.bottom,
+            )
+        };
 
-        let session = self.workspace.read(cx).session(cx);
-        let tab = session
-            .as_deref()
-            .and_then(|session| Some((session, session.active()?)));
+        let has_tab =
+            (self.workspace.read(cx).session(cx)).is_some_and(|session| session.active().is_some());
         let connected = self.workspace.read(cx).is_connected(cx);
-        let content = match tab {
-            Some((session, tab)) => {
-                let inset = if folded { FOLDED_BUTTON_ROOM } else { px(0.) };
-                panes(&self.workspace, &session.id, tab, inner, inset, cx)
+        let content = match has_tab {
+            true => {
+                // The button that opens the sidebar takes the place of its edge.
+                let free = |side: ToolbarPlacement, share: f32| {
+                    let on_side = Settings::get(cx).toolbar_placement == side;
+                    let share = if on_side { 1. - share } else { 0. };
+                    FOLDED_BUTTON_ROOM * share
+                };
+                let corners = (
+                    free(ToolbarPlacement::Left, shares.left),
+                    free(ToolbarPlacement::Right, shares.right),
+                );
+                let (area, last) = (inner(area, margins), inner(last_area, last_margins));
+                self.panes
+                    .update(cx, |panes, cx| panes.set_room(area, last, corners, cx));
+                self.panes.clone().into_any_element()
             }
-            None => div()
+            false => div()
                 .size_full()
                 .rounded(metrics.pane_radius)
                 .overflow_hidden()
@@ -119,7 +164,7 @@ impl Shell {
                 .into_any_element(),
         };
         // Without a tab, the pane already says it.
-        let lost = (tab.is_some() && !connected)
+        let lost = (has_tab && !connected)
             .then(|| lost_connection(&self.workspace, window, cx))
             .flatten();
         div()
@@ -127,10 +172,10 @@ impl Shell {
             .flex_none()
             .w(area.width)
             .h(area.height)
-            .pt(top)
-            .pb(bottom)
-            .pl(left)
-            .pr(right)
+            .pt(margins.top)
+            .pb(margins.bottom)
+            .pl(margins.left)
+            .pr(margins.right)
             .child(content)
             .children(lost)
             .when(folded, |view| view.child(self.unfold_button(cx)))
@@ -216,6 +261,11 @@ impl Shell {
     }
 }
 
+/// The bar and the sidebar draw again only when they change, not at each frame of a terminal.
+fn filled() -> StyleRefinement {
+    StyleRefinement::default().size_full()
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let metrics = Metrics::get(cx);
@@ -226,10 +276,7 @@ impl Render for Shell {
         let folded = is_folded && settings.toolbar_placement.is_sidebar();
         let shares = Shares::now(is_folded, window, cx);
 
-        let bar_height = metrics.bar_height * (shares.above + shares.below);
-        let side_width = sidebar_width * (shares.left + shares.right);
-        let area = size(full.width - side_width, full.height - bar_height);
-        let panes = self.panes(area, &shares, folded, window, cx);
+        let panes = self.panes(full, &shares, folded, window, cx);
 
         // Each side keeps its size and slides behind the edge of the window.
         let bar = |share: f32, above: bool| {
@@ -244,7 +291,7 @@ impl Render for Shell {
             } else {
                 bar.bottom(hidden)
             };
-            (share > 0.).then(|| bar.opacity(share).child(self.bar.clone()))
+            (share > 0.).then(|| bar.opacity(share).child(self.bar.clone().cached(filled())))
         };
         let side = |share: f32, left: bool| {
             let hidden = -sidebar_width * (1. - share);
@@ -254,7 +301,10 @@ impl Render for Shell {
             } else {
                 side.right(hidden)
             };
-            (share > 0.).then(|| side.opacity(share).child(self.sidebar.clone()))
+            (share > 0.).then(|| {
+                side.opacity(share)
+                    .child(self.sidebar.clone().cached(filled()))
+            })
         };
         let bar = bar(shares.above, true).or_else(|| bar(shares.below, false));
         let side = side(shares.left, true).or_else(|| side(shares.right, false));

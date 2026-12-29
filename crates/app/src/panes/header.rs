@@ -1,0 +1,229 @@
+//! The line at the top of a pane: icon, title, folder and buttons.
+
+use crate::actions::shortcut;
+use crate::core::Title;
+use crate::rename_field::rename_field;
+use crate::workspace::{Named, Workspace};
+use dinorex_ui::{
+    Icon, IconButton, Metrics, Motion, Settings, TextRole, Theme, Tile, Tooltip, Typography,
+    fading_text, icon_button, text_field_colored,
+};
+use gpui::{
+    AnyElement, Context, Entity, MouseButton, MouseDownEvent, Pixels, Window, div, prelude::*, px,
+};
+use gpui_base::motion::transition;
+use rex_client::{BlockId, SessionId, Toward};
+
+const TITLE_HEIGHT: Pixels = px(22.);
+const ICON: Pixels = px(14.);
+
+/// What the header shows. It draws again only when this changes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub session: SessionId,
+    pub block: BlockId,
+    pub title: Title,
+    pub tile: Tile,
+    pub focused: bool,
+    pub zoomed: bool,
+    /// The only pane of its tab.
+    pub alone: bool,
+    pub renamed: bool,
+}
+
+pub struct PaneHeader {
+    workspace: Entity<Workspace>,
+    look: Look,
+    pane_hovered: bool,
+    title_hovered: bool,
+}
+
+impl PaneHeader {
+    pub fn new(workspace: Entity<Workspace>, look: Look) -> Self {
+        Self {
+            workspace,
+            look,
+            pane_hovered: false,
+            title_hovered: false,
+        }
+    }
+
+    pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
+        if self.look != look {
+            self.look = look;
+            cx.notify();
+        }
+    }
+
+    pub fn set_pane_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        self.pane_hovered = hovered;
+        cx.notify();
+    }
+
+    fn named(&self) -> Named {
+        Named::Pane(self.look.session.clone(), self.look.block.clone())
+    }
+
+    /// A button for an action of the list, on this pane.
+    fn button(
+        &self,
+        id: &'static str,
+        icon: Icon,
+        label: &'static str,
+        run: fn(&mut Workspace, &SessionId, &BlockId, &mut Context<Workspace>),
+    ) -> IconButton {
+        let workspace = self.workspace.clone();
+        let (session, block) = (self.look.session.clone(), self.look.block.clone());
+        icon_button(id, icon)
+            .pane_header()
+            .tooltip(Tooltip::new(label).shortcut(shortcut(id)))
+            .on_click(move |_, _, cx| {
+                workspace.update(cx, |workspace, cx| run(workspace, &session, &block, cx))
+            })
+    }
+
+    fn buttons(&self) -> Vec<IconButton> {
+        let zoom = |icon, label| {
+            self.button("pane.zoom", icon, label, |workspace, session, block, cx| {
+                workspace.toggle_zoom(session, block, cx)
+            })
+        };
+        let close = self
+            .button(
+                "pane.close",
+                Icon::Close,
+                "Close Pane",
+                |workspace, session, block, cx| workspace.close_pane(session, block, cx),
+            )
+            .disabled(self.look.alone);
+        if self.look.zoomed {
+            return vec![zoom(Icon::Restore, "Restore Pane"), close];
+        }
+        vec![
+            self.button(
+                "pane.split.right",
+                Icon::SplitRight,
+                "Split Right",
+                |workspace, session, block, cx| workspace.split(session, block, Toward::Right, cx),
+            ),
+            self.button(
+                "pane.split.down",
+                Icon::SplitDown,
+                "Split Down",
+                |workspace, session, block, cx| workspace.split(session, block, Toward::Down, cx),
+            ),
+            self.button("pane.float", Icon::Float, "Float Pane", |_, _, _, _| {})
+                .disabled(true),
+            zoom(Icon::Zoom, "Zoom Pane"),
+            close,
+        ]
+    }
+
+    /// The icon and the title, on a pill while the pointer is over them.
+    fn title(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let palette = Theme::get(cx).palette.clone();
+        let field = self.workspace.read(cx).rename_field(&self.named()).cloned();
+        if let Some(field) = field {
+            let field = text_field_colored(&field, palette.content, cx);
+            return div()
+                .flex_1()
+                .min_w_0()
+                .px(px(6.))
+                .child(rename_field(&self.workspace, field))
+                .into_any_element();
+        }
+
+        let shown = transition(
+            "title-pill",
+            if self.title_hovered { 1. } else { 0. },
+            Motion::PaneHeaderButton.transition(Settings::get(cx).animation),
+            window,
+            cx,
+        );
+        let icon = match self.title_hovered {
+            true => Icon::Move.view(ICON),
+            false => self.look.tile.glyph.view(ICON),
+        };
+        let title = fading_text(self.look.title.text.clone());
+        let title = match &self.look.title.folder {
+            Some(folder) => title.then(format!(" {folder}"), palette.content_secondary),
+            None => title,
+        };
+        div()
+            .id("title")
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .min_w_0()
+            .h(TITLE_HEIGHT)
+            .px(px(6.))
+            .rounded(TITLE_HEIGHT / 2.)
+            .bg(palette.content_secondary.opacity(0.08 * shown))
+            .child(icon.text_color(palette.content))
+            .child(div().min_w_0().child(title))
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                this.title_hovered = *hovered;
+                cx.notify();
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    if event.click_count == 2 {
+                        let named = this.named();
+                        this.workspace.update(cx, |workspace, cx| {
+                            workspace.start_rename(named, window, cx)
+                        });
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for PaneHeader {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let metrics = Metrics::get(cx);
+        let buttons_shown = transition(
+            "buttons",
+            if self.look.focused || self.pane_hovered {
+                1.
+            } else {
+                0.
+            },
+            Motion::PaneHeaderButton.transition(Settings::get(cx).animation),
+            window,
+            cx,
+        );
+        div()
+            .id("pane-header")
+            .flex()
+            .items_center()
+            .size_full()
+            .pl(metrics.pane_header_inset)
+            .pt(px(1.))
+            .pr(metrics.pane_header_inset + px(1.5))
+            .text_role(TextRole::PaneTitle)
+            .text_color(Theme::get(cx).palette.content)
+            .child(self.title(window, cx))
+            .child(div().flex_1())
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(2.))
+                    .opacity(buttons_shown)
+                    .children(self.buttons()),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    let named = this.named();
+                    this.workspace.update(cx, |workspace, cx| {
+                        workspace.open_menu(named, event.position, window, cx)
+                    });
+                    cx.stop_propagation();
+                }),
+            )
+    }
+}

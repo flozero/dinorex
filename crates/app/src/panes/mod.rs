@@ -1,208 +1,388 @@
-//! The panes of the tab on screen, in the simplest way that is right.
+//! The panes of the tab on screen.
 //!
-//! This is the place where two later parts plug in:
-//!
-//! - Part 4 replaces [`panes`]: headers, dividers, floating panes, animations. It gets the
-//!   window of the session as the server describes it.
-//! - Part 3b replaces [`content`]: the terminal of one block.
+//! [`PaneArea`] follows the layout of the server and draws a frame for each pane. In a frame, the
+//! header and the [`content`] are views of their own: each draws again only when it changes.
+
+mod content;
+mod divider;
+mod header;
+mod motion;
+mod places;
+mod tab;
+
+pub use places::{Places, even_ratios, split_around};
 
 use crate::workspace::Workspace;
-use dinorex_ui::{Metrics, TextRole, Theme, Typography, fading_text, tile_deck};
+use dinorex_ui::{HighlightAnimation, Metrics, Motion, Settings, Theme, hairline};
+use divider::Drag;
 use gpui::{
-    AnyElement, App, Bounds, Entity, MouseButton, Pixels, Size, div, point, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Entity, MouseButton, MouseDownEvent, Pixels, Size,
+    StyleRefinement, Window, div, prelude::*, px,
 };
-use rex_client::{Block, BlockId, Content, Direction, Node, SessionId, Window};
+use gpui_base::motion::transition;
+use motion::PaneFrame;
+use rex_client::{BlockId, Session, WindowId};
+use std::sync::Arc;
+use tab::TabPanes;
 
-const HEADER: Pixels = px(28.);
-/// Room for the button that opens a folded sidebar, over the first header.
+/// Room for the button that opens a folded sidebar, over the header under it.
 pub const FOLDED_BUTTON_ROOM: Pixels = px(34.);
 
-/// The panes of `tab`, in an area of this size. `inset` is the room to leave at the start of the
-/// first header.
-pub fn panes(
-    workspace: &Entity<Workspace>,
-    session: &SessionId,
-    tab: &Window,
-    area: Size<Pixels>,
-    inset: Pixels,
-    cx: &App,
-) -> AnyElement {
-    let gap = Metrics::get(cx).pane_gap;
-    let places = match (
-        &tab.zoomed_block,
-        tab.tiled().and_then(|layer| layer.layout.as_ref()),
+/// The room for the panes in the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Room {
+    pub area: Size<Pixels>,
+    /// The size the contents take. While a sidebar opens or folds, it is large enough for the
+    /// start and for the end, so that terminals change size once.
+    content_area: Size<Pixels>,
+    /// What the headers leave free in the corners of the area.
+    left_corner: Pixels,
+    right_corner: Pixels,
+}
+
+pub struct PaneArea {
+    workspace: Entity<Workspace>,
+    room: Room,
+    tabs: Vec<TabPanes>,
+    shown: Option<WindowId>,
+    /// The tab of the last drawing. Another one shows its panes in place, without motion.
+    drawn: Option<WindowId>,
+    drag: Option<Drag>,
+}
+
+impl PaneArea {
+    pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&workspace, |this, _, cx| this.follow(cx))
+            .detach();
+        let mut this = Self {
+            workspace,
+            room: Room::default(),
+            tabs: Vec::new(),
+            shown: None,
+            drawn: None,
+            drag: None,
+        };
+        this.follow(cx);
+        this
+    }
+
+    /// The window calls it at each drawing, before the panes draw. `last` is the area at the end
+    /// of the motion of the sidebar, if there is one.
+    pub fn set_room(
+        &mut self,
+        area: Size<Pixels>,
+        last: Size<Pixels>,
+        corners: (Pixels, Pixels),
+        cx: &mut Context<Self>,
     ) {
-        (Some(block), _) => vec![(block.clone(), Bounds::new(point(px(0.), px(0.)), area))],
-        (None, Some(layout)) => places(layout, Bounds::new(point(px(0.), px(0.)), area), gap),
-        (None, None) => Vec::new(),
-    };
-    let views = places.into_iter().filter_map(|(id, bounds)| {
-        let block = tab.block(&id)?;
-        let focused = tab.focused_block.as_ref() == Some(&id);
-        let is_first = bounds.origin == point(px(0.), px(0.));
-        let inset = if is_first { inset } else { px(0.) };
-        let view = pane(workspace, session, block, focused, inset, cx);
-        let place = div()
+        let content_area = match area == last {
+            true => area,
+            false => self.room.content_area.max(&last),
+        };
+        self.room = Room {
+            area,
+            content_area,
+            left_corner: corners.0,
+            right_corner: corners.1,
+        };
+        self.workspace
+            .update(cx, |workspace, _| workspace.pane_area = area);
+    }
+
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        let workspace = self.workspace.clone();
+        let state = workspace.read(cx).core().read(cx).state().clone();
+        let exists = |id: &WindowId| {
+            let mut sessions = state.sessions.iter();
+            sessions.any(|session: &Arc<Session>| session.window(id).is_some())
+        };
+
+        let session = workspace.read(cx).session(cx);
+        let found = session
+            .as_ref()
+            .and_then(|session| Some((session, session.active()?)))
+            .and_then(|(session, tab)| Some((session, tab, tab.tiled()?.layout.as_ref()?)));
+        self.shown = found.map(|(_, tab, _)| tab.id.clone());
+        if let Some((session, tab, layout)) = found {
+            if self.tab(&tab.id).is_none() {
+                // A tab made here, which now has the id of the server.
+                let made_here = |old: &&mut TabPanes| old.id.is_pending() && !exists(&old.id);
+                let id = tab.id.clone();
+                match self.tabs.iter_mut().find(made_here) {
+                    Some(old) => {
+                        let old = std::mem::replace(&mut old.id, id.clone());
+                        self.drawn.take_if(|drawn| *drawn == old);
+                        self.drawn.get_or_insert(id);
+                    }
+                    None => self.tabs.push(TabPanes::new(id, layout.clone())),
+                }
+            }
+            if let Some(panes) = self.tab(&tab.id) {
+                panes.follow(&workspace, &session.id, tab, layout, cx);
+            }
+        }
+        self.tabs.retain(|tab| exists(&tab.id));
+    }
+
+    fn tab(&mut self, id: &WindowId) -> Option<&mut TabPanes> {
+        self.tabs.iter_mut().find(|tab| tab.id == *id)
+    }
+
+    fn frame(
+        &self,
+        frame: &PaneFrame,
+        tab: &TabPanes,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let pane = tab.pane(&frame.block)?;
+        let state = pane.state.read(cx).clone();
+        let metrics = Metrics::get(cx);
+        let settings = Settings::get(cx);
+        let surfaces = &Theme::get(cx).surfaces;
+        let (fill, border, content_opacity) = match state.focused {
+            true => (surfaces.pane, surfaces.pane_border, 1.),
+            false => (
+                surfaces
+                    .pane_inactive
+                    .opacity(settings.inactive_surface_opacity),
+                surfaces.pane_inactive_border,
+                settings.inactive_content_opacity,
+            ),
+        };
+        let bounds = frame.bounds;
+        let header = metrics.pane_header;
+        let (left, right) = self.corners(bounds);
+
+        let full = StyleRefinement::default().size_full();
+        let header_view = div()
             .absolute()
-            .left(bounds.origin.x)
-            .top(bounds.origin.y)
+            .left(left)
+            .w(frame.header_width - left - right)
+            .h(header)
+            .child(pane.header.clone().cached(full.clone()));
+        let content = div()
+            .absolute()
+            .top(header)
+            .w(frame.content.width)
+            .h((frame.content.height - header).max(px(0.)))
+            .child(pane.content.clone().cached(full));
+        let content = match state.focused || frame.leaving {
+            true => content,
+            // The press only gives the focus. The program does not get it.
+            false => content.capture_any_mouse_down(self.press(&frame.block, true, cx)),
+        };
+        let edge = (metrics.pane_gap > px(0.)).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(metrics.pane_radius)
+                .border(hairline(window))
+                .border_color(border)
+        });
+        let hovered = pane.header.clone();
+        let place = div()
+            .id(gpui::SharedString::from(frame.block.to_string()))
+            .absolute()
+            .left(bounds.left())
+            .top(bounds.top())
+            .w(bounds.size.width)
+            .h(bounds.size.height)
+            .rounded(metrics.pane_radius)
+            .overflow_hidden()
+            .opacity(frame.opacity)
+            .bg(fill)
+            .child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .opacity(frame.content_opacity * content_opacity)
+                    .child(content)
+                    .child(header_view),
+            )
+            .children(edge)
+            .children(self.highlight(&state.block, state.focused, window, cx));
+        if frame.leaving {
+            // Its buttons do nothing any more.
+            let cover = div().absolute().inset_0().occlude();
+            return Some(place.child(cover).into_any_element());
+        }
+        let place = place
+            .on_hover(move |is_hovered, _, cx| {
+                hovered.update(cx, |header, cx| header.set_pane_hovered(*is_hovered, cx))
+            })
+            .on_mouse_down(MouseButton::Left, self.press(&frame.block, false, cx));
+        let follows = settings_follow_mouse(cx) && !state.focused;
+        let block = frame.block.clone();
+        Some(
+            place
+                .when(follows, |place| {
+                    place.on_mouse_move(cx.listener(move |this, _, window, cx| {
+                        this.focus(&block, window, cx);
+                    }))
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// What the headers of the panes in the top corners leave free.
+    fn corners(&self, pane: Bounds<Pixels>) -> (Pixels, Pixels) {
+        let on_top = pane.top() <= px(0.);
+        let left = on_top && pane.left() <= px(0.);
+        let right = on_top && pane.right() >= self.room.area.width;
+        (
+            if left { self.room.left_corner } else { px(0.) },
+            if right {
+                self.room.right_corner
+            } else {
+                px(0.)
+            },
+        )
+    }
+
+    fn press(
+        &self,
+        block: &BlockId,
+        only: bool,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + use<> {
+        let block = block.clone();
+        let this = cx.entity();
+        move |_: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+            this.update(cx, |this, cx| this.focus(&block, window, cx));
+            if only {
+                cx.stop_propagation();
+            }
+        }
+    }
+
+    fn focus(&self, block: &BlockId, window: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |workspace, cx| {
+            workspace.take_focus(window, cx);
+            workspace.focus_pane(block, cx);
+        });
+    }
+
+    /// The line around the focused pane, when the user wants one.
+    fn highlight(
+        &self,
+        block: &BlockId,
+        focused: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let settings = Settings::get(cx);
+        let animation = settings.pane_highlight_animation;
+        if !settings.pane_highlight || animation == HighlightAnimation::Move {
+            return None;
+        }
+        let shown = if focused { 1. } else { 0. };
+        let shown = match animation {
+            HighlightAnimation::Fade => transition(
+                format!("highlight {block}"),
+                shown,
+                Motion::Hover.transition(settings.animation),
+                window,
+                cx,
+            ),
+            _ => shown,
+        };
+        Some(line(cx).inset_0().opacity(shown).into_any_element())
+    }
+
+    /// The same line, when it goes from pane to pane.
+    fn moving_highlight(
+        &self,
+        frames: &[PaneFrame],
+        tab: &TabPanes,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let settings = Settings::get(cx);
+        if !settings.pane_highlight || settings.pane_highlight_animation != HighlightAnimation::Move
+        {
+            return None;
+        }
+        let focused = |frame: &&PaneFrame| {
+            let pane = tab.pane(&frame.block);
+            pane.is_some_and(|pane| pane.state.read(cx).focused)
+        };
+        let bounds = frames.iter().find(focused)?.bounds;
+        let policy = Motion::PaneSplit.transition(settings.animation);
+        let bounds = transition("highlight", bounds, policy, window, cx);
+        let line = line(cx)
+            .left(bounds.left())
+            .top(bounds.top())
             .w(bounds.size.width)
             .h(bounds.size.height);
-        Some(place.child(view))
-    });
-    div()
-        .relative()
-        .size_full()
-        .children(views)
-        .into_any_element()
+        Some(line.into_any_element())
+    }
 }
 
-/// Shares the area between the two parts of each split.
-fn places(node: &Node, area: Bounds<Pixels>, gap: Pixels) -> Vec<(BlockId, Bounds<Pixels>)> {
-    let split = match &node.content {
-        Content::Block(block) => return vec![(block.clone(), area)],
-        Content::Split(split) => split,
-    };
-    let ratio = split.ratio as f32;
-    let (before, after) = match split.direction {
-        Direction::Horizontal => {
-            let width = ((area.size.width - gap) * ratio).round();
-            let rest = area.size.width - gap - width;
-            (
-                Bounds::new(area.origin, size(width, area.size.height)),
-                Bounds::new(
-                    area.origin + point(width + gap, px(0.)),
-                    size(rest, area.size.height),
-                ),
-            )
-        }
-        Direction::Vertical => {
-            let height = ((area.size.height - gap) * ratio).round();
-            let rest = area.size.height - gap - height;
-            (
-                Bounds::new(area.origin, size(area.size.width, height)),
-                Bounds::new(
-                    area.origin + point(px(0.), height + gap),
-                    size(area.size.width, rest),
-                ),
-            )
-        }
-    };
-    let mut found = places(&split.before, before, gap);
-    found.extend(places(&split.after, after, gap));
-    found
+fn settings_follow_mouse(cx: &App) -> bool {
+    Settings::get(cx).focus_follows_mouse
 }
 
-fn pane(
-    workspace: &Entity<Workspace>,
-    session: &SessionId,
-    block: &Block,
-    focused: bool,
-    inset: Pixels,
-    cx: &App,
-) -> impl IntoElement + use<> {
-    let core = workspace.read(cx).core().read(cx);
-    let title = core.block_title(block);
-    let tile = core.block_tile(block);
-    let Theme {
-        surfaces, palette, ..
-    } = Theme::get(cx);
-    let metrics = Metrics::get(cx);
-    let (fill, border, text) = match focused {
-        true => (surfaces.pane, surfaces.pane, palette.content),
-        false => (
-            surfaces.pane_inactive,
-            surfaces.pane_inactive_border,
-            palette.content_secondary,
-        ),
-    };
-    let text_view = fading_text(title.text);
-    let text_view = match title.folder {
-        Some(folder) => text_view.then(format!("  {folder}"), palette.content_tertiary),
-        None => text_view,
-    };
-    let header = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(7.))
-        .h(HEADER)
-        .pl(px(10.) + inset)
-        .pr(px(10.))
-        .text_role(TextRole::PaneTitle)
-        .text_color(text)
-        .child(tile_deck(&[tile], px(12.), None, cx))
-        .child(div().flex_1().min_w_0().child(text_view));
-    let (workspace, session, id) = (workspace.clone(), session.clone(), block.id.clone());
+fn line(cx: &App) -> gpui::Div {
+    let color = Theme::get(cx).palette.accent;
     div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .rounded(metrics.pane_radius)
-        .overflow_hidden()
-        .bg(fill)
-        .border_1()
-        .border_color(border)
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            workspace.update(cx, |workspace, cx| {
-                workspace.take_focus(window, cx);
-                let core = workspace.core().clone();
-                core.update(cx, |core, cx| {
-                    core.act(cx, |rex| rex.focus_block(&session, &id))
-                });
+        .absolute()
+        .rounded(Metrics::get(cx).pane_radius)
+        .border_2()
+        .border_color(color.opacity(Settings::get(cx).pane_highlight_opacity))
+}
+
+impl Render for PaneArea {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let area = div().relative().size_full();
+        let place = self
+            .tabs
+            .iter()
+            .position(|tab| Some(&tab.id) == self.shown.as_ref());
+        let Some(place) = place else { return area };
+        // Taken out for the time of the drawing, to use the rest of `self` with it.
+        let mut tab = self.tabs.swap_remove(place);
+
+        let same_tab = self.drawn.replace(tab.id.clone()).as_ref() == Some(&tab.id);
+        let animate = same_tab && self.drag.is_none();
+        tab.place(&self.room, Metrics::get(cx).into(), animate);
+        let style = Settings::get(cx).animation;
+        let motion = tab.motion.as_mut().expect("just placed");
+        let frames = motion.frames(style, window, cx);
+        let moving = motion.is_moving();
+        let handles_shown = !moving && motion.target().zoomed.is_none();
+        let dividers = motion.target().places.dividers.clone();
+        tab.drop_gone();
+
+        let views: Vec<_> = frames
+            .iter()
+            .filter_map(|frame| self.frame(frame, &tab, window, cx))
+            .collect();
+        let highlight = self.moving_highlight(&frames, &tab, window, cx);
+        let handles: Vec<_> = dividers
+            .iter()
+            .filter(|_| handles_shown)
+            .map(|divider| self.handle(divider, cx))
+            .collect();
+
+        let moving = moving || self.room.area != self.room.content_area;
+        if tab.is_moving() != moving {
+            let id = tab.id.clone();
+            let this = cx.entity();
+            // The panes cannot be told in the middle of a drawing.
+            cx.defer(move |cx| {
+                this.update(cx, |this, cx| {
+                    if let Some(tab) = this.tab(&id) {
+                        tab.set_moving(moving, cx);
+                    }
+                })
             });
-        })
-        .child(header)
-        .child(content(block))
-}
-
-/// Part 3b draws the terminal of the block here.
-fn content(_: &Block) -> impl IntoElement + use<> {
-    div().flex_1().min_h_0()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rex_client::{Rect, Split, SplitId};
-
-    fn block(name: &str) -> Node {
-        Node {
-            rect: Rect::FULL,
-            content: Content::Block(BlockId::new(name)),
         }
-    }
-
-    fn split(direction: Direction, ratio: f64, before: Node, after: Node) -> Node {
-        let id = SplitId::new("split");
-        let split = Split {
-            id,
-            direction,
-            ratio,
-            before,
-            after,
-        };
-        Node {
-            rect: Rect::FULL,
-            content: Content::Split(split.into()),
-        }
-    }
-
-    #[test]
-    fn splits_share_the_area_around_the_gap() {
-        let right = split(Direction::Vertical, 0.25, block("b"), block("c"));
-        let layout = split(Direction::Horizontal, 0.5, block("a"), right);
-        let area = Bounds::new(point(px(0.), px(0.)), size(px(208.), px(108.)));
-        let found = places(&layout, area, px(8.));
-        let at = |x, y, w, h| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
-        let expected = [
-            ("a", at(0., 0., 100., 108.)),
-            ("b", at(108., 0., 100., 25.)),
-            ("c", at(108., 33., 100., 75.)),
-        ];
-        assert_eq!(
-            found,
-            expected.map(|(name, bounds)| (BlockId::new(name), bounds))
-        );
+        self.tabs.push(tab);
+        area.children(views)
+            .children(highlight)
+            .children(handles)
+            .children(self.follow_drag(cx))
     }
 }

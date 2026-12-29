@@ -50,7 +50,7 @@ impl Workspace {
         )
     }
 
-    /// Opens the menu of a tab or of a session.
+    /// Opens the menu of a tab, of a session or of a pane.
     pub fn open_menu(
         &mut self,
         about: Named,

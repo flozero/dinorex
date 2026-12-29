@@ -5,6 +5,7 @@
 
 mod arrange;
 mod filter;
+mod panes;
 mod placement;
 mod popup;
 mod rename;
@@ -18,7 +19,8 @@ pub use rename::Named;
 use crate::core::Core;
 use crate::memory::Memory;
 use dinorex_ui::{Settings, ToolbarPlacement};
-use gpui::{App, AppContext, Context, Entity, FocusHandle, Window};
+use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Window};
+use panes::Splits;
 use rename::Rename;
 use rex_client::{BlockSpec, Session, SessionId, WindowId};
 use selection::Selection;
@@ -46,6 +48,11 @@ pub struct Workspace {
     /// Where the tabs go when they leave the sidebar, and when they come back.
     bar: ToolbarPlacement,
     sidebar: ToolbarPlacement,
+    /// The room for the panes, set when they are drawn.
+    pub pane_area: Size<Pixels>,
+    splits: Splits,
+    /// A key that must act only once is still down.
+    held: bool,
     remembered: Memory,
 }
 
@@ -55,8 +62,12 @@ impl Workspace {
         let placement = Settings::get(cx).toolbar_placement;
         cx.observe_in(&core, window, |this, _, window, cx| this.follow(window, cx))
             .detach();
-        cx.observe_window_activation(window, |this, window, cx| this.follow(window, cx))
-            .detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            // The release of a key goes to the window that is active then.
+            this.held = false;
+            this.follow(window, cx);
+        })
+        .detach();
         let mut this = Self {
             core,
             focus: cx.focus_handle(),
@@ -79,6 +90,9 @@ impl Workspace {
                 true => placement,
                 false => ToolbarPlacement::Left,
             },
+            pane_area: Size::default(),
+            splits: Splits::default(),
+            held: false,
             remembered,
         };
         this.take_focus(window, cx);
@@ -97,6 +111,15 @@ impl Workspace {
     /// Gives the keyboard back to the panes.
     pub fn take_focus(&self, window: &mut Window, cx: &mut App) {
         self.focus.focus(window, cx);
+    }
+
+    /// Notes that a key which must act once is down. True when it was already.
+    pub fn hold_key(&mut self) -> bool {
+        std::mem::replace(&mut self.held, true)
+    }
+
+    pub fn release_key(&mut self) {
+        self.held = false;
     }
 
     pub fn session_id(&self) -> Option<&SessionId> {
@@ -159,6 +182,7 @@ impl Workspace {
             None => "dinorex".to_owned(),
         };
         window.set_window_title(&title);
+        self.balance_new_panes(cx);
         self.remember(cx);
         cx.notify();
     }

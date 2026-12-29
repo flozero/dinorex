@@ -42,6 +42,7 @@ impl Sidebar {
                 .iter()
                 .find(|session| session.id == *id)
                 .and_then(|session| session.windows.iter().position(|other| other.id == *tab)),
+            Named::Pane(..) => None,
         };
         self.workspace
             .update(cx, |workspace, cx| match (&named, event.click_count) {
@@ -56,7 +57,7 @@ impl Sidebar {
                 (Named::Tab(session, tab), _) => {
                     workspace.click_tab(session, tab, event.modifiers, cx);
                 }
-                (Named::Session(_), _) => {}
+                (Named::Session(_) | Named::Pane(..), _) => {}
             });
         if let Some(index) = index
             && event.click_count == 1
@@ -148,6 +149,7 @@ impl Sidebar {
             _ if drag.from == to => {}
             Named::Session(session) => workspace.move_session(&session, to, cx),
             Named::Tab(session, tab) => workspace.move_tab(&session, &tab, to, cx),
+            Named::Pane(..) => {}
         });
     }
 

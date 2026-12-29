@@ -1,4 +1,4 @@
-//! The menu of a tab or of a session. Its lines are actions of the list in `actions.rs`.
+//! The menu of a tab, of a session or of a pane. Its lines are actions of the list in `actions.rs`.
 
 use crate::actions::{self, Run};
 use crate::workspace::{Named, Workspace};
@@ -15,7 +15,7 @@ pub enum Item {
     Line,
 }
 
-/// The menu of this tab or session, without what makes no sense now.
+/// The menu of this tab, session or pane, without what makes no sense now.
 pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
     let state = workspace.core().read(cx).state().clone();
     let session = about.session();
@@ -27,6 +27,23 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
     let sidebar = Settings::get(cx).toolbar_placement.is_sidebar();
     let item = |id, enabled| Item::Action { id, enabled };
     match about {
+        Named::Pane(_, block) => {
+            let session = state.session(session);
+            let tab = session.and_then(|session| session.window_of(block));
+            let several = tab.is_some_and(|tab| tab.blocks().count() > 1);
+            vec![
+                item("pane.rename", true),
+                item("pane.reset", true),
+                Item::Line,
+                item("pane.split.right", true),
+                item("pane.split.down", true),
+                Item::Line,
+                item("pane.float", false),
+                item("pane.zoom", several),
+                Item::Line,
+                item("pane.close", true),
+            ]
+        }
         Named::Tab(..) => vec![
             item("tab.new", true),
             item("tab.rename", true),
