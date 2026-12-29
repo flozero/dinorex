@@ -74,6 +74,12 @@ impl TerminalView {
         }
     }
 
+    /// Something else than a key comes: the keys that were kept are not a shortcut.
+    pub(crate) fn end_sequence(&mut self, cx: &mut Context<Self>) {
+        self.release_keys(true);
+        cx.emit(TerminalEvent::Written);
+    }
+
     /// Whether input methods write nothing here.
     pub fn ignore_text(&mut self, ignored: bool) {
         self.ignores_text = ignored;
@@ -184,9 +190,7 @@ impl EntityInputHandler for TerminalView {
             return cx.notify();
         }
         if !text.is_empty() && self.question.is_none() && !self.ignores_text {
-            // It is not a part of a shortcut.
-            self.release_keys(true);
-            cx.emit(TerminalEvent::Written);
+            self.end_sequence(cx);
             self.type_input(Input::Text(text.to_string()), cx);
         }
         cx.notify();
