@@ -6,8 +6,10 @@ use std::sync::Arc;
 
 pub use ghostty_vt::render::{CursorVisualStyle as CursorShape, RowId};
 
+use crate::copy::Copying;
 use crate::image::Image;
 use crate::row::Row;
+use crate::search::{Found, Match};
 use crate::{Rgb, modes::Modes};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -24,6 +26,10 @@ pub struct Frame {
     pub images: Arc<[Image]>,
     pub scroll: Scroll,
     pub has_selection: bool,
+    /// What the search found. `None` without a search, or before its first answer.
+    pub found: Option<Found>,
+    /// `Some` in copy mode: then the terminal stands still, and the cursor is the one of the mode.
+    pub copying: Option<Copying>,
     pub modes: Modes,
     /// The title the program set. Empty if none.
     pub title: Arc<str>,
@@ -51,11 +57,16 @@ pub struct Line {
     pub id: RowId,
     pub row: Arc<Row>,
     pub selected: Option<Range<u16>>,
+    /// What the search found in it, from left to right.
+    pub matches: Vec<Match>,
 }
 
 impl PartialEq for Line {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id && self.row.key == other.row.key && self.selected == other.selected
+        self.id == other.id
+            && self.row.key == other.row.key
+            && self.selected == other.selected
+            && self.matches == other.matches
     }
 }
 

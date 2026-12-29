@@ -11,6 +11,7 @@ use crate::frame::{Colors, Cursor, Frame, Line, Scroll};
 use crate::image::ImageReader;
 use crate::modes::Modes;
 use crate::row::{Row, RowReader};
+use crate::search::Searcher;
 use crate::{Result, folder};
 
 pub(crate) struct Painter {
@@ -20,6 +21,8 @@ pub(crate) struct Painter {
     pub shift: f64,
     /// The size of a cell in the pixels of the terminal.
     pub cell: (u32, u32),
+    /// Here, so that its marks are always the ones of the frame.
+    pub search: Searcher,
     render: RenderState,
     rows: RowIterator,
     cells: CellIterator,
@@ -30,11 +33,12 @@ pub(crate) struct Painter {
 }
 
 impl Painter {
-    pub fn new(cell: (u32, u32)) -> Result<Self> {
+    pub fn new(terminal: &Terminal, cell: (u32, u32)) -> Result<Self> {
         Ok(Painter {
             frame: Frame::default(),
             shift: 0.0,
             cell,
+            search: Searcher::new(terminal)?,
             render: RenderState::new()?,
             rows: RowIterator::new()?,
             cells: CellIterator::new()?,
@@ -78,6 +82,7 @@ impl Painter {
                 id: row.id()?,
                 row: content,
                 selected,
+                matches: Vec::new(),
             });
         }
 
@@ -89,6 +94,9 @@ impl Painter {
             cursor: colors.cursor,
         };
         frame.cursor = read_cursor(&snapshot, &frame.lines)?;
+        self.search
+            .mark(terminal, frame.columns, &mut frame.lines)?;
+        frame.found = self.search.found().cloned();
         let image_generation = snapshot.image_placements_generation()?;
         if image_generation != self.image_generation {
             frame.images = self.images.read(terminal, &snapshot, self.cell)?;
