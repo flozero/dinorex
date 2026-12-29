@@ -1,4 +1,4 @@
-//! What the program asked for, as far as the mouse goes.
+//! What the program asked for, as far as the mouse and pastes go.
 
 use ghostty_vt::Terminal;
 use ghostty_vt::screen::Screen;
@@ -14,6 +14,8 @@ pub struct Modes {
     pub mouse_pixels: bool,
     /// The wheel must become arrow keys: a full screen program that does not know the mouse.
     pub wheel_is_arrows: bool,
+    /// Pastes are marked as such: the program does not take their lines for commands.
+    pub bracketed_paste: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,6 +51,7 @@ impl Modes {
             wheel_is_arrows: full_screen
                 && mouse == MouseReports::None
                 && terminal.mode(Mode::ALT_SCROLL)?,
+            bracketed_paste: terminal.mode(Mode::BRACKETED_PASTE)?,
         })
     }
 }
