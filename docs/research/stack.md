@@ -44,7 +44,7 @@ Snapshot risk: Ghostty calls format 1 "work-in-progress" and may break it. Its c
 ## 2. The proof
 
 ```sh
-cd docs/research/stack
+# the demo has moved to the root of the repo
 mise exec -- cargo run                 # STACK_LAYER=1 adds the drop-down window
 mise exec -- cargo test -p dinorex-term
 ```
@@ -55,7 +55,7 @@ The grid is a proof only: it rebuilds the terminal at every paint, and images ar
 
 ## 3. GPUI on Wayland
 
-"Seen" = visible in the screenshots. "Code" = read in the source, not run. Paths are under `stack/vendor/`.
+"Seen" = visible in the screenshots. "Code" = read in the source, not run. Paths are under `vendor/`.
 
 | Need | State | Evidence |
 | --- | --- | --- |
