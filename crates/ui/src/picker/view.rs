@@ -13,6 +13,10 @@ use gpui::{
     Context, Div, IntoElement, MouseButton, MouseMoveEvent, Pixels, Render, SharedString, Size,
     Window, div, point, prelude::*, px,
 };
+use std::cmp::Reverse;
+
+/// How many rows are measured to find the width of a list.
+const MEASURED: usize = 32;
 
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -91,15 +95,16 @@ impl Picker {
         viewport
     }
 
-    /// As wide as the widest row.
+    /// As wide as the widest row. Measuring thousands of names would take longer than a frame: the
+    /// widest one is among the longest ones.
     fn natural_width(&self, window: &Window) -> Pixels {
-        let state = self.current();
-        let items = state
-            .page
-            .sections
-            .iter()
-            .flat_map(|section| &section.items);
-        let widths = items.map(|item| self.row_width(item, window));
+        let sections = &self.current().page.sections;
+        let mut items: Vec<_> = sections.iter().flat_map(|section| &section.items).collect();
+        if items.len() > MEASURED {
+            items.select_nth_unstable_by_key(MEASURED, |item| Reverse(item.length()));
+            items.truncate(MEASURED);
+        }
+        let widths = items.iter().map(|item| self.row_width(item, window));
         widths.fold(px(0.), Pixels::max) + self.sizes().inset * 2.
     }
 
@@ -266,17 +271,24 @@ impl Picker {
             let reason = div().flex_1().min_w_0().child(fading_text(reason.clone()));
             return Some(footer.gap(px(6.)).child(icon).child(reason));
         }
-        let hints = hints(self.current());
-        (!hints.is_empty() && self.kind != Kind::Popup).then(|| {
-            footer.children(hints.into_iter().map(|(label, keys)| {
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(label)
-                    .child(keycap(keys, cx))
-            }))
+        let note = self.page().note.clone();
+        let mut hints = hints(self.current());
+        if self.kind == Kind::Popup {
+            hints.clear();
+        }
+        (note.is_some() || !hints.is_empty()).then(|| {
+            let note = note.map(|note| div().flex_1().min_w_0().child(fading_text(note)));
+            footer
+                .children(note)
+                .children(hints.into_iter().map(|(label, keys)| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(label)
+                        .child(keycap(keys, cx))
+                }))
         })
     }
 }

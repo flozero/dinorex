@@ -122,10 +122,7 @@ pub fn run(
 ) {
     let pane = workspace.current_pane(cx);
     let place = pane.as_ref().map(|(session, block)| (session, block));
-    let about = match pane.clone() {
-        Some((session, block)) => Some(Named::Pane(session, block)),
-        None => workspace.current_session().map(Named::Session),
-    };
+    let about = workspace.here(cx);
     if let (Some(key), Some(pane)) = (asking_key(call, cx), &pane) {
         return press_key(workspace, &key, pane, cx);
     }

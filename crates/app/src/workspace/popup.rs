@@ -9,6 +9,8 @@ use dinorex_term_view::Target;
 use gpui::{AppContext, Context, Entity, Pixels, Point, Window};
 use rex_client::Origin;
 
+const QUESTION: &str = "A question waits for the user.";
+
 /// A popup stays a little after it is closed, to fade out.
 pub struct OpenPopup {
     pub popup: Popup,
@@ -108,7 +110,10 @@ impl Workspace {
     ) -> Result<(), NotDone> {
         // Only the user answers a question, or goes on to something else.
         if self.is_asking() {
-            return Err(NotDone::Unavailable("A question waits for the user."));
+            return Err(NotDone::Unavailable(QUESTION));
+        }
+        if self.has_question(cx) && actions::takes_over(&call.name) {
+            return Err(NotDone::Unavailable(QUESTION));
         }
         let about = about.map(|named| named.known(self.core.read(cx).rex()));
         if let Some(why) = about.as_ref().and_then(|named| self.missing(named, cx)) {
@@ -137,6 +142,9 @@ impl Workspace {
         }
         open.closing = true;
         self.asked = None;
+        if matches!(open.popup, Popup::Close(_)) {
+            self.show_questions(cx);
+        }
         // The action of a menu can open a page.
         if self.picker().is_none() {
             self.take_focus(window, cx);

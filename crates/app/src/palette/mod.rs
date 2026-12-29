@@ -25,6 +25,7 @@ pub mod recent_paths;
 mod recorder;
 mod rename;
 mod sessions;
+mod target;
 mod view;
 
 pub use arguments::Arguments;
@@ -39,8 +40,8 @@ pub use recorder::Recorder;
 pub use rename::Rename;
 pub use view::layer;
 
-use crate::actions::{self, Call, NotDone};
-use crate::workspace::Workspace;
+use crate::actions::Call;
+use crate::workspace::{Named, Workspace};
 use dinorex_ui::Target;
 use dinorex_ui::picker::{Kind, Page, Picker, PickerEvent};
 use gpui::{
@@ -131,6 +132,8 @@ pub struct Palette {
     place: Place,
     /// The ones of the picker, in the same order.
     pages: Vec<(SharedString, Box<dyn Content>)>,
+    /// What was current when it opened: the commands are about it.
+    about: Option<Named>,
     /// An answer is being acted on: a page that opens now goes over the others.
     answers: bool,
     /// It fades out, and takes no more keys.
@@ -238,6 +241,7 @@ impl Workspace {
         }
         self.cancel_pages(cx);
         self.stop_sequence(cx);
+        let about = self.here(cx);
         self.close_popup(window, cx);
         let (id, kind) = (page.id.clone(), content.kind());
         let picker = cx.new(|cx| Picker::new(kind, page, window, cx));
@@ -247,6 +251,7 @@ impl Workspace {
             kind,
             place,
             pages: vec![(id, content)],
+            about,
             answers: false,
             closing: false,
             recorder: None,
@@ -320,9 +325,11 @@ impl Workspace {
         let Some(palette) = self.open_palette() else {
             return;
         };
-        let pages = palette.pages.iter();
-        let pages: Vec<_> = pages.map(|(_, content)| content.page(self, cx)).collect();
         let picker = palette.picker.clone();
+        let pages: Vec<_> = self.on_palette_target(cx, |this, cx| {
+            let pages = this.palette.iter().flat_map(|palette| &palette.pages);
+            pages.map(|(_, content)| content.page(this, cx)).collect()
+        });
         picker.update(cx, |picker, cx| {
             for page in pages {
                 picker.update_page(page, window, cx);
@@ -385,7 +392,7 @@ impl Workspace {
         let pages = &mut self.palette.as_mut()?.pages;
         let index = pages.iter().position(|(id, _)| id == page)?;
         let (id, mut content) = pages.remove(index);
-        let result = run(&mut content, self, cx);
+        let result = self.on_palette_target(cx, |this, cx| run(&mut content, this, cx));
         if let Some(palette) = &mut self.palette {
             palette.pages.insert(index, (id, content));
         }
@@ -411,13 +418,7 @@ impl Workspace {
                 self.add_page(page, content, window, cx);
             }
             Then::Back => self.remove_page(page, window, cx),
-            Then::Refuse(reason) => {
-                if let Some(palette) = &self.palette {
-                    palette
-                        .picker
-                        .update(cx, |picker, cx| picker.refuse(reason, cx));
-                }
-            }
+            Then::Refuse(reason) => self.refuse(reason, cx),
             Then::Record(recorder) => {
                 recorder.focus(window, cx);
                 if let Some(palette) = &mut self.palette {
@@ -428,29 +429,19 @@ impl Workspace {
         }
     }
 
+    fn refuse(&mut self, reason: SharedString, cx: &mut Context<Self>) {
+        if let Some(palette) = &self.palette {
+            let picker = palette.picker.clone();
+            picker.update(cx, |picker, cx| picker.refuse(reason, cx));
+        }
+    }
+
     /// The page has its answer: only the ones under it are cancelled.
     fn answered(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(palette) = &mut self.palette {
             palette.pages.pop();
         }
         self.close_palette(window, cx);
-    }
-
-    fn run_from_palette(&mut self, call: &Call, window: &mut Window, cx: &mut Context<Self>) {
-        let opens_page = actions::opens_page(&call.name);
-        if !opens_page {
-            self.answered(window, cx);
-        } else if let Some(palette) = &mut self.palette {
-            palette.answers = true;
-        }
-        let done = actions::perform(self, call, window, cx);
-        if let Some(palette) = &mut self.palette {
-            palette.answers = false;
-        }
-        // It could act when it was chosen, or a moment before.
-        if let Err(NotDone::Unavailable(why)) = done {
-            crate::failure::say(why, cx);
-        }
     }
 
     /// A small list has faded out.

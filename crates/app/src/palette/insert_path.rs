@@ -1,6 +1,6 @@
 //! Insert Path: a small list beside the cursor of the terminal, that writes a path there.
 
-use super::listing::{Listing, is_deceptive};
+use super::listing::{Listing, checked, is_deceptive};
 use super::{Choice, Content, Place, Then, recent_paths};
 use crate::actions::Args;
 use crate::workspace::Workspace;
@@ -53,7 +53,8 @@ impl InsertPath {
         let item = |path: &String| {
             let title = listing.short(path);
             let is_wanted = title.to_lowercase().contains(&typed);
-            is_wanted.then(|| Item::new(format!("{RECENT}{path}"), title).icon(Icon::Clock))
+            let item = || Item::new(format!("{RECENT}{path}"), title).icon(Icon::Clock);
+            is_wanted.then(|| checked(item(), is_deceptive(path)))
         };
         recent.filter_map(item).collect()
     }
@@ -65,10 +66,12 @@ impl Content for InsertPath {
         let typed = listing.typed();
         let mut items = Vec::new();
         if let Some(whole) = listing.folder() {
+            let is_in_deceptive = listing.is_in_deceptive();
             if typed.name.is_empty() && !typed.folder.is_empty() {
                 let folder = typed.folder.clone();
                 let title = listing.short(whole);
-                items.push(Item::new(format!("{PATH}{folder}"), title).icon(Icon::Folder));
+                let item = Item::new(format!("{PATH}{folder}"), title).icon(Icon::Folder);
+                items.push(checked(item, is_in_deceptive));
             }
             for entry in listing.found() {
                 let path = format!("{}{}", typed.folder, entry.name);
@@ -79,10 +82,7 @@ impl Content for InsertPath {
                 let item = Item::new(format!("{PATH}{path}"), entry.name.clone())
                     .icon(icon)
                     .completion(format!("{path}{end}"));
-                items.push(match is_deceptive(&entry.name) {
-                    true => item.disabled("Its name has hidden characters."),
-                    false => item,
-                });
+                items.push(checked(item, is_in_deceptive || is_deceptive(&entry.name)));
             }
         }
         let recent = self.recent(listing, cx);
@@ -123,9 +123,9 @@ impl Content for InsertPath {
                 };
                 recent_paths::add(whole, cx);
                 let (terminal, started) = (self.terminal.clone(), self.started.clone());
-                Then::act(move |_, _, cx| {
+                Then::act(move |_, window, cx| {
                     terminal.update(cx, |terminal, cx| {
-                        terminal.insert_path(&started, &written, cx)
+                        terminal.insert_path(&started, &written, window, cx)
                     });
                 })
             }

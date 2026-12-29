@@ -52,6 +52,11 @@ impl Content for Rename {
         let Choice::Text(name) = choice else {
             return Then::Stay;
         };
+        // A title that the user did not change must go on following the program, that can have
+        // changed it since.
+        if [&*name, name.trim()].contains(&&*self.before) {
+            return Then::close();
+        }
         let what = self.what.clone();
         Then::act(move |workspace, _, cx| workspace.rename(&what, name.trim(), cx))
     }

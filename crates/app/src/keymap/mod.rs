@@ -474,6 +474,7 @@ impl Shortcuts {
         let own = Own::read(path);
         let mut own = own.map_err(|error| format!("shortcuts.json has a mistake. {error}"))?;
         change(&mut own);
+        own.check()?;
         own.write(path)
             .map_err(|error| format!("shortcuts.json is not saved: {error}."))?;
         self.own = own;

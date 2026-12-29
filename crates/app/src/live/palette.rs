@@ -3,6 +3,7 @@
 
 use super::keys::Keyboard;
 use super::*;
+use dinorex_ui::CALM;
 use dinorex_ui::picker::{Heading, Item, Page};
 use gpui::{Modifiers, MouseButton, Point, px};
 use rex_client::{Origin, Update};
@@ -77,6 +78,20 @@ impl Keyboard<'_> {
         self.app.rest();
     }
 
+    /// Types when the user has seen the question.
+    fn answer(&mut self, keys: &str) {
+        self.app.rest_for(CALM);
+        self.press(keys);
+    }
+
+    fn wait_for_question(&mut self) {
+        let end = Instant::now() + PATIENCE;
+        while self.page().is_none() {
+            assert!(Instant::now() < end, "no question came");
+            self.app.settle();
+        }
+    }
+
     fn label(&mut self) -> String {
         let session = self.session.clone();
         let state = self.app.state();
@@ -112,8 +127,8 @@ fn the_palette_runs_actions_and_gives_the_keyboard_back(cx: &mut TestAppContext)
         Some("There is no other pane in this tab.")
     );
     let page = test.page().unwrap();
-    assert!(matches!(&page.sections[2].heading, Heading::Text(title) if title == "Tabs"));
-    assert_eq!(page.sections[2].items.len(), 2);
+    assert!(matches!(&page.sections[3].heading, Heading::Text(title) if title == "Tabs"));
+    assert_eq!(page.sections[3].items.len(), 2);
 
     test.press("escape");
     test.types_in_the_terminal("escaped");
@@ -240,6 +255,45 @@ fn names_are_changed_in_the_palette(cx: &mut TestAppContext) {
         .read_with(test.app.cx, |core, _| core.block_title(&pane));
     assert_ne!(title.text, "logs");
     test.types_in_the_terminal("done");
+}
+
+/// A title that the user did not change goes on following the program.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_name_that_is_not_changed_is_not_kept(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let pane = test.panes().1;
+    // `cat` writes back what sets the title.
+    let set_title = |test: &mut Keyboard, title: &str| {
+        let text = Input::Text(format!("\x1b]2;{title}\x07\n"));
+        test.rex.input(&test.session, &pane, &text).unwrap();
+        test.app.rest();
+    };
+    let title = |test: &mut Keyboard| {
+        let session = test.session.clone();
+        let state = test.app.state();
+        let block = state
+            .session(&session)
+            .unwrap()
+            .block(&pane)
+            .unwrap()
+            .clone();
+        let core = &test.app.core;
+        core.read_with(test.app.cx, |core, _| {
+            core.block_title(&block).text.to_string()
+        })
+    };
+    set_title(&mut test, "one");
+    test.app.run(0, "pane.rename");
+    test.is_on("rename");
+    set_title(&mut test, "two");
+    test.press("enter");
+    assert_eq!(title(&mut test), "two");
+    set_title(&mut test, "three ");
+    test.app.run(0, "pane.rename");
+    test.press("enter");
+    set_title(&mut test, "four");
+    assert_eq!(title(&mut test), "four");
 }
 
 #[gpui::test]
@@ -402,6 +456,37 @@ fn folders_and_paths_come_from_the_server(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn a_path_with_hidden_characters_goes_nowhere(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let folder = test.folder().join("files");
+    std::fs::create_dir_all(folder.join("a\u{202e}b/inside")).unwrap();
+    let path = folder.display().to_string();
+    let hidden = Some("The path has hidden characters.");
+    let before = test.app.cx.read_from_clipboard();
+    for keys in ["ctrl-shift-g", "ctrl-alt-i"] {
+        test.press(keys);
+        test.write(&format!("{path}/a"));
+        // Neither Tab nor Enter goes on with it.
+        test.press("tab enter");
+        let items = test.page().unwrap().sections;
+        let item = &items.last().unwrap().items[0];
+        assert_eq!(item.disabled.as_deref(), hidden, "{keys}");
+        // Nor does what is inside, when it is written or pasted.
+        test.press("ctrl-a");
+        test.write(&format!("{path}/a\u{202e}b/in"));
+        let items = test.page().unwrap().sections;
+        let item = &items.last().unwrap().items[0];
+        assert_eq!((&*item.title, item.disabled.as_deref()), ("inside", hidden));
+        test.press("enter alt-enter");
+        assert!(test.page().is_some());
+        test.press("escape");
+    }
+    assert_eq!(test.app.cx.read_from_clipboard(), before);
+    test.types_in_the_terminal("nothing");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn scripts_ask_and_get_answers(cx: &mut TestAppContext) {
     let init = r#"
         rex.action{ name = "one", title = "One", run = function(ctx, args)
@@ -428,7 +513,7 @@ fn scripts_ask_and_get_answers(cx: &mut TestAppContext) {
     test.press("alt-1");
     let page = test.page().unwrap();
     assert_eq!((page.title.as_deref(), &*page.text), (Some("Name"), "ada"));
-    test.press("enter");
+    test.answer("enter");
     assert_eq!(test.label(), "ada");
     test.types_in_the_terminal("answered");
     test.press("alt-1");
@@ -439,7 +524,7 @@ fn scripts_ask_and_get_answers(cx: &mut TestAppContext) {
     test.press("alt-2");
     assert!(test.item("b").checked);
     assert_eq!(test.item("c").title, "c");
-    test.press("enter ctrl-enter");
+    test.answer("enter ctrl-enter");
     assert_eq!(test.label(), "a+b");
     test.types_in_the_terminal("ticked");
 
@@ -492,6 +577,119 @@ fn scripts_ask_and_get_answers(cx: &mut TestAppContext) {
     }
     test.app.rest_for(Duration::from_millis(1500));
     test.types_in_the_terminal("late");
+}
+
+/// Another app or a script can show another tab while the palette is open.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_command_is_about_what_was_there_when_the_palette_opened(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 2, cx);
+    let count = |test: &mut Keyboard, tab: usize| {
+        let state = test.app.state();
+        let session = state.session(&test.session).unwrap();
+        session
+            .window(&test.tabs[tab])
+            .map(|tab| tab.blocks().count())
+    };
+    let show = |test: &mut Keyboard, tab: usize| {
+        let shown = test.rex.focus_window(&test.session, &test.tabs[tab]);
+        shown.unwrap();
+        test.app.rest();
+        assert_eq!(test.app.tab(0).as_ref(), Some(&test.tabs[tab]));
+    };
+    show(&mut test, 0);
+    test.press("ctrl-shift-p");
+    show(&mut test, 1);
+    test.write("split pane right");
+    test.press("enter");
+    assert_eq!(
+        [count(&mut test, 0), count(&mut test, 1)],
+        [Some(2), Some(1)]
+    );
+
+    show(&mut test, 0);
+    test.press("ctrl-shift-p");
+    let none = Duration::ZERO;
+    let closed = test.rex.close_window(&test.session, &test.tabs[0], none);
+    closed.unwrap();
+    test.app.rest();
+    test.write("split pane right");
+    test.press("enter");
+    // The palette stays, and says why.
+    test.is_on("commands");
+    assert_eq!([count(&mut test, 0), count(&mut test, 1)], [None, Some(1)]);
+    // What needs no pane still runs.
+    test.press("ctrl-a");
+    test.write("toggle sidebar");
+    test.press("enter");
+    test.types_in_the_terminal("gone");
+}
+
+const ASKS: &str = r#"
+    rex.action{ name = "one", title = "Ask a Name", run = function(ctx, args)
+        local name = rex.ui.input({ title = "Name", value = "ada" })
+        if name then rex.session.set_label{ label = name } end
+    end }
+    rex.bind("alt+1", "one")
+"#;
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_question_does_not_take_the_enter_of_the_shell(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start(ASKS, 1, cx);
+    let label = test.label();
+    test.app.key(0, "alt-1");
+    test.wait_for_question();
+    let asked_by = test.page().unwrap().note;
+    assert_eq!(asked_by.as_deref(), Some("Asked by Ask a Name"));
+    // The user types a command and has not seen it.
+    test.press("l s enter");
+    test.is_on_question();
+    assert_eq!(test.label(), label);
+    test.answer("ctrl-a b o enter");
+    assert_eq!(test.label(), "bo");
+    test.types_in_the_terminal("answered");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_question_is_answered_once(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start(ASKS, 1, cx);
+    for keys in ["enter enter", "enter escape"] {
+        test.press("alt-1");
+        // Both before the server can say anything.
+        test.answer(keys);
+        assert_eq!(test.label(), "ada");
+        assert_eq!(test.app.notice(0), None, "{keys}");
+        test.types_in_the_terminal("once");
+    }
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_question_waits_for_the_one_before_closing(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start(ASKS, 2, cx);
+    let ask = |test: &mut Keyboard| {
+        let (args, pane) = (Default::default(), test.panes().1);
+        let place = Some((&test.session, &pane));
+        let asked = test.rex.run_action("one", &args, Origin::Api, place);
+        test.app.rest();
+        asked
+    };
+    test.app
+        .change_settings(|settings| settings.confirm_close = ConfirmClose::Always);
+    let card = |test: &mut Keyboard| {
+        let card = |workspace: &mut Workspace| workspace.close_card().is_some();
+        test.app.workspace(0, |workspace, _, _| card(workspace))
+    };
+    test.app.run(0, "pane.close");
+    let _first = ask(&mut test);
+    assert!(card(&mut test));
+    assert_eq!(test.page().map(|page| page.id), None);
+    test.app.animate(0);
+    test.press("escape");
+    assert!(!card(&mut test));
+    test.is_on_question();
 }
 
 #[gpui::test]
@@ -569,6 +767,7 @@ fn a_question_goes_to_another_window_when_its_own_closes(cx: &mut TestAppContext
     test.app.windows.remove(0);
     test.app.rest();
     test.is_on_question();
+    test.app.rest_for(CALM);
     test.write("ada");
     test.press("enter");
     assert_eq!(test.label(), "ada");

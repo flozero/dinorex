@@ -3,6 +3,7 @@
 use super::keys::Keyboard;
 use super::*;
 use crate::prompts::{self, Answer};
+use futures::FutureExt;
 use gpui::App;
 use rex_client::{Error, Prompt, PromptKind, Window as Tab};
 use serde_json::{Value, json};
@@ -58,6 +59,60 @@ fn answer(test: &mut Keyboard, answer: Answer) {
     });
     test.app.rest();
     assert_eq!(open(test), []);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn only_the_user_leaves_a_question(cx: &mut TestAppContext) {
+    let init = r#"
+        rex.action{ name = "ask", title = "Ask", run = function(ctx, args)
+            local name = rex.ui.input({ title = "Name?" })
+            if name then rex.client.queue("pane.rename") end
+        end }
+        rex.bind("alt+q", "ask")
+    "#;
+    let mut test = Keyboard::start(init, 1, cx);
+    test.press("alt-q");
+    let asked = open(&mut test);
+    for action in ["pane.rename", "client.palette.toggle", "pane.close"] {
+        let why = ask(&mut test, action, json!({}), None).unwrap_err();
+        assert!(why.contains("question"), "{action}: {why}");
+        assert_eq!(open(&mut test), asked, "{action}");
+    }
+    // What does not hide it can run.
+    ask(&mut test, "pane.split", json!({"direction": "right"}), None).unwrap();
+    // The script that has its answer can open a page of its own.
+    answer(&mut test, Answer::Text("a".into()));
+    let page = test
+        .app
+        .workspace(0, |workspace, _, _| workspace.is_picking("rename"));
+    assert!(page);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_second_answer_is_not_sent(cx: &mut TestAppContext) {
+    let init = r#"
+        rex.action{ name = "ask", title = "Ask", run = function(ctx, args)
+            rex.ui.input({ title = "Name?" })
+        end }
+        rex.bind("alt+q", "ask")
+    "#;
+    let mut test = Keyboard::start(init, 1, cx);
+    test.press("alt-q");
+    let call_id = open(&mut test)[0].call_id.clone();
+    let replies = test.app.cx.update(|cx| {
+        let prompts = prompts::shared(cx).clone();
+        prompts.update(cx, |prompts, cx| {
+            let answers = [Answer::Text("a".into()), Answer::Cancelled];
+            answers.map(|answer| prompts.answer(&call_id, answer, cx))
+        })
+    });
+    test.app.rest();
+    // The server refuses an answer to a question that has one.
+    for reply in replies {
+        assert!(matches!(reply.now_or_never(), Some(Ok(()))));
+    }
 }
 
 /// A tab of the first session, as the app knows it.

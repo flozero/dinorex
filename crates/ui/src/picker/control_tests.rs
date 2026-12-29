@@ -1,8 +1,8 @@
 use super::*;
-use crate::init;
+use crate::{CALM, init};
 use gpui::{
-    Focusable, KeyDownEvent, Keystroke, MouseButton, TestAppContext, VisualTestContext, actions,
-    div, point, size,
+    Focusable, InputEvent as _, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent,
+    TestAppContext, VisualTestContext, actions, div, point, size,
 };
 
 actions!(control_tests, [Shortcut]);
@@ -204,6 +204,21 @@ fn a_key_kept_down_acts_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn enter_waits_on_a_page_that_opens_by_itself(cx: &mut TestAppContext) {
+    let mut root = page("root", &NAMES);
+    root.unasked = true;
+    let mut test = open(root, cx);
+    test.press("a enter ctrl-enter");
+    assert!(!test.events().contains(&chosen("root", "alpha")));
+    std::thread::sleep(CALM + std::time::Duration::from_millis(20));
+    // From now on, the user types for this page.
+    test.press("l");
+    test.events();
+    test.press("enter");
+    assert_eq!(test.events(), [chosen("root", "alpha")]);
+}
+
+#[gpui::test]
 fn the_selection_is_previewed(cx: &mut TestAppContext) {
     let mut themes = page("theme", &NAMES);
     themes.previews = true;
@@ -280,6 +295,26 @@ fn a_disabled_item_tells_why(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn backspace_edits_the_text_before_it_acts(cx: &mut TestAppContext) {
+    let root = page("root", &NAMES).action("remove", "Remove", "backspace");
+    let mut test = open(root, cx);
+    test.cx.simulate_input("al");
+    test.events();
+    let removed = PickerEvent::Acted {
+        page: "root".into(),
+        item: "alpha".into(),
+        action: "remove".into(),
+    };
+    test.press("backspace backspace");
+    assert_eq!(test.text(), "");
+    // Kept down, it stops at the end of the text.
+    test.repeat("backspace");
+    assert!(!test.events().contains(&removed));
+    test.press("backspace");
+    assert_eq!(test.events(), [removed]);
+}
+
+#[gpui::test]
 fn numbers_choose_and_tab_completes(cx: &mut TestAppContext) {
     let mut root = page("root", &NAMES);
     root.numbered = true;
@@ -298,6 +333,17 @@ fn numbers_choose_and_tab_completes(cx: &mut TestAppContext) {
         .picker
         .read_with(test.cx, |picker, _| picker.text().clone());
     assert_eq!(typed, "alpha/one");
+}
+
+#[gpui::test]
+fn a_disabled_item_completes_nothing(cx: &mut TestAppContext) {
+    let mut root = page("root", &NAMES);
+    let item = &mut root.sections[0].items[0];
+    item.completion = Some("alpha/one".into());
+    item.disabled = Some("Not this one.".into());
+    let mut test = open(root, cx);
+    test.press("tab");
+    assert_eq!((test.text(), test.selected()), ("".into(), "beta".into()));
 }
 
 #[gpui::test]
@@ -342,6 +388,66 @@ fn the_pointer_selects_only_when_it_moves(cx: &mut TestAppContext) {
     assert_eq!(test.selected(), "beta");
     test.cx.simulate_click(row(1), none);
     assert_eq!(test.events(), [chosen("root", "beta")]);
+}
+
+/// The mouse acts on the last frame, even when the items have changed since.
+#[gpui::test]
+fn the_pointer_acts_on_what_is_shown(cx: &mut TestAppContext) {
+    let mut test = open(page("root", &NAMES), cx);
+    let none = Modifiers::none();
+    test.cx.simulate_mouse_move(row(0), None, none);
+    let picker = test.picker.clone();
+    let mut change_then_send = |names: &[&'static str], event: MouseMoveEvent| {
+        let sections = sections(names);
+        test.cx.update(|window, cx| {
+            picker.update(cx, |picker, cx| picker.set_sections("root", sections, cx));
+            window.dispatch_event(event.to_platform_input(), cx);
+        });
+        test.cx.run_until_parked();
+    };
+    let to = |index| MouseMoveEvent {
+        position: row(index),
+        ..Default::default()
+    };
+    // Delta has gone.
+    change_then_send(&["alpha"], to(3));
+    // Gamma is not at its place any more.
+    change_then_send(&NAMES, to(0));
+    change_then_send(&["gamma", "alpha", "beta"], to(2));
+    assert_eq!(test.selected(), "gamma");
+    test.events();
+
+    let (down, up) = press_at(row(0));
+    test.cx.simulate_event(down);
+    let picker = test.picker.clone();
+    test.cx.update(|window, cx| {
+        let other = sections(&["delta", "gamma"]);
+        picker.update(cx, |picker, cx| picker.set_sections("root", other, cx));
+        window.dispatch_event(up.to_platform_input(), cx);
+    });
+    assert_eq!(test.events(), [chosen("root", "gamma")]);
+    // Another item is there at the release: it is not a click on it.
+    let (down, up) = press_at(row(0));
+    test.cx.simulate_event(down);
+    test.picker.update(test.cx, |picker, cx| {
+        picker.set_sections("root", sections(&["alpha", "delta"]), cx)
+    });
+    test.cx.simulate_event(up);
+    assert_eq!(test.events(), []);
+}
+
+fn press_at(position: Point<Pixels>) -> (gpui::MouseDownEvent, gpui::MouseUpEvent) {
+    let down = gpui::MouseDownEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    let up = gpui::MouseUpEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    (down, up)
 }
 
 #[gpui::test]
