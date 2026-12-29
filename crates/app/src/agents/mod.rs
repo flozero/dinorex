@@ -16,15 +16,9 @@ pub use skill::{Change, Tool};
 pub use view::{AskToRemove, change, list, names_row, removal};
 
 use crate::windows;
-use futures::future::{Either, select};
 use gpui::{App, AppContext, Context, Entity, Global, SharedString};
-use serde_json::json;
 use skill::{Agent, Item, ItemState};
 use std::path::PathBuf;
-use std::time::Duration;
-
-/// The agents do not wait longer for a server that is stuck.
-const LIMIT_OF_SERVER: Duration = Duration::from_secs(2);
 
 /// How much of Rex an agent has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,10 +165,11 @@ impl Agents {
         }
         self.is_asking = true;
         let mut tool = self.tool.clone();
-        let server = self.server(cx);
+        let core = windows::core(cx).read(cx);
+        let socket = core.is_same_computer().then(|| core.socket().to_owned());
         let look = cx.background_spawn(async move {
-            if let Some(server) = server.await {
-                tool.follow(server);
+            if let Some(socket) = socket {
+                tool.follow(&socket);
             }
             (tool.agents(), tool)
         });
@@ -188,21 +183,6 @@ impl Agents {
             });
         })
         .detach();
-    }
-
-    /// The process of the server, when it is on this computer.
-    fn server(&self, cx: &App) -> impl Future<Output = Option<u32>> + use<> {
-        let core = windows::core(cx).read(cx);
-        let is_here = core.is_same_computer() && core.state().is_connected();
-        let status = (is_here && self.tool.home.is_none())
-            .then(|| core.rex().call("server.status", json!({})));
-        let limit = cx.background_executor().timer(LIMIT_OF_SERVER);
-        async move {
-            match select(Box::pin(status?), limit).await {
-                Either::Left((status, _)) => status.ok()?["pid"].as_u64()?.try_into().ok(),
-                Either::Right(_) => None,
-            }
-        }
     }
 
     fn show(&mut self, agents: Result<Vec<Agent>, String>, cx: &mut Context<Self>) {

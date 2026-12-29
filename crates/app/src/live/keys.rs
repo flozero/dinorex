@@ -476,6 +476,17 @@ fn a_mode_takes_the_keys_until_escape(cx: &mut TestAppContext) {
     assert_eq!(test.count(), 3);
 }
 
+/// The names that only dinorex knows, as "Copy as Lua" writes them.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_actions_of_dinorex_in_init_lua(cx: &mut TestAppContext) {
+    let init = "rex.bind(\"alt+f9\", \"dinorex.tab.restore\")";
+    let mut test = Keyboard::start(init, 1, cx);
+    assert_eq!(test.app.notice(0), None);
+    let shown = test.shortcut("dinorex.tab.restore");
+    assert_eq!(shown.as_deref(), Some("Alt+F9"));
+}
+
 #[gpui::test]
 #[ignore = "needs the rex command"]
 fn a_mistake_in_init_lua_is_told_once(cx: &mut TestAppContext) {

@@ -2,10 +2,12 @@
 //! each agent keeps its files, and changes only what is Rex's in them.
 
 use crate::command;
+use rustix::net::sockopt::socket_peercred;
 use serde::Deserialize;
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::os::unix::ffi::OsStringExt;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -104,10 +106,16 @@ impl Tool {
         }
     }
 
-    /// Takes the folders of the agents from this process, the server: the agents run in its
-    /// terminals. dinorex, started by the desktop, can have others.
-    pub fn follow(&mut self, server: u32) {
-        let variables = std::fs::read(format!("/proc/{server}/environ"));
+    /// Takes the folders of the agents from the variables of the server that listens there: the
+    /// agents run in its terminals. dinorex, started by the desktop, can have others.
+    pub fn follow(&mut self, socket: &Path) {
+        // No question to the server, which can be stuck.
+        let server = UnixStream::connect(socket).ok();
+        let server = server.and_then(|server| socket_peercred(server).ok());
+        let variables = server.map(|server| {
+            let pid = server.pid.as_raw_nonzero();
+            std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default()
+        });
         self.folders = folders(&variables.unwrap_or_default());
     }
 
