@@ -4,8 +4,8 @@ use super::search::{Marks, Place};
 use super::{Item, ItemIcon, Mode, Picker, Sizes};
 use crate::{Icon, TextRole, Theme, Typography, fading_text, text_width, tile_deck};
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, Hsla, MouseMoveEvent, Pixels, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, Hsla, MouseMoveEvent, Pixels, SharedString, Svg, Window,
+    div, prelude::*, px,
 };
 
 const ICON: Pixels = px(13.);
@@ -67,6 +67,7 @@ impl Picker {
         self.row(index, cx)
             .when(item.disabled.is_some(), |row| row.opacity(DIMMED))
             .child(start_of_row(start, self.sizes(), colors, window, cx))
+            .children(icon_after_tick(&item, state.has_ticks(), colors))
             .child(texts(&item, marks, colors))
             .children(item.detail.map(|detail| quiet(detail, colors)))
             .children(shortcut.map(|keys| quiet(keys, colors)))
@@ -150,10 +151,9 @@ impl Picker {
         }
     }
 
-    /// Whether the titles leave room for icons, on every row.
+    /// Whether a row leaves room for an icon that it does not have.
     fn has_start_column(&self) -> bool {
-        let state = self.current();
-        self.kind.checks_on_left() || state.has_ticks() || state.has_icons
+        self.kind.checks_on_left() || self.current().has_ticks()
     }
 
     /// How wide a row must be to show everything.
@@ -199,6 +199,14 @@ fn start_of_row(
     // The gap of the row is after it.
     let width = sizes.title_after_icon - sizes.row_padding - GAP;
     div().flex().flex_none().w(width).children(content)
+}
+
+/// The tick has the place of the icon, which comes after it.
+fn icon_after_tick(item: &Item, has_ticks: bool, colors: Colors) -> Option<Svg> {
+    match item.icon {
+        Some(ItemIcon::Icon(icon)) if has_ticks => Some(icon.view(ICON).text_color(colors.quiet)),
+        _ => None,
+    }
 }
 
 fn tick(ticked: bool, colors: Colors, window: &Window) -> Div {
