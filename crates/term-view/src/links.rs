@@ -8,6 +8,7 @@ use gpui::{AppContext, ClipboardItem, Context};
 
 use crate::drawing::LinkCells;
 use crate::prompt::Prompt;
+use crate::runnable::could_run;
 use crate::view::{TerminalEvent, TerminalView};
 
 /// Programs that show the files of another machine.
@@ -163,12 +164,31 @@ impl TerminalView {
     }
 
     fn follow_link(&mut self, link: Link, cx: &mut Context<Self>) {
-        if link.is_misleading() {
+        let Target::File { path, .. } = &link.target else {
+            return self.open_or_ask(link, false, cx);
+        };
+        let path = path.clone();
+        let check = cx.background_spawn(async move { could_run(&path) });
+        cx.spawn(async move |view, cx| {
+            let runs = check.await;
+            let _ = view.update(cx, |view, cx| view.open_or_ask(link, runs, cx));
+        })
+        .detach();
+    }
+
+    fn open_or_ask(&mut self, link: Link, runs: bool, cx: &mut Context<Self>) {
+        // Another question is there: this one would take its answer.
+        if self.prompt.is_some() {
+            return;
+        }
+        if runs {
+            self.prompt = Some(Prompt::Program(link.target));
+        } else if link.is_misleading() {
             self.prompt = Some(Prompt::Link(link.target));
-            cx.notify();
         } else {
             cx.emit(TerminalEvent::Open(link.target));
         }
+        cx.notify();
     }
 
     /// Copies the link of the last [`TerminalEvent::Menu`].
@@ -178,7 +198,15 @@ impl TerminalView {
         }
     }
 
-    /// Opens it, and asks first if it is not the one that the text shows.
+    /// Shows its file in the file manager.
+    pub fn reveal_link(&mut self, cx: &mut Context<Self>) {
+        let target = self.links.menu.as_ref().map(|link| &link.target);
+        if let Some(Target::File { path, .. }) = target {
+            cx.reveal_path(path);
+        }
+    }
+
+    /// Opens it, and asks first if it is not the one that the text shows, or if it could run.
     pub fn open_link(&mut self, cx: &mut Context<Self>) {
         if let Some(link) = self.links.menu.clone() {
             self.follow_link(link, cx);

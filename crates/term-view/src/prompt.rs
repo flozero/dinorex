@@ -16,6 +16,8 @@ pub enum Prompt {
     Paste(String),
     /// This link is not the one that the text shows.
     Link(Target),
+    /// Opening this file could run it.
+    Program(Target),
     /// A program asks for the text of the clipboard.
     ReadClipboard(Request),
 }
@@ -28,6 +30,7 @@ impl Prompt {
         match self {
             Prompt::Paste(_) => "This paste could run commands",
             Prompt::Link(_) => "This link goes somewhere else",
+            Prompt::Program(_) => "This file could run commands",
             Prompt::ReadClipboard(_) => "Let this program read the clipboard?",
         }
     }
@@ -36,6 +39,7 @@ impl Prompt {
         match self {
             Prompt::Paste(_) => "Paste",
             Prompt::Link(_) => "Open",
+            Prompt::Program(_) => "Open Anyway",
             Prompt::ReadClipboard(_) => "Allow",
         }
     }
@@ -44,7 +48,9 @@ impl Prompt {
     fn details(&self) -> Vec<SharedString> {
         let text = match self {
             Prompt::Paste(text) => text.replace('\r', "\n"),
-            Prompt::Link(target) => return vec![target_text(target).into()],
+            Prompt::Link(target) | Prompt::Program(target) => {
+                return vec![target_text(target).into()];
+            }
             Prompt::ReadClipboard(request) => {
                 return request.program().map(Into::into).into_iter().collect();
             }
@@ -86,7 +92,9 @@ impl TerminalView {
         match self.prompt.take() {
             // What was typed since the paste still waits behind it.
             Some(Prompt::Paste(text)) => self.paste_now(text, cx),
-            Some(Prompt::Link(target)) => cx.emit(TerminalEvent::Open(target)),
+            Some(Prompt::Link(target) | Prompt::Program(target)) => {
+                cx.emit(TerminalEvent::Open(target))
+            }
             Some(Prompt::ReadClipboard(request)) => self.give_clipboard(request, cx),
             None => {}
         }

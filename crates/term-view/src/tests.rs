@@ -441,3 +441,30 @@ fn a_large_paste_does_not_block_what_follows(cx: &mut TestAppContext) {
     assert!(side.events.try_iter().any(|event| event == failed));
     assert_eq!(side.inputs.try_iter().collect::<Vec<_>>(), [text("b")]);
 }
+
+#[gpui::test]
+fn a_script_opens_only_after_a_warning(cx: &mut TestAppContext) {
+    let path = std::env::temp_dir().join(format!("dinorex-script-{}", std::process::id()));
+    std::fs::write(&path, "#!/bin/sh\n").unwrap();
+    let shown = format!("\x1b]8;;file://{}\x07run\x1b]8;;\x07", path.display());
+    let ([side, _], cx) = open([&shown, ""], cx);
+    // The shell says that the files are the ones of this machine.
+    side.write("\x1b]7;file://localhost/tmp\x07");
+    side.wait(cx, |view| view.frame.folder.is_some());
+    let at = side.cell(1.2, 0.5, cx);
+    for answer in ["escape", "enter"] {
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        rest(cx);
+        cx.dispatch_action(crate::OpenLink);
+        side.wait(cx, |view| view.prompt.is_some());
+        assert_eq!(side.opened(), []);
+        cx.simulate_keystrokes(answer);
+    }
+    std::fs::remove_file(&path).unwrap();
+    let target = Target::File {
+        path,
+        line: None,
+        column: None,
+    };
+    assert_eq!(side.opened(), [target]);
+}

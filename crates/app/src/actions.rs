@@ -6,6 +6,7 @@ use crate::session_popup;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::{
     Copy, CopyLink, DecreaseAllFontSizes, IncreaseAllFontSizes, OpenLink, Paste, ResetAllFontSizes,
+    RevealLink,
 };
 use dinorex_ui::Settings;
 use gpui::{App, Context, InteractiveElement, KeyBinding, KeyDownEvent, SharedString, Window};
@@ -124,6 +125,7 @@ pub const ACTIONS: &[Action] = &[
     // About the link of the menu over the text.
     action("terminal.open_link", "Open Link", &[], |w, window, cx| to_terminal(w, &OpenLink, window, cx)),
     action("terminal.copy_link", "Copy Link", &[], |w, window, cx| to_terminal(w, &CopyLink, window, cx)),
+    action("terminal.reveal_link", "Show in File Manager", &[], |w, window, cx| to_terminal(w, &RevealLink, window, cx)),
 
     action("view.toggle_sidebar", "Toggle Sidebar", &["alt-/"], |w, _, cx| w.toggle_sidebar(cx)),
     action("notice.dismiss", "Dismiss Notice", &["ctrl-shift-."], |w, _, cx| w.notices().update(cx, |notices, cx| notices.dismiss(cx))),

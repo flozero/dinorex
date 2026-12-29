@@ -18,6 +18,8 @@ actions!(
         OpenLink,
         /// Copies it.
         CopyLink,
+        /// Shows its file in the file manager.
+        RevealLink,
         ScrollPageUp,
         ScrollPageDown,
         ScrollToTop,

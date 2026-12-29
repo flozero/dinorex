@@ -2,6 +2,7 @@
 
 use crate::actions::{self, Run};
 use crate::workspace::{Named, Workspace};
+use dinorex_term_view::Target;
 use dinorex_ui::{Settings, TextRole, Theme, Typography, popup};
 use gpui::{
     App, Context, Entity, FocusHandle, KeyDownEvent, MouseButton, Pixels, Point, Window, anchored,
@@ -27,11 +28,17 @@ pub const EDIT: [Item; 3] = [
 ];
 
 /// They come before, when the menu opens on a link.
-pub const LINK: [Item; 3] = [
-    item("terminal.open_link", true),
-    item("terminal.copy_link", true),
-    Item::Line,
-];
+pub fn link_items(target: &Target) -> Vec<Item> {
+    let mut items = vec![
+        item("terminal.open_link", true),
+        item("terminal.copy_link", true),
+    ];
+    if let Target::File { .. } = target {
+        items.push(item("terminal.reveal_link", true));
+    }
+    items.push(Item::Line);
+    items
+}
 
 /// The menu of this tab, session or pane, without what makes no sense now.
 pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {

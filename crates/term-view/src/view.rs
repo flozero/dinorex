@@ -34,10 +34,12 @@ pub enum TerminalEvent {
     /// The program set another title. It can be empty.
     Title(Arc<str>),
     Bell,
-    /// Open this address or file. The user has already agreed if it is not what the text shows.
+    /// Open this address or file. The user has already agreed if it is not what the text shows,
+    /// or if the file could run.
     Open(dinorex_term::Target),
     /// The right button was pressed here, in the window, and the program does not use it.
-    /// If there is a link, the menu can start with [`OpenLink`] and [`CopyLink`].
+    /// If there is a link, the menu can start with [`OpenLink`] and [`CopyLink`],
+    /// and with [`RevealLink`] for a file.
     Menu {
         position: Point<Pixels>,
         link: Option<dinorex_term::Target>,
@@ -398,6 +400,7 @@ impl Render for TerminalView {
             .on_action(cx.listener(|view, _: &SelectAll, _, _| view.terminal.select_all()))
             .on_action(cx.listener(|view, _: &OpenLink, _, cx| view.open_link(cx)))
             .on_action(cx.listener(|view, _: &CopyLink, _, cx| view.copy_link(cx)))
+            .on_action(cx.listener(|view, _: &RevealLink, _, cx| view.reveal_link(cx)))
             .on_action(cx.listener(Self::scroll_page_up))
             .on_action(cx.listener(Self::scroll_page_down))
             .on_action(cx.listener(Self::scroll_to_top))

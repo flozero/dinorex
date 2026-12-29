@@ -61,6 +61,7 @@ mod paint;
 mod paste;
 mod prompt;
 mod row;
+mod runnable;
 mod scroll;
 mod shape;
 mod sprite;
