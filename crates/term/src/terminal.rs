@@ -5,6 +5,7 @@ use std::sync::Arc;
 use rex_client::{BlockId, Input, KeyAction, Mods, MouseButton, Rex, SessionId};
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::clipboard::{ClipboardQueries, ClipboardQuery};
 use crate::engine::{Command, Engine, Shared, Source};
 use crate::frame::{Frame, Status};
 use crate::link::Spot;
@@ -15,6 +16,7 @@ use crate::selection::Position;
 pub struct Terminal {
     commands: mpsc::UnboundedSender<Command>,
     frames: watch::Receiver<Arc<Frame>>,
+    queries: watch::Receiver<Option<ClipboardQuery>>,
     shared: Arc<Shared>,
     router: Router,
     send: Box<dyn Fn(&Input) + Send>,
@@ -47,6 +49,7 @@ impl Terminal {
     ) -> Self {
         let (commands, receiver) = mpsc::unbounded_channel();
         let (sender, frames) = watch::channel(Arc::default());
+        let (query_sender, queries) = watch::channel(None);
         let shared = Arc::new(Shared::new());
         let for_thread = shared.clone();
         let run = move || {
@@ -54,7 +57,7 @@ impl Terminal {
                 .enable_time()
                 .build()
                 .expect("a runtime without I/O");
-            let engine = Engine::new(source, receiver, sender, for_thread, cursor);
+            let engine = Engine::new(source, receiver, sender, query_sender, for_thread, cursor);
             runtime.block_on(engine.run());
         };
         std::thread::Builder::new()
@@ -64,6 +67,7 @@ impl Terminal {
         Terminal {
             commands,
             frames,
+            queries,
             shared,
             router: Router::default(),
             send: Box::new(send),
@@ -85,6 +89,11 @@ impl Terminal {
     /// Tells when there is a new frame. Each view of the terminal needs its own.
     pub fn frames(&self) -> Frames {
         Frames(self.frames.clone())
+    }
+
+    /// The programs that ask to read the clipboard. Ask the user before you answer.
+    pub fn clipboard_queries(&self) -> ClipboardQueries {
+        ClipboardQueries(self.queries.clone())
     }
 
     /// Call it with `false` when the terminal is not on screen, such as in another tab.

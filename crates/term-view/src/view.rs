@@ -14,6 +14,7 @@ use rex_client::{BlockEvent, BlockId, Input, Rex, SessionId};
 use crate::actions::*;
 use crate::blink::Blink;
 use crate::clipboard::Steps;
+use crate::clipboard_read;
 use crate::font_size;
 use crate::grid::{Grid, Padding};
 use crate::images::ImageCache;
@@ -73,7 +74,7 @@ pub struct TerminalView {
     /// Points added to the size of the text, in this pane only.
     pub(crate) font_change: f32,
     /// The program was told that it has the focus.
-    told_focus: bool,
+    pub(crate) told_focus: bool,
     /// When we last asked for the block.
     claimed: Option<Instant>,
 
@@ -90,9 +91,11 @@ pub struct TerminalView {
     pub(crate) opening: Opening,
     pub(crate) prompt: Option<Prompt>,
     pub(crate) steps: Steps,
+    pub(crate) last_key: Option<Instant>,
     pub(crate) copied: Option<Instant>,
 
     _frames: Task<()>,
+    _queries: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -158,6 +161,7 @@ impl TerminalView {
             session: session.clone(),
             block: block.clone(),
             _frames: follow_frames(&terminal, cx),
+            _queries: clipboard_read::follow(&terminal, cx),
             terminal,
             focus,
             frame: Arc::default(),
@@ -183,6 +187,7 @@ impl TerminalView {
             opening: Opening::default(),
             prompt: None,
             steps: Steps::default(),
+            last_key: None,
             copied: None,
             _subscriptions: subscriptions,
         };
@@ -193,6 +198,7 @@ impl TerminalView {
     /// Shows another stream of the same block.
     pub(crate) fn set_terminal(&mut self, terminal: Terminal, cx: &mut Context<Self>) {
         self._frames = follow_frames(&terminal, cx);
+        self._queries = clipboard_read::follow(&terminal, cx);
         self.terminal = terminal;
         self.links.forget();
         self.watch_status(cx);

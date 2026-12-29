@@ -10,6 +10,7 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 
 use crate::Result;
+use crate::clipboard::{ClipboardQuery, Finder};
 use crate::frame::{Frame, Status};
 use crate::link::Spot;
 use crate::router::Situation;
@@ -108,6 +109,8 @@ pub(crate) struct Engine<S> {
     source: S,
     commands: mpsc::UnboundedReceiver<Command>,
     frames: watch::Sender<Arc<Frame>>,
+    queries: watch::Sender<Option<ClipboardQuery>>,
+    finder: Finder,
     shared: Arc<Shared>,
     /// `None` until the first snapshot.
     screen: Option<Screen>,
@@ -135,6 +138,7 @@ impl<S: Source> Engine<S> {
         source: S,
         commands: mpsc::UnboundedReceiver<Command>,
         frames: watch::Sender<Arc<Frame>>,
+        queries: watch::Sender<Option<ClipboardQuery>>,
         shared: Arc<Shared>,
         cursor_defaults: CursorDefaults,
     ) -> Self {
@@ -143,6 +147,8 @@ impl<S: Source> Engine<S> {
             source,
             commands,
             frames,
+            queries,
+            finder: Finder::default(),
             shared,
             screen: None,
             cursor_defaults,
@@ -227,6 +233,9 @@ impl<S: Source> Engine<S> {
     }
 
     fn write(&mut self, bytes: &[u8]) {
+        if let Some(query) = self.finder.find(bytes) {
+            self.queries.send_replace(Some(query));
+        }
         let look = self.is_looked_at() && self.last_picture.elapsed() >= FRAME;
         if let Some(screen) = &mut self.screen
             && screen.write_and_look(bytes, look)
@@ -242,6 +251,7 @@ impl<S: Source> Engine<S> {
     fn restore(&mut self, snapshot: &[u8]) -> Result<()> {
         self.reconnecting = false;
         self.exited = None;
+        self.finder = Finder::default();
         self.held_since = Instant::now();
         match Screen::from_snapshot(snapshot) {
             Ok(mut screen) => {

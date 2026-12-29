@@ -1,4 +1,4 @@
-//! The two questions a terminal asks, in a small card over it.
+//! The questions a terminal asks, in a small card over it.
 
 use dinorex_term::Target;
 use dinorex_ui::{Elevation, Settings, TextRole, Theme, Typography, popup};
@@ -8,6 +8,7 @@ use gpui::{
 };
 use rex_client::Input;
 
+use crate::clipboard_read::Request;
 use crate::links::target_text;
 use crate::view::{TerminalEvent, TerminalView};
 
@@ -16,6 +17,8 @@ pub enum Prompt {
     Paste(String),
     /// This link is not the one that the text shows.
     Link(Target),
+    /// A program asks for the text of the clipboard.
+    ReadClipboard(Request),
 }
 
 /// How much of a paste the card shows.
@@ -26,6 +29,7 @@ impl Prompt {
         match self {
             Prompt::Paste(_) => "This paste could run commands",
             Prompt::Link(_) => "This link goes somewhere else",
+            Prompt::ReadClipboard(_) => "Let this program read the clipboard?",
         }
     }
 
@@ -33,6 +37,7 @@ impl Prompt {
         match self {
             Prompt::Paste(_) => "Paste",
             Prompt::Link(_) => "Open",
+            Prompt::ReadClipboard(_) => "Allow",
         }
     }
 
@@ -41,6 +46,9 @@ impl Prompt {
         let text = match self {
             Prompt::Paste(text) => text.replace('\r', "\n"),
             Prompt::Link(target) => return vec![target_text(target).into()],
+            Prompt::ReadClipboard(request) => {
+                return request.program().map(Into::into).into_iter().collect();
+            }
         };
         let mut shown = Vec::new();
         for line in text.lines().take(LINES_SHOWN) {
@@ -63,14 +71,13 @@ impl Prompt {
 
 impl TerminalView {
     /// While a question is there, keys only answer it.
-    pub(crate) fn prompt_key(
-        &mut self,
-        keystroke: &Keystroke,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn prompt_key(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) {
+        let ready = match &self.prompt {
+            Some(Prompt::ReadClipboard(request)) => request.is_seen(self.last_key),
+            _ => true,
+        };
         match keystroke.key.as_str() {
-            "enter" => self.accept_prompt(cx),
+            "enter" if ready => self.accept_prompt(cx),
             "escape" => self.cancel_prompt(cx),
             _ => {}
         }
@@ -84,6 +91,7 @@ impl TerminalView {
                 self.terminal.input(&Input::Paste(text));
             }
             Some(Prompt::Link(target)) => cx.emit(TerminalEvent::Open(target)),
+            Some(Prompt::ReadClipboard(request)) => self.give_clipboard(request, cx),
             None => {}
         }
         self.go_on(cx);

@@ -46,6 +46,7 @@ mod actions;
 mod blink;
 mod cell;
 mod clipboard;
+mod clipboard_read;
 mod drawing;
 mod font_size;
 mod grid;

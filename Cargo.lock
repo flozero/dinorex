@@ -1413,6 +1413,7 @@ dependencies = [
 name = "dinorex-term-view"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "dinorex-term",
  "dinorex-ui",
  "futures",
@@ -1421,6 +1422,7 @@ dependencies = [
  "image",
  "log",
  "rex-client",
+ "serde_json",
  "smallvec",
  "tokio",
  "ttf-parser",

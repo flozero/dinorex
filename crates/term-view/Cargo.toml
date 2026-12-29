@@ -6,12 +6,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
 dinorex-term = { path = "../term" }
 dinorex-ui.workspace = true
 gpui.workspace = true
 image = { version = "0.25", default-features = false }
 log = "0.4"
 rex-client = { path = "../rex-client" }
+serde_json = "1"
 smallvec = "1"
 ttf-parser = "0.25"
 

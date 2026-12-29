@@ -400,3 +400,28 @@ fn the_size_of_all_panes_adds_to_the_one_of_a_pane(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("ctrl-0");
     assert_eq!(size(&one, cx), start);
 }
+
+const ASK_CLIPBOARD: &str = "\x1b]52;c;?\x07";
+
+#[gpui::test]
+fn only_a_yes_gives_the_clipboard(cx: &mut TestAppContext) {
+    let ([used, other], cx) = open(["", ""], cx);
+    cx.update(|window, _| window.activate_window());
+    other.write(ASK_CLIPBOARD);
+    used.write(ASK_CLIPBOARD);
+    used.wait(cx, |view| view.prompt.is_some());
+    rest(cx);
+    assert!(!other.view.read_with(cx, |view, _| view.prompt.is_some()));
+
+    // The end of a line that the user was typing does not answer.
+    cx.simulate_keystrokes("a enter");
+    assert!(used.view.read_with(cx, |view, _| view.prompt.is_some()));
+    cx.simulate_keystrokes("escape");
+    assert!(used.view.read_with(cx, |view, _| view.prompt.is_none()));
+
+    used.write(ASK_CLIPBOARD);
+    used.wait(cx, |view| view.prompt.is_some());
+    std::thread::sleep(Duration::from_millis(600));
+    cx.simulate_keystrokes("enter");
+    assert!(used.view.read_with(cx, |view, _| view.prompt.is_none()));
+}
