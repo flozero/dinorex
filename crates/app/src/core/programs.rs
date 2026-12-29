@@ -6,7 +6,7 @@ use rex_client::Process;
 use std::path::Path;
 
 /// The tile of a shell, and of a program that is not in the table.
-pub const SHELL: Tile = Tile::new(Glyph::Terminal, 0x3f454e);
+pub const SHELL: Tile = Tile::new(Glyph::Terminal, 0x24282e);
 pub const UNKNOWN: Tile = Tile::new(Glyph::Terminal, 0x68707c);
 
 /// Names that say nothing about the program. The folder around them does.

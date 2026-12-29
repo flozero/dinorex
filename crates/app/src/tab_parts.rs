@@ -42,9 +42,9 @@ fn tiles<'a>(tab: &'a Tab, cx: &App) -> &'a [Tile] {
 pub fn deck(tab: &Tab, size: Pixels, cx: &App) -> Div {
     let palette = &Theme::get(cx).palette;
     let badge = tab.badge.map(|badge| match badge {
-        Badge::Blocked => palette.accent,
+        // One color for all that waits for a look, as in the Mac app.
+        Badge::Blocked | Badge::Done => palette.accent,
         Badge::Error => palette.danger,
-        Badge::Done => palette.success,
     });
     tile_deck(tiles(tab, cx), size, badge, cx)
 }

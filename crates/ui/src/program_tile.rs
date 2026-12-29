@@ -154,7 +154,7 @@ fn card(tile: Tile, size: Pixels, pose: Pose, dark: bool) -> Div {
             .with_transformation(turn)
     };
     let (outline, rim) = match dark {
-        true => (black().opacity(0.85), white().opacity(0.3)),
+        true => (black().opacity(0.5), white().opacity(0.3)),
         false => (black().opacity(0.22), white().opacity(0.55)),
     };
     let glyph = tile
