@@ -13,6 +13,7 @@ use gpui::{
 use crate::grid::Grid;
 use crate::images::BORDER;
 use crate::row::{self, PlacedGlyph, PlacedSprite, RowDrawing, TextLine, TextLineKind};
+use crate::selection::{self, Selection};
 use crate::sprite::Shape;
 
 /// The corners of a match, in points.
@@ -29,12 +30,15 @@ pub struct Scene {
     pub images: Vec<Option<Arc<RenderImage>>>,
     /// `None` when it is the one the app paints behind.
     pub background: Option<Hsla>,
-    pub selection: Hsla,
-    pub selection_text: Hsla,
+    pub selection: Selection,
     /// Painted on the selection just after a copy.
     pub flash: Option<Hsla>,
     pub matches: MatchColors,
     pub cursor: Option<SceneCursor>,
+    /// How thick a bar or an underline is.
+    pub cursor_line: Pixels,
+    /// For round corners.
+    pub cursor_radius: Option<Pixels>,
     /// False while text that blinks is hidden.
     pub blink_on: bool,
     /// The cells of the link under the pointer.
@@ -133,13 +137,32 @@ impl Scene {
     }
 
     fn paint_selection(&self, window: &mut Window) {
-        self.paint_selected(self.selection, window);
+        let Some(color) = self.selection.fill.color() else {
+            return self.paint_selected_cells(window);
+        };
+        self.paint_selected(color, window);
     }
 
     fn paint_selected(&self, color: Hsla, window: &mut Window) {
+        let radius = self.selection.radius.unwrap_or_default();
         for (row, line) in self.frame.lines.iter().enumerate() {
             if let Some(columns) = &line.selected {
-                window.paint_quad(fill(self.grid.cells(columns, row as i32), color));
+                let cells = fill(self.grid.cells(columns, row as i32), color);
+                let corners = selection::corners(&self.frame.lines, row, radius);
+                window.paint_quad(cells.corner_radii(corners));
+            }
+        }
+    }
+
+    /// Behind each piece of text, a color of its own.
+    fn paint_selected_cells(&self, window: &mut Window) {
+        for (row, line) in self.frame.lines.iter().enumerate() {
+            let Some(selected) = &line.selected else {
+                continue;
+            };
+            for (columns, style) in selection::styles(line, selected) {
+                let color = self.selection.fill.of(style);
+                window.paint_quad(fill(self.grid.cells(&columns, row as i32), color));
             }
         }
     }
@@ -154,7 +177,7 @@ impl Scene {
                 if found.is_some_and(|found| found.current) {
                     self.matches.on_current
                 } else if selected.is_some_and(|selected| selected.contains(&column)) {
-                    self.selection_text
+                    self.selection.text_at(line, column)
                 } else if found.is_some() {
                     self.foreground
                 } else {
@@ -312,38 +335,47 @@ impl Scene {
         let cell = self
             .grid
             .cells(&(cursor.column..cursor.column + width), row);
+        let round = |shape: Bounds<Pixels>| {
+            let most = shape.size.width.min(shape.size.height) / 2.0;
+            self.cursor_radius.unwrap_or_default().min(most)
+        };
         match cursor.shape {
             CursorShape::Bar => {
-                // As thick as a line, but never too thin to see.
-                let thickness = metrics.line.max((metrics.scale * 1.5).round());
+                let thickness = self.cursor_thickness();
                 let bar = Bounds {
                     origin: cell.origin,
                     size: size(metrics.px(thickness), cell.size.height),
                 };
-                window.paint_quad(fill(bar, cursor.color));
+                window.paint_quad(fill(bar, cursor.color).corner_radii(round(bar)));
             }
             CursorShape::Underline => {
-                let thickness = metrics.line.max((metrics.scale * 1.5).round());
+                let thickness = self.cursor_thickness();
                 let top = metrics.height - thickness;
                 let line = Bounds {
                     origin: cell.origin + point(px(0.0), metrics.px(top)),
                     size: size(cell.size.width, metrics.px(thickness)),
                 };
-                window.paint_quad(fill(line, cursor.color));
+                window.paint_quad(fill(line, cursor.color).corner_radii(round(line)));
             }
             CursorShape::BlockHollow => {
                 let mut border = outline(cell, cursor.color, Default::default());
-                border.border_widths = gpui::Edges::all(metrics.px(metrics.line));
-                window.paint_quad(border);
+                border.border_widths = gpui::Edges::all(metrics.px(self.cursor_thickness()));
+                window.paint_quad(border.corner_radii(round(cell)));
             }
             _ => {
-                window.paint_quad(fill(cell, cursor.color));
+                window.paint_quad(fill(cell, cursor.color).corner_radii(round(cell)));
                 let clip = ContentMask { bounds: cell };
                 window.with_content_mask(Some(clip), |window| {
                     window.paint_layer(|window| self.paint_text_under(cursor, window, cx));
                 });
             }
         }
+    }
+
+    /// In device pixels, and always at least one.
+    fn cursor_thickness(&self) -> f32 {
+        let thickness = self.cursor_line.as_f32() * self.grid.metrics.scale;
+        thickness.round().max(1.0)
     }
 
     /// Paints the text of a block cursor again, over the block. A ligature is painted whole: only

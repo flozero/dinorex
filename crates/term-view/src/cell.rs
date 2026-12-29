@@ -5,6 +5,13 @@ use ttf_parser::{hhea, os2, post};
 
 use crate::sprite::SpriteCell;
 
+/// Added to a cell, as a part of its size. 0 is the size of the font.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Spacing {
+    pub letters: f32,
+    pub lines: f32,
+}
+
 /// All in device pixels. What must be sharp is a whole number of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CellMetrics {
@@ -23,7 +30,15 @@ pub struct CellMetrics {
 }
 
 impl CellMetrics {
-    pub fn new(text: &TextSystem, font: FontId, font_size: Pixels, scale: f32) -> Self {
+    /// `spacing` is what the user adds between the characters and between the lines, as a part of
+    /// the cell.
+    pub fn new(
+        text: &TextSystem,
+        font: FontId,
+        font_size: Pixels,
+        scale: f32,
+        spacing: Spacing,
+    ) -> Self {
         let size = font_size.as_f32() * scale;
         let face = Face::read(text, font, size);
         let advance = (' '..='~')
@@ -31,7 +46,24 @@ impl CellMetrics {
             .map(|advance| advance.width.as_f32())
             .fold(0.0, f32::max);
         let advance = if advance > 0.0 { advance } else { size * 0.6 };
-        Self::place(face, advance, scale)
+        Self::place(face, advance, scale).spaced(spacing)
+    }
+
+    /// The text stays in the middle of the cell.
+    fn spaced(self, spacing: Spacing) -> Self {
+        let width = (self.width * (1.0 + spacing.letters)).round().max(1.0);
+        let height = (self.height * (1.0 + spacing.lines)).round().max(1.0);
+        let down = ((height - self.height) / 2.0).round();
+        let baseline = self.baseline + down;
+        CellMetrics {
+            width,
+            height,
+            inset: self.inset + ((width - self.width) / 2.0).round(),
+            baseline,
+            underline: (self.underline + down).min(height - self.line),
+            strike: self.strike + down,
+            ..self
+        }
     }
 
     /// Rounds the cell and puts the text in its middle.
@@ -155,6 +187,22 @@ mod tests {
             let cell = metrics(13.0, scale);
             assert_eq!((cell.width, cell.height), (width, height), "at {scale}");
         }
+    }
+
+    #[test]
+    fn spacing_keeps_the_text_in_the_middle() {
+        let cell = metrics(13.0, 1.0);
+        assert_eq!(cell.spaced(Spacing::default()), cell);
+        let (letters, lines) = (0.25, 0.5);
+        let wide = cell.spaced(Spacing { letters, lines });
+        assert_eq!((wide.width, wide.height), (10.0, 26.0));
+        assert_eq!(
+            (wide.inset, wide.baseline),
+            (cell.inset + 1.0, cell.baseline + 5.0)
+        );
+        let lines = -0.2;
+        let tight = cell.spaced(Spacing { letters, lines });
+        assert!(tight.underline + tight.line <= tight.height);
     }
 
     #[test]
