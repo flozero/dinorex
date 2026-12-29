@@ -12,8 +12,8 @@ use dinorex_ui::{
     pill_button, working,
 };
 use gpui::{
-    AnyElement, App, Context, Div, Entity, MouseButton, MouseDownEvent, Pixels, SharedString,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Div, Entity, MouseButton, MouseDownEvent, Pixels,
+    SharedString, Window, div, prelude::*, px,
 };
 use gpui_base::motion::spring;
 use std::ops::Range;
@@ -62,12 +62,12 @@ impl Sidebar {
         self.listed_hosts(cx).map(Host::name).collect()
     }
 
-    /// All of them, or only the one of the window when the user wants that.
+    /// The ones that the user wants to see.
     fn listed_hosts<'a>(&self, cx: &'a App) -> impl Iterator<Item = &'a Host> + use<'a> {
         let workspace = self.workspace.read(cx);
-        let only = workspace.one_host.then(|| workspace.host(cx).clone());
+        let (filter, current) = (workspace.host_filter.clone(), workspace.host(cx).clone());
         let hosts = hosts::list(cx).iter();
-        hosts.filter(move |host| only.as_ref().is_none_or(|only| host.id == *only))
+        hosts.filter(move |host| filter.takes(host, &current, cx))
     }
 
     /// The hosts that have a client, and the height of the rows of each one.
@@ -247,10 +247,12 @@ impl Sidebar {
         heading_row("left-out", cx)
             .text_color(Theme::get(cx).surfaces.text_secondary)
             .child(text)
-            .tooltip(Tooltip::new("Show All Hosts").build())
-            .on_click(cx.listener(|this, _, _, cx| {
+            .tooltip(Tooltip::new("Choose Hosts").build())
+            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 let workspace = this.workspace.clone();
-                workspace.update(cx, |workspace, cx| workspace.filter_hosts(false, cx));
+                workspace.update(cx, |workspace, cx| {
+                    workspace.open_filter_menu(Some(event.position()), window, cx)
+                });
             }))
     }
 

@@ -166,7 +166,19 @@ pub fn remembered(host: &HostId) -> Option<String> {
 
 /// Opens a window that shows what it finds.
 pub fn open_one(cx: &mut App) {
-    open(WindowMemory::default(), cx);
+    open(fresh(cx), cx);
+}
+
+/// A new window lists the same hosts as the last one.
+fn fresh(cx: &App) -> WindowMemory {
+    let list = &cx.global::<Windows>().list;
+    let last = list.last_normal().and_then(|id| list.memory(id));
+    WindowMemory {
+        host_filter: last
+            .map(|last| last.host_filter.clone())
+            .unwrap_or_default(),
+        ..WindowMemory::default()
+    }
 }
 
 /// Opens a window that shows this session.
@@ -174,7 +186,7 @@ pub fn open_session(host: &HostId, session: &rex_client::SessionId, cx: &mut App
     let memory = WindowMemory {
         host: remembered(host),
         session: Some(session.to_string()),
-        ..WindowMemory::default()
+        ..fresh(cx)
     };
     open(memory, cx);
 }

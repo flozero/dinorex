@@ -1,11 +1,11 @@
 //! What the actions about hosts do. The host is the one of the argument, else the one of the
 //! menu, else the user chooses it.
 
-use super::{HERE, Host, HostId, get, list, named, shared};
+use super::{HERE, Host, HostFilter, HostId, get, list, named, shared};
 use crate::actions::Args;
 use crate::palette::{AddHost, For, HostList};
 use crate::workspace::Workspace;
-use dinorex_ui::{Notice, NoticeKind};
+use dinorex_ui::{Notice, NoticeKind, Settings};
 use gpui::{App, Context, Window};
 use rex_client::{Address, BlockSpec};
 
@@ -123,14 +123,37 @@ pub fn retry(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
 
 /// Leaves only this host in the sidebar, or shows every host again.
 pub fn filter(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
-    if w.one_host {
-        return w.filter_hosts(false, cx);
+    if w.host_filter != HostFilter::All {
+        return w.filter_hosts(HostFilter::All, cx);
     }
     let host = w.host_of_menu().unwrap_or(w.host(cx)).clone();
-    w.on_host(&host, window, cx, |w, _, cx| w.filter_hosts(true, cx));
+    let only = HostFilter::only(&host);
+    w.on_host(&host, window, cx, |w, _, cx| w.filter_hosts(only, cx));
 }
 
-pub fn no_others(_: &Args, _: &Workspace, cx: &App) -> WhyNot {
+pub fn show_all(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    w.filter_hosts(HostFilter::All, cx);
+}
+
+pub fn show_online(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    w.filter_hosts(HostFilter::Online, cx);
+}
+
+/// Shows or hides one host. Without its name, opens the menu to choose.
+pub fn show_one(w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx) {
+    match asked_about(args, w, cx) {
+        Some(host) => {
+            let filter = w.host_filter.toggled(&host, w.host(cx), cx);
+            w.filter_hosts(filter, cx);
+        }
+        None => w.open_filter_menu(None, window, cx),
+    }
+}
+
+pub fn cannot_filter(_: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    if w.is_for_one_tab() || !Settings::get(cx).toolbar_placement.is_sidebar() {
+        return Some("The window has no sidebar.");
+    }
     (!super::has_remote(cx)).then_some("There is only this computer.")
 }
 

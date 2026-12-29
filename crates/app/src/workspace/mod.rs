@@ -33,7 +33,7 @@ use crate::activity::ActivityPopup;
 use crate::core::Core;
 use crate::failure;
 use crate::hints::Hints;
-use crate::hosts::{self, HostId};
+use crate::hosts::{self, HostFilter, HostId};
 use crate::hover_card::HoverCard;
 use crate::keymap::{self, Keys};
 use crate::palette::{Openers, Palette};
@@ -96,7 +96,7 @@ pub struct Workspace {
     /// The sidebar shows the activity in place of the tabs.
     pub(crate) sidebar_activity: bool,
     /// The sidebar leaves out the hosts that the window does not show.
-    pub(crate) one_host: bool,
+    pub(crate) host_filter: HostFilter,
     pub(crate) swipe: Swipe,
     pub(crate) hover_card: HoverCard,
     pub(crate) palette: Option<Palette>,
@@ -212,7 +212,7 @@ impl Workspace {
             activity_popup: None,
             activity_closes: false,
             sidebar_activity: false,
-            one_host: remembered.one_host,
+            host_filter: remembered.host_filter.clone(),
             swipe: Swipe::default(),
             hover_card: HoverCard::default(),
             palette: None,
@@ -727,7 +727,7 @@ impl Workspace {
             tab: self.tab.as_ref().map(ToString::to_string),
             collapsed_sessions: self.collapsed.clone(),
             sidebar_folded: self.folded,
-            one_host: self.one_host,
+            host_filter: self.host_filter.clone(),
             fullscreen: self.fullscreen,
             only_tab: self.only_tab,
             quick: self.quick.is_some(),

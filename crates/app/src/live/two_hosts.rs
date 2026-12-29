@@ -5,11 +5,11 @@ use super::keys::Keyboard;
 use super::*;
 use crate::core::ServerStart;
 use crate::drag::{Carried, Target};
-use crate::hosts::{self, Doubt, HERE, HostId, HostStatus, actions};
+use crate::hosts::{self, Doubt, HERE, HostFilter, HostId, HostStatus, actions};
 use crate::palette::{self, For};
 use crate::quick_terminal;
 use crate::request::Request;
-use dinorex_ui::Access;
+use dinorex_ui::{Access, ToolbarPlacement};
 use serde_json::json;
 use std::os::unix::fs::symlink;
 
@@ -571,21 +571,53 @@ fn a_sign_in_of_a_host_opens_a_port_for_a_moment(cx: &mut TestAppContext) {
 #[gpui::test]
 #[ignore = "needs the rex command"]
 fn the_sidebar_can_leave_out_the_other_hosts(cx: &mut TestAppContext) {
-    let (_lab, mut app, host) = Lab::open(cx);
+    let (lab, mut app, host) = Lab::open(cx);
     let names = |app: &mut TestApp| {
         let shell = app.windows[0].downcast::<Shell>().unwrap();
         let names = |shell: &Shell, cx: &gpui::App| shell.sidebar().read(cx).host_names(cx);
         shell.read_with(app.cx, names).unwrap()
     };
-    assert_eq!(names(&mut app), ["This Computer", "Studio"]);
+    app.change_settings(|settings| settings.toolbar_placement = ToolbarPlacement::Left);
+    let attic = app.add_host("Attic", &lab.here.folder.join("nobody.sock"));
+    app.wait_host(&attic, "the error", HostStatus::can_retry);
+    app.rest_for(2 * dinorex_ui::CALM);
+    app.key(0, "escape");
+    assert_eq!(names(&mut app), ["This Computer", "Studio", "Attic"]);
     app.run(0, "dinorex.sidebar.one_host.toggle");
     assert_eq!(names(&mut app), ["Studio"]);
-    // It follows the window, and does not touch the host that it leaves out.
+    // The one of the window is always there. The host that is left out goes on.
     app.enter(&HERE);
-    assert_eq!(names(&mut app), ["This Computer"]);
-    assert!(app.status(&host).is_connected());
-    app.run(0, "dinorex.sidebar.one_host.toggle");
     assert_eq!(names(&mut app), ["This Computer", "Studio"]);
+    app.enter(&host);
+    app.run(0, "dinorex.sidebar.one_host.toggle");
+    app.run(0, "dinorex.sidebar.hosts.online");
+    assert_eq!(names(&mut app), ["This Computer", "Studio"]);
+
+    // The menu stays open, for one host after the other: `All`, `Online`, then the hosts.
+    app.run(0, "dinorex.sidebar.hosts.choose");
+    app.rest();
+    let press = |app: &mut TestApp, keys: &[&str]| {
+        for key in keys {
+            app.key(0, key);
+        }
+        app.rest();
+    };
+    press(&mut app, &["up", "enter"]);
+    assert_eq!(names(&mut app), ["This Computer", "Studio", "Attic"]);
+    press(&mut app, &["enter", "up", "enter"]);
+    assert_eq!(names(&mut app), ["Studio"]);
+    press(&mut app, &["escape"]);
+    assert_eq!(app.status(&HERE), HostStatus::Connected);
+    // A new window starts with the same ones.
+    app.cx.update(windows::open_one);
+    app.rest();
+    app.windows = app.cx.windows();
+    let last = app.windows.last().unwrap().downcast::<Shell>().unwrap();
+    let filter = |shell: &Shell, cx: &gpui::App| shell.workspace.read(cx).host_filter.clone();
+    assert_eq!(
+        last.read_with(app.cx, filter).unwrap(),
+        HostFilter::only(&host)
+    );
 }
 
 #[gpui::test]

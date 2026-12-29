@@ -1,6 +1,7 @@
 //! Under the list: the filter, and the buttons that add sessions.
 
 use crate::actions::{dispatch, shortcut};
+use crate::hosts;
 use crate::workspace::Workspace;
 use dinorex_ui::{
     Icon, Metrics, Motion, Settings, TextRole, Theme, Tooltip, Typography, icon_button, text_field,
@@ -71,7 +72,7 @@ fn filter(
     // Closed, the icon is the circle itself. Open, it is inside the field.
     let icon = Icon::Filter.view(px(15.)).text_color(surfaces.bar_icon);
     let (hover, key, clear) = (workspace.clone(), workspace.clone(), workspace.clone());
-    let press = workspace.clone();
+    let (press, choose) = (workspace.clone(), workspace.clone());
     div()
         .id("filter")
         .absolute()
@@ -120,6 +121,19 @@ fn filter(
                     .text_role(TextRole::Row)
                     .text_color(surfaces.text)
                     .child(field),
+            )
+        })
+        .when(share > 0. && hosts::has_remote(cx), |filter| {
+            filter.child(
+                icon_button("filter-hosts", Icon::Server)
+                    .sidebar()
+                    .tooltip(Tooltip::new("Choose Hosts"))
+                    .on_click(move |event, window, cx| {
+                        cx.stop_propagation();
+                        choose.update(cx, |workspace, cx| {
+                            workspace.open_filter_menu(Some(event.position()), window, cx)
+                        });
+                    }),
             )
         })
         .when(written, |filter| {

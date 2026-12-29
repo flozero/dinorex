@@ -4,7 +4,7 @@
 use super::floating::Floating;
 use super::{Selection, Workspace};
 use crate::core::Core;
-use crate::hosts::{self, HostId};
+use crate::hosts::{self, HostFilter, HostId};
 use crate::windows;
 use gpui::{App, Context, Entity, Window};
 use rex_client::{SessionId, WindowId};
@@ -62,9 +62,9 @@ impl Workspace {
         }
     }
 
-    /// The sidebar has only the host of the window, or every host again.
-    pub fn filter_hosts(&mut self, one_host: bool, cx: &mut Context<Self>) {
-        self.one_host = one_host;
+    /// Which hosts the sidebar shows, here and in the next windows.
+    pub fn filter_hosts(&mut self, filter: HostFilter, cx: &mut Context<Self>) {
+        self.host_filter = filter;
         self.remember(cx);
         cx.notify();
     }

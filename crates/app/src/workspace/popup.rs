@@ -8,7 +8,8 @@ use crate::look::QuickLook;
 use crate::menu::{Item, Menu};
 use crate::sound::MicrophoneCard;
 use dinorex_term_view::Target;
-use gpui::{AppContext, Context, Entity, Pixels, Point, Window};
+use dinorex_ui::{Metrics, Settings, ToolbarPlacement};
+use gpui::{AppContext, Context, Entity, Pixels, Point, Window, point, px};
 use rex_client::Origin;
 
 const QUESTION: &str = "A question waits for the user.";
@@ -116,6 +117,25 @@ impl Workspace {
         self.target = None;
         self.menu_host = Some(host.clone());
         let items = crate::menu::host_items(host, self, cx);
+        self.open_items(items, position, window, cx);
+    }
+
+    /// Without position: over the foot of the sidebar.
+    pub fn open_filter_menu(
+        &mut self,
+        position: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.menu_host = None;
+        self.target = None;
+        let position = position.unwrap_or_else(|| {
+            let size = window.viewport_size();
+            let right = Settings::get(cx).toolbar_placement == ToolbarPlacement::Right;
+            let foot = size.height - Metrics::get(cx).sidebar_footer;
+            point(if right { size.width } else { px(0.) }, foot)
+        });
+        let items = crate::menu::filter_items(self, cx);
         self.open_items(items, position, window, cx);
     }
 

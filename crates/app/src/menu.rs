@@ -5,7 +5,7 @@ mod sessions;
 
 use crate::actions::{self, Call};
 use crate::files;
-use crate::hosts::{self, HostId};
+use crate::hosts::{self, HostFilter, HostId};
 use crate::keymap::ServerAction;
 use crate::remote;
 use crate::workspace::{Named, Workspace};
@@ -33,6 +33,13 @@ pub enum Item {
         shortcut: Option<SharedString>,
         enabled: bool,
     },
+    /// The menu stays open, to choose several.
+    Tick {
+        call: Call,
+        label: SharedString,
+        ticked: bool,
+        enabled: bool,
+    },
     /// Opens the list of the other sessions beside the menu.
     MoveToSession {
         enabled: bool,
@@ -43,7 +50,9 @@ pub enum Item {
 impl Item {
     fn can_be_chosen(&self) -> bool {
         match self {
-            Self::Action { enabled, .. } | Self::MoveToSession { enabled } => *enabled,
+            Self::Action { enabled, .. }
+            | Self::Tick { enabled, .. }
+            | Self::MoveToSession { enabled } => *enabled,
             Self::Line => false,
         }
     }
@@ -161,9 +170,9 @@ pub fn activity_items(workspace: &Workspace, cx: &App) -> Vec<Item> {
 pub fn host_items(host: &HostId, workspace: &Workspace, cx: &App) -> Vec<Item> {
     let menu = Items { workspace, cx };
     let item = |name, label| menu.item(name, label);
-    let filter = match workspace.one_host {
-        true => "Show All Hosts",
-        false => "Show Only This Host",
+    let filter = match workspace.host_filter {
+        HostFilter::All => "Show Only This Host",
+        _ => "Show All Hosts",
     };
     let mut items = vec![
         item("session.new.on_host", "New Session"),
@@ -191,6 +200,41 @@ pub fn host_items(host: &HostId, workspace: &Workspace, cx: &App) -> Vec<Item> {
         item("dinorex.host.edit", "Edit Host…"),
         item("client.host.remove", "Remove Host…"),
     ]);
+    items
+}
+
+/// The hosts to show in the sidebar.
+pub fn filter_items(workspace: &Workspace, cx: &App) -> Vec<Item> {
+    let (filter, current) = (&workspace.host_filter, workspace.host(cx));
+    let tick = |call: Call, label: SharedString, ticked, enabled| Item::Tick {
+        call,
+        label,
+        ticked,
+        enabled,
+    };
+    let all = *filter == HostFilter::All;
+    let online = *filter == HostFilter::Online;
+    let mut items = vec![
+        tick(
+            "dinorex.sidebar.hosts.all".into(),
+            "All Hosts".into(),
+            all,
+            true,
+        ),
+        tick(
+            "dinorex.sidebar.hosts.online".into(),
+            "Online Hosts".into(),
+            online,
+            true,
+        ),
+        Item::Line,
+    ];
+    items.extend(hosts::list(cx).iter().map(|host| {
+        let call = Call::from("dinorex.sidebar.hosts.choose").with("host", host.id.to_string());
+        let ticked = filter.takes(host, current, cx);
+        // The one of the window always stays.
+        tick(call, host.name(), ticked, host.id != *current)
+    }));
     items
 }
 
@@ -476,6 +520,19 @@ impl Menu {
     pub(super) fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.sessions.chosen().cloned();
         let selected = self.selected.and_then(|index| self.items.get(index));
+        if let Some(Item::Tick {
+            call,
+            enabled: true,
+            ..
+        }) = selected
+        {
+            let call = call.clone();
+            self.items = self.workspace.update(cx, |workspace, cx| {
+                drop(actions::perform(workspace, &call, window, cx));
+                filter_items(workspace, cx)
+            });
+            return cx.notify();
+        }
         let action = match selected {
             Some(Item::Action {
                 call,
@@ -523,11 +580,16 @@ impl Menu {
             Item::Action {
                 label, shortcut, ..
             } => (label.clone(), shortcut.clone()),
+            Item::Tick { label, .. } => (label.clone(), None),
             Item::MoveToSession { .. } => ("Move to Session".into(), None),
         };
         let enabled = item.can_be_chosen();
         let selected = self.selected == Some(index) && enabled;
         let has_list = matches!(item, Item::MoveToSession { .. });
+        let tick = match item {
+            Item::Tick { ticked, .. } => Some(*ticked),
+            _ => None,
+        };
         let list = (has_list && selected && self.sessions.is_open())
             .then(|| self.session_list(self.sessions_are_on_left(window), window, cx));
         line(index, selected, enabled, cx)
@@ -551,6 +613,11 @@ impl Menu {
                     }
                 }),
             )
+            .children(tick.map(|ticked| {
+                let color = line_color(selected, enabled, cx);
+                let mark = ticked.then(|| Icon::Check.view(px(12.)).text_color(color));
+                div().flex_none().w(px(18.)).children(mark)
+            }))
             .child(title)
             .children(shortcut.map(|keys| {
                 let color = line_color(selected, enabled, cx);

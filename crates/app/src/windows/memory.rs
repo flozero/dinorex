@@ -2,7 +2,7 @@
 //! writes: losing this file loses nothing important.
 
 use crate::core::Marks;
-use crate::hosts;
+use crate::hosts::{self, HostFilter};
 use dinorex_ui::{Settings, Stored, ToolbarPlacement, settings, update_settings};
 use gpui::App;
 use serde::{Deserialize, Serialize};
@@ -46,8 +46,7 @@ pub struct WindowMemory {
     pub tab: Option<String>,
     pub collapsed_sessions: BTreeSet<String>,
     pub sidebar_folded: bool,
-    /// The sidebar leaves out the hosts that the window does not show.
-    pub one_host: bool,
+    pub host_filter: HostFilter,
     pub fullscreen: bool,
     /// The window was made for this tab: it shows no other, and has no bar nor sidebar.
     pub only_tab: bool,
