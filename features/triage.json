@@ -2168,7 +2168,7 @@
   "lot": 1,
   "same_as": "log:mac:baf0cd1601",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:33a4eba70f": {
   "lot": "skip",

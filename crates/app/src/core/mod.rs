@@ -105,27 +105,6 @@ impl EventEmitter<Update> for Core {}
 /// What programs tell the user.
 impl EventEmitter<News> for Core {}
 
-#[cfg(test)]
-mod shell_tests {
-    use super::first_program;
-
-    #[test]
-    fn the_program_of_a_line() {
-        for line in ["fish", "fish -l", "exec fish -l"] {
-            assert_eq!(first_program(line), Some("fish"), "{line}");
-        }
-        for line in [
-            "exec -l zsh",
-            "exec -a name fish",
-            "A=1 fish",
-            "'my shell' -l",
-            "",
-        ] {
-            assert_eq!(first_program(line), None, "{line}");
-        }
-    }
-}
-
 /// Runs the line `$2`, or the shell of the user when there is no program `$1`: a mistake in the
 /// settings must not take every terminal away.
 const OR_SHELL: &str = r#"command -v "$1" > /dev/null && exec sh -c "$2"
@@ -508,5 +487,26 @@ impl Core {
     fn key(&self, window: &WindowId) -> SharedString {
         let first = self.first_ids.get(window).unwrap_or(window);
         first.as_str().to_owned().into()
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::first_program;
+
+    #[test]
+    fn the_program_of_a_line() {
+        for line in ["fish", "fish -l", "exec fish -l"] {
+            assert_eq!(first_program(line), Some("fish"), "{line}");
+        }
+        for line in [
+            "exec -l zsh",
+            "exec -a name fish",
+            "A=1 fish",
+            "'my shell' -l",
+            "",
+        ] {
+            assert_eq!(first_program(line), None, "{line}");
+        }
     }
 }
