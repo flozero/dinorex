@@ -2,8 +2,9 @@
 //!
 //! `pointer 1060x650 move 100 20 down move 200 20 up wait 500 right key ctrl+shift+s shot a.png`
 //!
-//! `right` clicks with the right button, `key` presses keys with wtype, `type` writes a word, and
-//! `shot` takes a screenshot at that moment, for animations.
+//! `right` clicks with the right button, `key` presses keys with wtype, `hold` keeps a modifier
+//! down for two seconds, `type` writes a word, and `shot` takes a screenshot at that moment, for
+//! animations.
 //!
 //! It keeps the mouse plugged in until it is stopped, and says "done" when the
 //! moves are over.
@@ -70,6 +71,15 @@ fn main() {
                 pointer.button(time, RIGHT_BUTTON, ButtonState::Released);
             }
             "key" => run("wtype", &key_arguments(&args.next().expect("keys"))),
+            "hold" => {
+                // Two seconds, while the next steps click.
+                let name = args.next().expect("a modifier");
+                let arguments = ["-M", &name, "-s", "2000", "-m", &name];
+                Command::new("wtype")
+                    .args(arguments)
+                    .spawn()
+                    .expect("wtype starts");
+            }
             "type" => run("wtype", &[args.next().expect("a word")]),
             "shot" => run("grim", &[args.next().expect("a file")]),
             "wait" => {
