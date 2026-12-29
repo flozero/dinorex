@@ -1,6 +1,5 @@
 //! The list of sessions that opens under the session button: filter, choose or create.
 
-use crate::actions::Run;
 use crate::workspace::Workspace;
 use dinorex_ui::{
     Elevation, Icon, TextRole, Theme, Tooltip, Typography, fading_text, popup, text_field,
@@ -136,7 +135,7 @@ impl SessionPopup {
                 (shown.then_some(Icon::Check), name.clone(), keys)
             }
             Row::New(None) => {
-                let keys = crate::actions::shortcut("session.new");
+                let keys = crate::actions::shortcut("session.new", cx);
                 (Some(Icon::SessionPlus), "New Session".into(), keys)
             }
             Row::New(Some(name)) => {
@@ -244,13 +243,6 @@ impl Render for SessionPopup {
             .max_h(crate::window_frame::content_size(window).height * 0.7)
             .p(PADDING)
             .capture_key_down(cx.listener(Self::key))
-            .on_action(cx.listener(|this, run: &Run, window, cx| {
-                // The shortcut that opens the list closes it. The others wait.
-                if run.0 == "session.change" {
-                    this.workspace
-                        .update(cx, |workspace, cx| workspace.close_popup(window, cx));
-                }
-            }))
             .child(
                 div()
                     .flex()

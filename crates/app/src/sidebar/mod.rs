@@ -7,7 +7,7 @@ mod mouse;
 mod row_view;
 mod rows;
 
-use crate::actions::{Run, shortcut};
+use crate::actions::{dispatch, shortcut};
 use crate::drag::{drag, zone};
 use crate::reorder::Reorder;
 use crate::window_mover::moves_window;
@@ -47,10 +47,10 @@ impl Sidebar {
         }
     }
 
-    fn header(&self, connected: bool) -> impl IntoElement + use<> {
+    fn header(&self, connected: bool, cx: &gpui::App) -> impl IntoElement + use<> {
         let run = |id: &'static str| {
             move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut gpui::App| {
-                window.dispatch_action(Box::new(Run(id)), cx)
+                dispatch(id, window, cx)
             }
         };
         div()
@@ -61,9 +61,10 @@ impl Sidebar {
                 icon_button("fold", Icon::Sidebar)
                     .sidebar()
                     .tooltip(
-                        Tooltip::new("Toggle Sidebar").shortcut(shortcut("view.toggle_sidebar")),
+                        Tooltip::new("Toggle Sidebar")
+                            .shortcut(shortcut("client.sidebar.toggle", cx)),
                     )
-                    .on_click(run("view.toggle_sidebar")),
+                    .on_click(run("client.sidebar.toggle")),
             )
             .child(
                 div()
@@ -85,8 +86,10 @@ impl Sidebar {
                         icon_button("new-tab", Icon::Plus)
                             .sidebar()
                             .disabled(!connected)
-                            .tooltip(Tooltip::new("New Tab").shortcut(shortcut("tab.new")))
-                            .on_click(run("tab.new")),
+                            .tooltip(
+                                Tooltip::new("New Tab").shortcut(shortcut("client.tab.new", cx)),
+                            )
+                            .on_click(run("client.tab.new")),
                     ),
             )
     }
@@ -134,7 +137,7 @@ impl Render for Sidebar {
                     .h(metrics.sidebar_header)
                     .pt(buttons_y)
                     .px(metrics.sidebar_inset)
-                    .child(self.header(connected)),
+                    .child(self.header(connected, cx)),
             )
             .child(div().flex_1().min_h_0().child(fading_edges(list, fade)))
             .child(footer::footer(&workspace, width, window, cx))

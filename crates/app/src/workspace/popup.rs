@@ -1,11 +1,13 @@
 //! The popup of the window: the list of sessions, a menu, or the question before closing.
 
 use super::{Named, Workspace};
+use crate::actions::{self, Call, NotDone};
 use crate::close_card::CloseCard;
 use crate::menu::{Item, Menu};
 use crate::session_popup::SessionPopup;
 use dinorex_term_view::Target;
 use gpui::{AppContext, Context, Entity, Pixels, Point, Window};
+use rex_client::Origin;
 
 /// A popup stays a little after it is closed, to fade out.
 pub struct OpenPopup {
@@ -91,10 +93,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut items = link.map(crate::menu::link_items).unwrap_or_default();
-        items.extend(crate::menu::EDIT);
+        self.target = Some(pane.clone());
+        let mut items = crate::menu::text_items(link, self, cx);
         items.extend(crate::menu::items(&pane, self, cx));
-        self.target = Some(pane);
         self.open_items(items, position, window, cx);
     }
 
@@ -114,6 +115,20 @@ impl Workspace {
             .collect();
         let menu = cx.new(|cx| Menu::new(workspace, items, others, position, window, cx));
         self.open_popup(Popup::Menu(menu), cx);
+    }
+
+    /// Runs an action about something else than what has the focus.
+    pub fn perform_about(
+        &mut self,
+        about: Option<Named>,
+        call: &Call,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), NotDone> {
+        let before = std::mem::replace(&mut self.target, about);
+        let done = actions::perform_from(Origin::Api, self, call, window, cx);
+        self.target = before;
+        done
     }
 
     /// The action of the menu has run. It may have opened another popup, that stays.

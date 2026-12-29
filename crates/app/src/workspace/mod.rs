@@ -9,29 +9,35 @@ mod arrange;
 mod carry;
 mod close;
 mod filter;
+mod keys;
 mod only_tab;
 mod panes;
 mod placement;
+mod places;
 mod popup;
 mod rename;
 mod selection;
 
 pub use close::Closing;
 pub use filter::{Filter, matches};
+pub use panes::side;
 pub use placement::clamp_sidebar;
 pub use popup::{OpenPopup, Popup};
 pub use rename::Named;
 
-use crate::core::Core;
+use crate::core::{self, Core};
 use crate::failure;
+use crate::keymap::{self, Keys};
 use crate::windows::{self, WindowMemory};
 use carry::Sent;
+use dinorex_term_view::TerminalView;
 use dinorex_ui::{Notice, NoticeArea, Settings, Target, ToolbarPlacement};
-use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Task, Window};
+use gpui::{App, AppContext, Context, Entity, FocusHandle, Pixels, Size, Task, WeakEntity, Window};
 use rename::{Rename, known_tab};
 use rex_client::{BlockId, BlockSpec, Made, Server, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -74,8 +80,12 @@ pub struct Workspace {
     sidebar_is_for_now: bool,
     /// The room for the panes, set when they are drawn.
     pub pane_area: Size<Pixels>,
-    /// A key that must act only once is still down.
-    held: bool,
+    keys: Keys,
+    /// The terminals of the panes that were on screen once.
+    terminals: Vec<WeakEntity<TerminalView>>,
+    /// The mode of the shortcuts keeps the input methods out of the terminals.
+    ignores_text: bool,
+    places: places::Places,
     /// The window it is in.
     id: gpui::WindowId,
     fullscreen: bool,
@@ -93,8 +103,7 @@ impl Workspace {
         cx.observe_in(&core, window, |this, _, window, cx| this.follow(window, cx))
             .detach();
         cx.observe_window_activation(window, |this, window, cx| {
-            // The release of a key goes to the window that is active then.
-            this.held = false;
+            this.stop_sequence(cx);
             if window.is_window_active() {
                 this.come_back(cx);
             }
@@ -106,7 +115,11 @@ impl Workspace {
             this.remember(cx);
         })
         .detach();
-        let shortcut = crate::actions::shortcut("notice.dismiss");
+        cx.observe(&keymap::shared(cx).clone(), |this, _, cx| {
+            this.follow_shortcuts(cx)
+        })
+        .detach();
+        let shortcut = crate::actions::shortcut("client.notice.dismiss", cx);
         let id = window.window_handle().window_id();
         windows::set(id, remembered.clone(), cx);
         let mut this = Self {
@@ -141,7 +154,10 @@ impl Workspace {
             },
             sidebar_is_for_now: false,
             pane_area: Size::default(),
-            held: false,
+            keys: Keys::default(),
+            terminals: Vec::new(),
+            ignores_text: false,
+            places: places::Places::default(),
             id,
             fullscreen: remembered.fullscreen,
             remembered,
@@ -177,11 +193,12 @@ impl Workspace {
         &mut self,
         keyboard: Option<FocusHandle>,
         window: &mut Window,
-        cx: &mut App,
+        cx: &mut Context<Self>,
     ) {
         if self.keyboard == keyboard {
             return;
         }
+        self.stop_sequence(cx);
         let before = std::mem::replace(&mut self.keyboard, keyboard);
         let free = window
             .focused(cx)
@@ -189,15 +206,6 @@ impl Workspace {
         if free {
             self.take_focus(window, cx);
         }
-    }
-
-    /// Notes that a key which must act once is down. True when it was already.
-    pub fn hold_key(&mut self) -> bool {
-        std::mem::replace(&mut self.held, true)
-    }
-
-    pub fn release_key(&mut self) {
-        self.held = false;
     }
 
     pub fn session_id(&self) -> Option<&SessionId> {
@@ -279,9 +287,16 @@ impl Workspace {
         if gone && state.is_connected() {
             let next = self.recent.pop();
             self.session = next.or_else(|| Some(state.sessions.first()?.id.clone()));
+            let folder = self.core.read(cx).folder_to_open.is_some();
             let welcome = self.core.update(cx, |core, _| core.welcome());
-            if self.session.is_none() && welcome {
+            if self.session.is_none() && welcome && !folder {
                 self.new_session(None, cx);
+            }
+        }
+        if state.is_connected() && !self.only_tab {
+            let folder = self.core.update(cx, |core, _| core.folder_to_open.take());
+            if let Some(folder) = folder {
+                self.open_folder(folder, cx);
             }
         }
 
@@ -313,6 +328,7 @@ impl Workspace {
         };
         window.set_window_title(&title);
         self.remember(cx);
+        self.note_place(cx);
         cx.notify();
     }
 
@@ -322,6 +338,7 @@ impl Workspace {
         self.tab = self.tab.take().map(|tab| known_tab(rex, tab));
         self.selection.rename(|tab| known_tab(rex, tab));
         self.target = self.target.take().map(|named| named.known(rex));
+        self.places.know(rex);
         if let Some(rename) = &mut self.rename {
             rename.what = rename.what.clone().known(rex);
         }
@@ -427,8 +444,23 @@ impl Workspace {
 
     /// Creates a session and shows it.
     pub fn new_session(&mut self, name: Option<String>, cx: &mut Context<Self>) {
+        self.create_session(name, &core::shell(), cx);
+    }
+
+    /// Opens a tab in this folder, in the session on screen or in a new one.
+    pub fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        let shell = core::shell().in_folder(&folder.to_string_lossy());
+        match self.session.clone() {
+            Some(session) => self
+                .core
+                .update(cx, |core, cx| core.open_tab(&session, &shell, cx)),
+            None => self.create_session(None, &shell, cx),
+        }
+    }
+
+    fn create_session(&mut self, name: Option<String>, shell: &BlockSpec, cx: &mut Context<Self>) {
         let rex = self.core.read(cx).rex().clone();
-        let created = rex.create_session(name.as_deref(), &BlockSpec::shell());
+        let created = rex.create_session(name.as_deref(), shell);
         cx.spawn(async move |this, cx| match created.await {
             // It fails only when the window has closed.
             Ok(id) => drop(this.update(cx, |this, cx| this.await_place(id, None, cx))),

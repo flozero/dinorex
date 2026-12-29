@@ -1,6 +1,6 @@
 //! The main window: the tabs in a bar or in a sidebar, and the panes.
 
-use crate::actions::handle_actions;
+use crate::actions::RunCall;
 use crate::bar::TabBar;
 use crate::core::Core;
 use crate::drag;
@@ -246,7 +246,7 @@ impl Shell {
         let placement = Settings::get(cx).toolbar_placement;
         let workspace = self.workspace.clone();
         let tooltip = Tooltip::new("Toggle Sidebar")
-            .shortcut(crate::actions::shortcut("view.toggle_sidebar"));
+            .shortcut(crate::actions::shortcut("client.sidebar.toggle", cx));
         let button = icon_button("unfold", Icon::Sidebar)
             .sidebar()
             .tooltip(tooltip)
@@ -401,9 +401,13 @@ impl Render for Shell {
             .children(drag::layer(&self.workspace, window, cx))
             .capture_key_down(cx.listener(Self::escape));
         let focus = self.workspace.read(cx).focus_handle().clone();
-        let content = self
-            .workspace
-            .update(cx, |_, cx| handle_actions(content, cx));
+        let content = self.workspace.update(cx, |_, cx| {
+            content
+                .capture_key_down(cx.listener(Workspace::key_down))
+                .on_action(cx.listener(|workspace, RunCall(call), window, cx| {
+                    workspace.run_call(call, window, cx)
+                }))
+        });
         window_frame(content.track_focus(&focus), window, cx)
     }
 }

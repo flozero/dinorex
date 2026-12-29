@@ -43,12 +43,14 @@ fn is_gone(error: &Error) -> bool {
     matches!(error, Error::Unknown(_)) || error.code() == Some("not_found")
 }
 
-/// Errors start with a small letter and have no point at the end.
+/// Errors start with a small letter and have no point at the end. After its first line, an error of
+/// Lua says where it was.
 pub fn sentence(error: impl ToString) -> String {
     let text = error.to_string();
+    let text = text.lines().next().unwrap_or_default();
     let mut letters = text.chars();
     let Some(first) = letters.next() else {
-        return text;
+        return String::new();
     };
     let end = if text.ends_with('.') { "" } else { "." };
     format!("{}{}{end}", first.to_uppercase(), letters.as_str())
@@ -83,5 +85,6 @@ mod tests {
         assert_eq!(stopped, "The Rex server is not running.");
         assert_eq!(sentence("done."), "Done.");
         assert_eq!(sentence(""), "");
+        assert_eq!(sentence("no such key\nstack traceback:"), "No such key.");
     }
 }

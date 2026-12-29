@@ -1,0 +1,393 @@
+//! Shortcuts: what each key does.
+//!
+//! The app gives its actions and its default shortcuts to the server, which merges them with
+//! `init.lua` and with the file of the app. [`Shortcuts`] keeps the result, and asks again when
+//! something has changed. Before the first answer, and with a server too old to merge, the
+//! defaults and the file of the app are used.
+//!
+//! - `defaults.rs`: the default shortcuts.
+//! - `mac.rs`: what the Command key of a Mac means here.
+//! - `own_file.rs`: the file of the app.
+//! - `merged.rs`: the result.
+//! - `press.rs` and `engine.rs`: from a key of the keyboard to a shortcut.
+//!
+//! The recorder of shortcuts uses [`Shortcuts::set`], [`Shortcuts::remove`] and
+//! [`Shortcuts::reset`].
+
+mod defaults;
+mod engine;
+mod key;
+mod mac;
+mod merged;
+mod own_file;
+mod press;
+mod server_key;
+
+pub use engine::{Keys, Situation, Step};
+pub use key::{Key, Name};
+pub use merged::{Binding, Keymap};
+pub use own_file::path as own_path;
+pub use press::Press;
+
+use crate::actions::{self, Call};
+use crate::core::Core;
+use dinorex_ui::{Notice, NoticeKind};
+use futures::StreamExt;
+use gpui::{App, AppContext, Context, Entity, Global, Task};
+use merged::{DEFAULT, MAC, Merged, or_default};
+use own_file::Own;
+use rex_client::{Server, Update};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The notice about mistakes in the shortcuts.
+pub const TOPIC: &str = "shortcuts";
+
+pub struct Shortcuts {
+    core: Entity<Core>,
+    keymap: Arc<Keymap>,
+    server_actions: Vec<ServerAction>,
+    diagnostics: Vec<Diagnostic>,
+    config: Config,
+    /// The file of the app, and what is wrong in it.
+    path: Option<PathBuf>,
+    own: Own,
+    mistake: Option<String>,
+    /// The server that knows our actions. Each connection makes a new one.
+    server: Option<Arc<Server>>,
+    /// What the last notice was about.
+    told: Vec<Diagnostic>,
+    asking: Option<Task<()>>,
+}
+
+/// An action of `init.lua` or of a kind of block.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ServerAction {
+    pub name: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub kind: String,
+    /// Empty for the ones that are only for scripts.
+    #[serde(default, deserialize_with = "or_default")]
+    pub title: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub description: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub category: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub keywords: String,
+    /// The JSON Schema of its arguments.
+    pub args: Option<Value>,
+    #[serde(default, deserialize_with = "or_default")]
+    pub repeats: bool,
+}
+
+impl ServerAction {
+    /// The kind of block that has this action. `None` for one of `init.lua`.
+    pub fn block_type(&self) -> Option<&str> {
+        let (block_type, _) = self.name.rsplit_once('.')?;
+        (self.kind == "block").then_some(block_type)
+    }
+}
+
+/// Something wrong in the shortcuts.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Diagnostic {
+    /// `error`, or `warning` for what may be meant.
+    #[serde(default, deserialize_with = "or_default")]
+    pub severity: String,
+    pub message: String,
+    /// `init.lua:12`.
+    #[serde(default, deserialize_with = "or_default")]
+    pub source: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+struct Config {
+    path: Option<PathBuf>,
+    hash: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Answer {
+    #[serde(flatten)]
+    merged: Merged,
+    #[serde(default, deserialize_with = "or_default")]
+    actions: Vec<ServerAction>,
+    #[serde(default, deserialize_with = "or_default")]
+    diagnostics: Vec<Diagnostic>,
+    #[serde(default, deserialize_with = "or_default")]
+    config: Config,
+}
+
+struct Shared(Entity<Shortcuts>);
+
+impl Global for Shared {}
+
+/// The shortcuts in use. [`start`] must come before.
+pub fn get(cx: &App) -> &Shortcuts {
+    shared(cx).read(cx)
+}
+
+/// To observe them, or to change them.
+pub fn shared(cx: &App) -> &Entity<Shortcuts> {
+    &cx.global::<Shared>().0
+}
+
+/// `path`: the file of the app.
+pub fn start(core: &Entity<Core>, path: Option<PathBuf>, cx: &mut App) {
+    let core = core.clone();
+    let shortcuts = cx.new(|cx| Shortcuts::new(core, path, cx));
+    cx.set_global(Shared(shortcuts));
+}
+
+impl Shortcuts {
+    fn new(core: Entity<Core>, path: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&core, |this, _, cx| this.follow_connection(cx))
+            .detach();
+        cx.subscribe(&core, |this, _, update: &Update, cx| match update {
+            Update::KeymapChanged { hash } if hash.is_none() || *hash != this.config.hash => {
+                this.ask(cx)
+            }
+            _ => {}
+        })
+        .detach();
+        let mut this = Self {
+            core,
+            keymap: Arc::new(Keymap::defaults()),
+            server_actions: Vec::new(),
+            diagnostics: Vec::new(),
+            config: Config::default(),
+            path,
+            own: Own::default(),
+            mistake: None,
+            server: None,
+            told: Vec::new(),
+            asking: None,
+        };
+        this.watch(cx);
+        this.read_own(cx);
+        this
+    }
+
+    pub fn keymap(&self) -> &Arc<Keymap> {
+        &self.keymap
+    }
+
+    /// What `init.lua` and the blocks add to our actions. Those without title are for scripts.
+    #[allow(dead_code, reason = "the palette and the hints come later")]
+    pub fn server_actions(&self) -> &[ServerAction] {
+        &self.server_actions
+    }
+
+    pub fn server_action(&self, name: &str) -> Option<&ServerAction> {
+        self.server_actions
+            .iter()
+            .find(|action| action.name == name)
+    }
+
+    /// The path of `init.lua`, on the machine of the server.
+    pub fn config_path(&self) -> Option<&PathBuf> {
+        self.config.path.as_ref()
+    }
+
+    /// Everything that is wrong, the warnings too.
+    pub fn diagnostics(&self) -> Vec<Diagnostic> {
+        let mistake = self.mistake.iter().map(|mistake| Diagnostic {
+            severity: "error".to_owned(),
+            message: mistake.clone(),
+            source: "shortcuts.json".to_owned(),
+        });
+        mistake.chain(self.diagnostics.iter().cloned()).collect()
+    }
+
+    pub fn has_errors(&self) -> bool {
+        !self.told.is_empty()
+    }
+
+    fn errors(&self) -> Vec<Diagnostic> {
+        let mut errors = self.diagnostics();
+        errors.retain(|diagnostic| diagnostic.severity == "error");
+        errors
+    }
+
+    fn follow_connection(&mut self, cx: &mut Context<Self>) {
+        let state = self.core.read(cx).state();
+        let Some(server) = state.server.clone().filter(|_| state.is_connected()) else {
+            return;
+        };
+        let is_known = self
+            .server
+            .as_ref()
+            .is_some_and(|known| Arc::ptr_eq(known, &server));
+        if !is_known {
+            self.server = Some(server);
+            self.ask(cx);
+        }
+    }
+
+    /// Asks the server for the merged shortcuts. A newer question takes the place of this one.
+    fn ask(&mut self, cx: &mut Context<Self>) {
+        let answer = self.core.read(cx).rex().call("client.keymap", self.offer());
+        self.asking = Some(cx.spawn(async move |this, cx| {
+            let answer = match answer.await {
+                Ok(answer) => serde_json::from_value::<Answer>(answer).map_err(|e| e.to_string()),
+                // Without connection there is nothing to use instead: the next one asks again.
+                Err(error) if error.code().is_none() => return,
+                Err(error) => Err(error.to_string()),
+            };
+            // It fails only when the app is closing.
+            let _ = this.update(cx, |this, cx| this.take(answer, cx));
+        }));
+    }
+
+    fn take(&mut self, answer: Result<Answer, String>, cx: &mut Context<Self>) {
+        match answer {
+            Ok(answer) => {
+                self.keymap = Arc::new(answer.merged.into());
+                self.server_actions = answer.actions;
+                self.server_actions.retain(|action| action.kind != "client");
+                self.diagnostics = answer.diagnostics;
+                self.config = answer.config;
+            }
+            // A server from before `client.keymap`.
+            Err(error) => {
+                eprintln!("dinorex: the server does not merge the shortcuts: {error}");
+                self.keymap = Arc::new(Merged::without_server(&self.own).into());
+            }
+        }
+        self.tell(cx);
+        // The tooltips show shortcuts.
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    /// Our actions, our default shortcuts and the ones of our file.
+    fn offer(&self) -> Value {
+        let layer = |name: &str, key: fn(&defaults::Default) -> Option<&'static str>| {
+            let binding = |row: &defaults::Default| {
+                let Call { name, args } = row.call();
+                Some(json!({
+                    "keys": own_file::spelled(key(row)?), "action": name.as_ref(), "args": args,
+                }))
+            };
+            let bindings: Vec<_> = defaults::DEFAULTS.iter().filter_map(binding).collect();
+            json!({"name": name, "bindings": bindings})
+        };
+        json!({
+            "actions": actions::offered(),
+            "server_actions": "all",
+            "defaults": [layer(MAC, |row| row.mac), layer(DEFAULT, |row| Some(row.keys))],
+            "overrides": [self.own.layer()],
+        })
+    }
+
+    /// One notice for all the errors, when they are new.
+    fn tell(&mut self, cx: &mut Context<Self>) {
+        let errors = self.errors();
+        if errors == self.told {
+            return;
+        }
+        if let [first, others @ ..] = &errors[..] {
+            let more = match others.len() {
+                0 => String::new(),
+                count => format!(" And {count} more."),
+            };
+            let detail = format!("{}: {}{more}", first.source, sentence(&first.message));
+            let notice = Notice::new(NoticeKind::Error, "Mistake in Shortcuts")
+                .detail(detail)
+                .about(TOPIC);
+            crate::shell::notify(notice, cx);
+        }
+        self.told = errors;
+    }
+
+    fn watch(&self, cx: &mut Context<Self>) {
+        let Some(path) = &self.path else { return };
+        let mut changes = match own_file::watch(path) {
+            Ok(changes) => changes,
+            Err(error) => return eprintln!("dinorex: {} is not watched: {error}", path.display()),
+        };
+        cx.spawn(async move |this, cx| {
+            while changes.next().await.is_some() {
+                if this.update(cx, |this, cx| this.read_own(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// With a mistake in the file, the shortcuts stay as they were.
+    fn read_own(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = &self.path else { return };
+        let read = Own::read(path);
+        self.mistake = read.as_ref().err().cloned();
+        match read {
+            Ok(own) if own != self.own => {
+                self.own = own;
+                self.own_changed(cx);
+            }
+            _ => self.tell(cx),
+        }
+    }
+
+    fn own_changed(&mut self, cx: &mut Context<Self>) {
+        if self.config == Config::default() {
+            self.keymap = Arc::new(Merged::without_server(&self.own).into());
+            cx.notify();
+        }
+        self.ask(cx);
+    }
+}
+
+/// For the recorder of shortcuts. The error is a sentence for the user.
+#[allow(dead_code, reason = "the recorder comes later")]
+impl Shortcuts {
+    /// These keys run this from now on. The other shortcuts of the action stay.
+    pub fn set(
+        &mut self,
+        keys: &[Key],
+        call: &Call,
+        mode: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.change_own(|own| own.set(keys, call, mode), cx)
+    }
+
+    /// Takes a shortcut away, also a default one and one of `init.lua`.
+    pub fn remove(&mut self, binding: &Binding, cx: &mut Context<Self>) -> Result<(), String> {
+        self.change_own(|own| own.remove(binding), cx)
+    }
+
+    /// Forgets what the user has changed for this action.
+    pub fn reset(&mut self, action: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        self.change_own(|own| own.reset(action), cx)
+    }
+
+    fn change_own(
+        &mut self,
+        change: impl FnOnce(&mut Own),
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let path = self
+            .path
+            .as_ref()
+            .ok_or("There is no file for shortcuts.")?;
+        // It can have changed a moment ago.
+        let own = Own::read(path);
+        let mut own = own.map_err(|error| format!("shortcuts.json has a mistake. {error}"))?;
+        change(&mut own);
+        own.write(path)
+            .map_err(|error| format!("shortcuts.json is not saved: {error}."))?;
+        self.own = own;
+        self.mistake = None;
+        self.own_changed(cx);
+        Ok(())
+    }
+}
+
+fn sentence(message: &str) -> String {
+    crate::failure::sentence(message)
+}

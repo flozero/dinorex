@@ -1,8 +1,9 @@
-//! The menu of a tab, of a session or of a pane. Its lines are actions of the list in `actions.rs`.
+//! The menu of a tab, of a session or of a pane. Its lines are actions of `actions/list.rs`, or of
+//! the kind of block.
 
 mod sessions;
 
-use crate::actions::{self, Run};
+use crate::actions::{self, Call};
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::Target;
 use dinorex_ui::{Elevation, Icon, Settings, TextRole, Theme, Typography, popup};
@@ -17,7 +18,9 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Item {
     Action {
-        id: &'static str,
+        name: &'static str,
+        /// It can be shorter than the title of the action: the menu says what it is about.
+        label: &'static str,
         enabled: bool,
     },
     /// Opens the list of the other sessions beside the menu.
@@ -36,113 +39,126 @@ impl Item {
     }
 }
 
-const fn item(id: &'static str, enabled: bool) -> Item {
-    Item::Action { id, enabled }
+/// The lines of a menu. The workspace must know what the menu is about already.
+struct Items<'a> {
+    workspace: &'a Workspace,
+    cx: &'a App,
 }
 
-/// The first lines of the menu of a terminal.
-pub const EDIT: [Item; 3] = [
-    item("terminal.copy", true),
-    item("terminal.paste", true),
-    Item::Line,
-];
-
-/// They come before, when the menu opens on a link.
-pub fn link_items(target: &Target) -> Vec<Item> {
-    let mut items = vec![
-        item("terminal.open_link", true),
-        item("terminal.copy_link", true),
-    ];
-    if let Target::File { .. } = target {
-        items.push(item("terminal.reveal_link", true));
+impl Items<'_> {
+    fn item(&self, name: &'static str, label: &'static str) -> Item {
+        let call = Call::from(name);
+        Item::Action {
+            name,
+            label,
+            enabled: actions::why_not(&call, self.workspace, self.cx).is_none(),
+        }
     }
+}
+
+/// The first lines of the menu of a terminal. The link is the one under the pointer.
+pub fn text_items(link: Option<&Target>, workspace: &Workspace, cx: &App) -> Vec<Item> {
+    let menu = Items { workspace, cx };
+    let mut items = Vec::new();
+    if let Some(link) = link {
+        items.push(menu.item("dinorex.link.open", "Open Link"));
+        items.push(menu.item("dinorex.link.copy", "Copy Link"));
+        if let Target::File { .. } = link {
+            items.push(menu.item("dinorex.link.reveal", "Show in File Manager"));
+        }
+        items.push(Item::Line);
+    }
+    items.push(menu.item("pane.copy", "Copy"));
+    items.push(menu.item("pane.paste", "Paste"));
     items.push(Item::Line);
     items
 }
 
-/// The menu of this tab, session or pane, without what makes no sense now.
+/// The menu of this tab, session or pane.
 pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
-    let state = workspace.core().read(cx).state().clone();
-    let session = about.session();
-    let tabs = state
-        .session(session)
-        .map_or(0, |session| session.windows.len());
-    let sessions = state.sessions.len();
-    let place = state.sessions.iter().position(|other| other.id == *session);
-    let sidebar = Settings::get(cx).toolbar_placement.is_sidebar();
+    let menu = Items { workspace, cx };
+    let item = |name, label| menu.item(name, label);
     match about {
-        Named::Pane(_, block) => {
-            let session = state.session(session);
-            let tab = session.and_then(|session| session.window_of(block));
-            let several = tab.is_some_and(|tab| tab.blocks().count() > 1);
-            let zoomed = tab.is_some_and(|tab| tab.tiled_zoomed_block.as_ref() == Some(block));
-            let zoom = if zoomed { "pane.restore" } else { "pane.zoom" };
+        Named::Pane(session, block) => {
+            let session = workspace.find(session, cx);
+            let tab = session
+                .as_ref()
+                .and_then(|session| session.window_of(block));
+            let is_zoomed = tab.is_some_and(|tab| tab.tiled_zoomed_block.as_ref() == Some(block));
+            let zoom = match is_zoomed {
+                true => "Restore Pane",
+                false => "Zoom Pane",
+            };
             vec![
-                item("pane.rename", true),
-                item("pane.clear", true),
-                item("pane.reset", true),
+                item("pane.rename", "Rename Pane"),
+                item("com.superlogical.terminal.clear", "Clear Terminal"),
+                item("com.superlogical.terminal.reset", "Reset Terminal"),
                 Item::Line,
-                item("pane.split.right", true),
-                item("pane.split.down", true),
+                item("pane.split.right", "Split Right"),
+                item("pane.split.down", "Split Down"),
                 Item::Line,
-                item("pane.float", false),
-                item(zoom, several),
-                item("pane.to_new_tab", several && !workspace.is_for_one_tab()),
+                // Floating windows come later.
+                Item::Action {
+                    name: "",
+                    label: "Float Pane",
+                    enabled: false,
+                },
+                item("pane.zoom", zoom),
+                item("pane.move_to_new_tab", "Move Pane to New Tab"),
                 Item::Line,
-                item("pane.close", true),
+                item("pane.close", "Close Pane"),
             ]
         }
         Named::Tab(_, tab) if workspace.is_elsewhere(tab, cx) => vec![
-            item("tab.go_to_window", true),
-            item("tab.restore", true),
+            item("dinorex.tab.go_to_window", "Go to Window"),
+            item("dinorex.tab.restore", "Restore Tab"),
             Item::Line,
-            item("tab.rename", true),
-            item("tab.move_backward", tabs > 1),
-            item("tab.move_forward", tabs > 1),
+            item("client.tab.rename", "Rename Tab"),
+            item("client.tab.move.backward", "Move Tab Backward"),
+            item("client.tab.move.forward", "Move Tab Forward"),
             Item::Line,
-            item("tab.close", true),
+            item("client.tab.close", "Close Tab"),
         ],
         Named::Tab(..) => vec![
-            item("tab.new", true),
-            item("tab.rename", true),
+            item("client.tab.new", "New Tab"),
+            item("client.tab.rename", "Rename Tab"),
             Item::Line,
-            item("tab.move_backward", tabs > 1),
-            item("tab.move_forward", tabs > 1),
+            item("client.tab.move.backward", "Move Tab Backward"),
+            item("client.tab.move.forward", "Move Tab Forward"),
             Item::MoveToSession {
-                enabled: sessions > 1,
+                enabled: {
+                    let next = Call::from("client.tab.move_to_next_session");
+                    actions::why_not(&next, workspace, cx).is_none()
+                },
             },
-            item("tab.merge", workspace.tabs_to_merge(cx).is_some()),
-            item("tab.to_new_window", true),
+            item("dinorex.tab.merge", "Move into Current Tab"),
+            item("client.tab.move_to_new_window", "Move Tab to New Window"),
             Item::Line,
-            item("tab.close", true),
-            item("tab.close_others", tabs > 1),
+            item("client.tab.close", "Close Tab"),
+            item("client.tab.close_others", "Close Other Tabs"),
         ],
-        Named::Session(_) => {
+        Named::Session(session) => {
             let mut items = vec![
-                item("tab.new", true),
-                item("session.new", true),
-                item("session.rename", true),
+                item("client.tab.new", "New Tab"),
+                item("session.new", "New Session"),
+                item("session.rename", "Rename Session"),
                 Item::Line,
-                item("session.move_up", place.is_some_and(|place| place > 0)),
-                item(
-                    "session.move_down",
-                    place.is_some_and(|place| place + 1 < sessions),
-                ),
+                item("dinorex.session.move_up", "Move Session Up"),
+                item("dinorex.session.move_down", "Move Session Down"),
                 Item::Line,
             ];
-            if sidebar {
-                let fold = match workspace.is_collapsed(session) {
-                    true => "session.expand",
-                    false => "session.collapse",
-                };
+            if Settings::get(cx).toolbar_placement.is_sidebar() {
                 items.extend([
-                    item(fold, true),
-                    item("session.collapse_others", sessions > 1),
-                    item("session.expand_all", sessions > 1),
+                    match workspace.is_collapsed(session) {
+                        true => item("session.expand", "Expand Session"),
+                        false => item("session.collapse", "Collapse Session"),
+                    },
+                    item("session.collapse_others", "Collapse Other Sessions"),
+                    item("dinorex.session.expand_all", "Expand All Sessions"),
                     Item::Line,
                 ]);
             }
-            items.push(item("session.close", true));
+            items.push(item("session.close", "Close Session"));
             items
         }
     }
@@ -244,7 +260,11 @@ impl Menu {
         let session = self.sessions.chosen().cloned();
         let selected = self.selected.and_then(|index| self.items.get(index));
         let action = match selected {
-            Some(Item::Action { id, enabled: true }) => Some(actions::find(id).run),
+            Some(Item::Action {
+                name,
+                enabled: true,
+                ..
+            }) => Some(Call::from(*name)),
             _ => None,
         };
         if self.is_on_sessions() && session.is_none() {
@@ -255,7 +275,8 @@ impl Menu {
             // The action is about the tab of the menu, so it runs before the menu forgets it.
             match (session, action) {
                 (Some(session), _) => workspace.send_tabs_to(&session, cx),
-                (None, Some(run)) => run(workspace, window, cx),
+                // What it needs was there when the menu opened. If it has gone, nothing happens.
+                (None, Some(call)) => drop(actions::perform(workspace, &call, window, cx)),
                 (None, None) => return,
             }
             workspace.close_menu(window, cx);
@@ -272,7 +293,7 @@ impl Menu {
                     .bg(Theme::get(cx).surfaces.popup_divider)
                     .into_any_element();
             }
-            Item::Action { id, .. } => actions::find(id).title,
+            Item::Action { label, .. } => label,
             Item::MoveToSession { .. } => "Move to Session",
         };
         let enabled = item.can_be_chosen();
@@ -377,7 +398,6 @@ impl Render for Menu {
             .id("menu")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
-            .on_action(|_: &Run, _, cx| cx.stop_propagation())
             .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
                 // A key also ends the hover, and it may be the one that selects a line.
                 if !hovered && !this.sessions.is_open() && !window.last_input_was_keyboard() {
@@ -400,7 +420,8 @@ mod tests {
     #[test]
     fn arrows_skip_lines_and_what_is_disabled() {
         let item = |enabled| Item::Action {
-            id: "tab.new",
+            name: "client.tab.new",
+            label: "New Tab",
             enabled,
         };
         let items = [item(true), Item::Line, item(false), item(true)];

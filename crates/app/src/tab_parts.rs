@@ -95,7 +95,7 @@ pub fn close_button(id: ElementId, size: Pixels, color: Hsla, cx: &App) -> State
         .hover(|button| button.bg(hover))
         .tooltip(
             Tooltip::new("Close Tab")
-                .shortcut(crate::actions::shortcut("tab.close"))
+                .shortcut(crate::actions::shortcut("client.tab.close", cx))
                 .build(),
         )
         .child(Icon::Close.view(px(10.)).text_color(color))

@@ -66,15 +66,12 @@ impl Workspace {
         }
     }
 
-    /// Goes to a tab by its place on screen. The ninth is the last one, however many there are.
-    pub fn go_to_place(&mut self, number: usize, cx: &mut Context<Self>) {
-        let tabs = self.tabs_on_screen(cx);
-        let found = match number {
-            9 => tabs.last(),
-            _ => tabs.get(number.wrapping_sub(1)),
-        };
-        if let Some((session, tab)) = found {
-            self.go_to(session, tab, cx);
+    /// The tab at this place on screen: the first is 1, and the last is -1.
+    pub fn tab_at(&self, place: i64, cx: &App) -> Option<(SessionId, WindowId)> {
+        let mut tabs = self.tabs_on_screen(cx).into_iter();
+        match place {
+            -1 => tabs.next_back(),
+            _ => tabs.nth(usize::try_from(place).ok()?.checked_sub(1)?),
         }
     }
 
@@ -161,18 +158,17 @@ impl Workspace {
         self.send_tabs_to(&to, cx);
     }
 
-    /// Collapses every session but the current one in the sidebar, or opens them all.
-    pub fn collapse_others(&mut self, collapsed: bool, cx: &mut Context<Self>) {
-        let current = self.current_session();
+    /// Collapses every session but this one in the sidebar, or opens them all.
+    pub fn collapse_others(
+        &mut self,
+        kept: Option<&SessionId>,
+        collapsed: bool,
+        cx: &mut Context<Self>,
+    ) {
         let sessions = self.core.read(cx).state().sessions.clone();
-        for session in sessions
-            .iter()
-            .filter(|session| Some(&session.id) != current.as_ref())
-        {
-            self.set_collapsed(&session.id, collapsed, cx);
-        }
-        if let Some(current) = current {
-            self.set_collapsed(&current, false, cx);
+        for session in sessions.iter() {
+            let is_kept = Some(&session.id) == kept;
+            self.set_collapsed(&session.id, collapsed && !is_kept, cx);
         }
     }
 }

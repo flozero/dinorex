@@ -89,7 +89,7 @@ pub fn empty_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
         let workspace = workspace.read(cx);
         let run = |label, action, kind| {
             button(label, kind, cx).on_click(move |_: &ClickEvent, window, cx| {
-                window.dispatch_action(Box::new(crate::actions::Run(action)), cx)
+                crate::actions::dispatch(action, window, cx)
             })
         };
         let is_elsewhere = |tab| workspace.is_elsewhere(tab, cx);
@@ -98,17 +98,26 @@ pub fn empty_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
             return message(Icon::Float, "Open in Another Window", text.into(), cx)
                 .child(
                     buttons()
-                        .child(run("Go to Window", "tab.go_to_window", PillKind::Main))
+                        .child(run(
+                            "Go to Window",
+                            "dinorex.tab.go_to_window",
+                            PillKind::Main,
+                        ))
                         .child(run(
                             "Restore to This Window",
-                            "tab.restore",
+                            "dinorex.tab.restore",
                             PillKind::Quiet,
                         )),
                 )
                 .into_any_element();
         }
         let (title, text, label, action) = match workspace.session(cx) {
-            Some(_) => ("No Tab", "This session is empty.", "New Tab", "tab.new"),
+            Some(_) => (
+                "No Tab",
+                "This session is empty.",
+                "New Tab",
+                "client.tab.new",
+            ),
             None => (
                 "No Session",
                 "Sessions keep your terminals running.",

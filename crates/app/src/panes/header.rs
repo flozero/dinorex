@@ -10,7 +10,8 @@ use dinorex_ui::{
     fading_text, icon_button, text_field_colored,
 };
 use gpui::{
-    AnyElement, Context, Entity, MouseButton, MouseDownEvent, Pixels, Window, div, prelude::*, px,
+    AnyElement, App, Context, Entity, MouseButton, MouseDownEvent, Pixels, SharedString, Window,
+    div, prelude::*, px,
 };
 use gpui_base::motion::transition;
 use rex_client::{BlockId, SessionId, Toward};
@@ -71,6 +72,7 @@ impl PaneHeader {
     fn button(
         &self,
         id: &'static str,
+        shortcut: Option<SharedString>,
         icon: Icon,
         label: &'static str,
         run: fn(&mut Workspace, &SessionId, &BlockId, &mut Window, &mut Context<Workspace>),
@@ -79,7 +81,7 @@ impl PaneHeader {
         let (session, block) = (self.look.session.clone(), self.look.block.clone());
         icon_button(id, icon)
             .pane_header()
-            .tooltip(Tooltip::new(label).shortcut(shortcut(id)))
+            .tooltip(Tooltip::new(label).shortcut(shortcut))
             .on_click(move |_, window, cx| {
                 workspace.update(cx, |workspace, cx| {
                     run(workspace, &session, &block, window, cx)
@@ -87,10 +89,11 @@ impl PaneHeader {
             })
     }
 
-    fn buttons(&self) -> Vec<IconButton> {
+    fn buttons(&self, cx: &App) -> Vec<IconButton> {
         let zoom = |icon, label| {
             self.button(
                 "pane.zoom",
+                shortcut("pane.zoom", cx),
                 icon,
                 label,
                 |workspace, session, block, _, cx| workspace.toggle_zoom(session, block, cx),
@@ -100,6 +103,7 @@ impl PaneHeader {
         let close = self
             .button(
                 "pane.close",
+                shortcut("pane.close", cx),
                 Icon::Close,
                 "Close Pane",
                 |workspace, session, block, window, cx| {
@@ -113,6 +117,7 @@ impl PaneHeader {
         vec![
             self.button(
                 "pane.split.right",
+                shortcut("pane.split.right", cx),
                 Icon::SplitRight,
                 "Split Right",
                 |workspace, session, block, _, cx| {
@@ -121,14 +126,21 @@ impl PaneHeader {
             ),
             self.button(
                 "pane.split.down",
+                shortcut("pane.split.down", cx),
                 Icon::SplitDown,
                 "Split Down",
                 |workspace, session, block, _, cx| {
                     workspace.split(session, block, Toward::Down, cx)
                 },
             ),
-            self.button("pane.float", Icon::Float, "Float Pane", |_, _, _, _, _| {})
-                .disabled(true),
+            self.button(
+                "pane.float",
+                None,
+                Icon::Float,
+                "Float Pane",
+                |_, _, _, _, _| {},
+            )
+            .disabled(true),
             zoom(Icon::Zoom, "Zoom Pane"),
             close,
         ]
@@ -230,7 +242,7 @@ impl Render for PaneHeader {
                     .gap(px(2.))
                     .relative()
                     .opacity(buttons_shown)
-                    .children(self.buttons())
+                    .children(self.buttons(cx))
                     // The button that closes is the last one.
                     .children(asked.map(|target| {
                         let place = div().absolute().right_0().size(px(22.));

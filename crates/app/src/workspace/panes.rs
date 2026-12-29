@@ -1,14 +1,10 @@
 //! What the user does to the panes of the tab on screen.
 
 use super::{Named, Workspace};
-use crate::failure;
 use crate::panes::{Places, split_around};
 use dinorex_ui::Metrics;
 use gpui::{App, ClipboardItem, Context};
 use rex_client::{Anchor, BlockId, Direction, NewSplit, Rect, SessionId, Side, SplitId, Toward};
-
-/// How far a key moves a divider, as a share of its split.
-const RESIZE_STEP: f32 = 0.05;
 
 impl Workspace {
     /// The pane an action is about: the one of the open menu, else the focused one.
@@ -90,10 +86,11 @@ impl Workspace {
         }
     }
 
-    pub fn focus_toward(&mut self, toward: Toward, cx: &mut Context<Self>) {
+    /// `wrap`: past the edge comes the pane at the other end.
+    pub fn focus_toward(&mut self, toward: Toward, wrap: bool, cx: &mut Context<Self>) {
         if let Some(session) = self.session.clone() {
             self.core.update(cx, |core, cx| {
-                let _ = core.try_act(cx, |rex| rex.focus_toward(&session, toward, true));
+                let _ = core.try_act(cx, |rex| rex.focus_toward(&session, toward, wrap));
             });
         }
     }
@@ -179,62 +176,35 @@ impl Workspace {
         });
     }
 
-    /// Empties the screen and the scrollback. Only the line of the prompt stays.
-    pub fn clear_pane(&mut self, session: &SessionId, block: &BlockId, cx: &mut Context<Self>) {
-        self.call_pane(session, block, "clear", cx);
-    }
-
-    /// Clears the terminal and its modes, when a program has left it in a bad state.
-    pub fn reset_pane(&mut self, session: &SessionId, block: &BlockId, cx: &mut Context<Self>) {
-        self.call_pane(session, block, "reset", cx);
-    }
-
-    fn call_pane(
-        &self,
-        session: &SessionId,
-        block: &BlockId,
-        method: &'static str,
-        cx: &mut Context<Self>,
-    ) {
-        let rex = self.core.read(cx).rex();
-        let call = rex.call_block(session, block, method, serde_json::json!({}));
-        cx.spawn(async move |_, cx| {
-            if let Err(error) = call.await {
-                cx.update(|cx| failure::tell(&error, cx));
-            }
-        })
-        .detach();
-    }
-
     pub fn copy_pane_id(&self, block: &BlockId, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(block.to_string()));
     }
 
-    /// Moves the nearest divider around the focused pane that way.
-    pub fn resize_pane(&mut self, toward: Toward, cx: &mut Context<Self>) {
-        let Some(session) = self.session(cx) else {
+    /// Moves the nearest divider around the current pane that way, by this share of its split.
+    pub fn resize_pane(&mut self, toward: Toward, share: f32, cx: &mut Context<Self>) {
+        let Some((session, block)) = self.current_pane(cx) else {
             return;
         };
-        let Some(tab) = self.tab(&session) else {
-            return;
-        };
-        let layout = tab.tiled().and_then(|layer| layer.layout.as_ref());
-        let (Some(layout), Some(block), None) = (layout, &tab.focused_block, &tab.zoomed_block)
-        else {
+        let found = self.find(&session, cx);
+        let tab = found.as_ref().and_then(|session| session.window_of(&block));
+        let Some(layout) = tab.and_then(|tab| tab.tiled()?.layout.as_ref()) else {
             return;
         };
         let (direction, side) = side(toward);
-        let Some(split) = split_around(layout, block, direction) else {
+        let Some(split) = split_around(layout, &block, direction) else {
             return;
         };
-        let step = match side {
-            Side::Before => -RESIZE_STEP,
-            Side::After => RESIZE_STEP,
+        let share = match side {
+            Side::Before => -share,
+            Side::After => share,
         };
         let places = Places::new(layout, self.pane_area, Metrics::get(cx).into());
         let mut dividers = places.dividers.iter();
         if let Some(divider) = dividers.find(|divider| divider.split == split.id) {
-            self.set_ratio(&split.id, divider.moved_by(step), cx);
+            let ratio = divider.moved_by(share);
+            self.core.update(cx, |core, cx| {
+                core.set_ratio(&session, &split.id, ratio, cx)
+            });
         }
     }
 
@@ -248,10 +218,13 @@ impl Workspace {
 
     /// Gives every pane of the tab its even share, the moved dividers included.
     pub fn balance(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = self.session(cx) else {
+        let pane = self.current_pane(cx);
+        let Some((session, block)) =
+            pane.and_then(|(session, block)| Some((self.find(&session, cx)?, block)))
+        else {
             return;
         };
-        if let Some(tab) = self.tab(&session) {
+        if let Some(tab) = session.window_of(&block) {
             self.core
                 .update(cx, |core, cx| core.balance(&session.id, tab, cx));
         }
@@ -270,7 +243,7 @@ impl Workspace {
 }
 
 /// The split that puts something on that side.
-pub(super) fn side(toward: Toward) -> (Direction, Side) {
+pub fn side(toward: Toward) -> (Direction, Side) {
     match toward {
         Toward::Left => (Direction::Horizontal, Side::Before),
         Toward::Right => (Direction::Horizontal, Side::After),

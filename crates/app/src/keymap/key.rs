@@ -1,0 +1,333 @@
+//! One key of a shortcut, as `init.lua` and the server write it: `ctrl+shift+]`.
+//!
+//! The character is the one without Shift, on the layout of the user. `[KeyD]` is a place on the
+//! keyboard, whatever its character.
+
+use std::fmt;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Mods {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    /// The Command key of a Mac, or the Super key.
+    pub cmd: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Name {
+    Char(char),
+    /// A key without character, by one of `NAMES`.
+    Named(&'static str),
+    /// A place, by the name that Rex gives it: `key_d`.
+    Place(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Key {
+    pub mods: Mods,
+    pub name: Name,
+}
+
+/// The keys without character, by the names of the server, then what people read.
+const NAMES: [(&str, &str); 23] = [
+    ("enter", "Enter"),
+    ("esc", "Esc"),
+    ("tab", "Tab"),
+    ("space", "Space"),
+    ("backspace", "Backspace"),
+    ("delete", "Delete"),
+    ("insert", "Insert"),
+    ("home", "Home"),
+    ("end", "End"),
+    ("pageup", "Page Up"),
+    ("pagedown", "Page Down"),
+    ("left", "Left"),
+    ("right", "Right"),
+    ("up", "Up"),
+    ("down", "Down"),
+    ("caps_lock", "Caps Lock"),
+    ("context_menu", "Menu"),
+    ("print_screen", "Print Screen"),
+    ("browser_back", "Back"),
+    ("browser_forward", "Forward"),
+    ("copy", "Copy"),
+    ("cut", "Cut"),
+    ("paste", "Paste"),
+];
+
+const FUNCTION_KEYS: [&str; 24] = [
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "f13", "f14", "f15",
+    "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24",
+];
+
+/// The signs of a US keyboard, by place.
+const SIGNS: [(&str, char); 11] = [
+    ("minus", '-'),
+    ("equal", '='),
+    ("bracket_left", '['),
+    ("bracket_right", ']'),
+    ("backslash", '\\'),
+    ("semicolon", ';'),
+    ("quote", '\''),
+    ("backquote", '`'),
+    ("comma", ','),
+    ("period", '.'),
+    ("slash", '/'),
+];
+
+/// A key without character.
+pub fn named(name: &str) -> Option<Name> {
+    let name = match name {
+        "escape" => "esc",
+        "return" => "enter",
+        _ => name,
+    };
+    let known = NAMES.iter().map(|(known, _)| *known).chain(FUNCTION_KEYS);
+    known
+        .into_iter()
+        .find(|known| *known == name)
+        .map(Name::Named)
+}
+
+/// What this place types on a US keyboard.
+pub fn us_character(place: &str) -> Option<char> {
+    let after = |start: &str| place.strip_prefix(start)?.chars().next();
+    let sign = SIGNS.iter().find(|(name, _)| *name == place);
+    let sign = sign.map(|(_, sign)| *sign);
+    after("key_").or_else(|| after("digit_")).or(sign)
+}
+
+/// The place of this character on a US keyboard.
+pub fn us_place(character: char) -> Option<String> {
+    let sign = SIGNS.iter().find(|(_, sign)| *sign == character);
+    match character {
+        'a'..='z' => Some(format!("key_{character}")),
+        '0'..='9' => Some(format!("digit_{character}")),
+        _ => sign.map(|(name, _)| (*name).to_owned()),
+    }
+}
+
+impl Key {
+    /// `None` for a key this version does not know.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim().to_lowercase();
+        // `ctrl++` is the plus key.
+        let (mods, name) = match text.strip_suffix('+') {
+            Some(mods) => (mods.strip_suffix('+').unwrap_or(mods), "+"),
+            None => text.rsplit_once('+').unwrap_or(("", &text)),
+        };
+        let mut key = Self {
+            mods: Mods::default(),
+            name: parse_name(name)?,
+        };
+        for part in mods.split('+').filter(|part| !part.is_empty()) {
+            match part.trim() {
+                "ctrl" | "control" => key.mods.ctrl = true,
+                "alt" | "opt" | "option" => key.mods.alt = true,
+                "shift" => key.mods.shift = true,
+                "cmd" | "command" | "super" | "meta" | "win" => key.mods.cmd = true,
+                _ => return None,
+            }
+        }
+        Some(key)
+    }
+
+    /// `ctrl+b>c` is two keys, pressed one after the other.
+    pub fn parse_all(text: &str) -> Option<Vec<Self>> {
+        // `>` can also be the last key.
+        let mut parts = vec![String::new()];
+        for part in text.split_inclusive('>') {
+            let last = parts.last_mut().expect("there is always one");
+            match part.strip_suffix('>') {
+                Some("") => last.push('>'),
+                Some(key) if key.ends_with('+') => last.push_str(part),
+                Some(key) => {
+                    last.push_str(key);
+                    parts.push(String::new());
+                }
+                None => last.push_str(part),
+            }
+        }
+        parts.iter().map(|part| Self::parse(part)).collect()
+    }
+
+    /// As people read it: `Ctrl+Shift+Page Up`.
+    pub fn readable(&self) -> String {
+        let name = match &self.name {
+            Name::Char(character) => character.to_uppercase().to_string(),
+            Name::Named(name) => {
+                let known = NAMES.iter().find(|(known, _)| known == name);
+                known.map_or_else(|| name.to_uppercase(), |(_, text)| (*text).to_owned())
+            }
+            Name::Place(place) => match us_character(place) {
+                Some(character) => character.to_uppercase().to_string(),
+                None => place.replace('_', " "),
+            },
+        };
+        let mods = [
+            (self.mods.ctrl, "Ctrl+"),
+            (self.mods.alt, "Alt+"),
+            (self.mods.shift, "Shift+"),
+            (self.mods.cmd, "Super+"),
+        ];
+        let mods = mods.iter().filter(|(on, _)| *on).map(|(_, name)| *name);
+        mods.collect::<String>() + &name
+    }
+
+    pub fn is_plain_escape(&self) -> bool {
+        self.mods == Mods::default() && self.name == Name::Named("esc")
+    }
+}
+
+/// What people read for keys pressed one after the other.
+pub fn readable(keys: &[Key]) -> String {
+    let keys: Vec<_> = keys.iter().map(Key::readable).collect();
+    keys.join(" ")
+}
+
+fn parse_name(name: &str) -> Option<Name> {
+    if let Some(code) = name.strip_prefix('[')
+        && let Some(code) = code.strip_suffix(']')
+    {
+        return place(code).map(Name::Place);
+    }
+    let mut characters = name.chars();
+    match (characters.next(), characters.next()) {
+        (Some(character), None) => Some(Name::Char(character)),
+        _ => named(name),
+    }
+}
+
+/// `KeyD`, in small letters, is `key_d` for Rex.
+fn place(code: &str) -> Option<String> {
+    const OTHERS: [&str; 26] = [
+        "enter",
+        "escape",
+        "tab",
+        "space",
+        "backspace",
+        "delete",
+        "insert",
+        "home",
+        "end",
+        "page_up",
+        "page_down",
+        "arrow_left",
+        "arrow_right",
+        "arrow_up",
+        "arrow_down",
+        "caps_lock",
+        "context_menu",
+        "print_screen",
+        "intl_backslash",
+        "numpad_enter",
+        "numpad_add",
+        "numpad_subtract",
+        "numpad_multiply",
+        "numpad_divide",
+        "numpad_decimal",
+        "numpad_equal",
+    ];
+    if let Some(letter) = code.strip_prefix("key") {
+        return us_place(letter.chars().next().filter(char::is_ascii_lowercase)?);
+    }
+    for (start, name) in [("digit", "digit_"), ("numpad", "numpad_")] {
+        if let Some(digit) = code.strip_prefix(start).filter(|digit| is_digit(digit)) {
+            return Some(format!("{name}{digit}"));
+        }
+    }
+    let signs = SIGNS.iter().map(|(name, _)| *name);
+    let mut places = signs.chain(OTHERS).chain(FUNCTION_KEYS);
+    let found = places.find(|name| name.replace('_', "") == code);
+    found.map(str::to_owned)
+}
+
+fn is_digit(text: &str) -> bool {
+    text.len() == 1 && text.starts_with(|digit: char| digit.is_ascii_digit())
+}
+
+/// The spelling of the server. It must match exactly to remove a shortcut.
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mods = [
+            (self.mods.ctrl, "ctrl+"),
+            (self.mods.alt, "alt+"),
+            (self.mods.shift, "shift+"),
+            (self.mods.cmd, "cmd+"),
+        ];
+        for (_, name) in mods.iter().filter(|(on, _)| *on) {
+            f.write_str(name)?;
+        }
+        match &self.name {
+            Name::Char(character) => write!(f, "{character}"),
+            Name::Named(name) => f.write_str(name),
+            Name::Place(place) => {
+                let words = place.split('_');
+                let capital = |word: &str| word[..1].to_uppercase() + &word[1..];
+                write!(f, "[{}]", words.map(capital).collect::<String>())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(text: &str) -> Key {
+        Key::parse(text).unwrap_or_else(|| panic!("{text} is not read"))
+    }
+
+    #[test]
+    fn a_key_has_one_spelling() {
+        let same = [
+            ("Shift+CTRL+D", "ctrl+shift+d"),
+            ("option+super+[KeyK]", "alt+cmd+[KeyK]"),
+            ("control+escape", "ctrl+esc"),
+            ("ctrl++", "ctrl++"),
+            ("+", "+"),
+            ("cmd+[Digit1]", "cmd+[Digit1]"),
+            ("[ArrowLeft]", "[ArrowLeft]"),
+            ("ctrl+[", "ctrl+["),
+            ("shift+F12", "shift+f12"),
+            ("ctrl+PageUp", "ctrl+pageup"),
+        ];
+        for (written, spelling) in same {
+            assert_eq!(key(written).to_string(), spelling);
+        }
+    }
+
+    #[test]
+    fn unknown_keys_are_not_read() {
+        for text in ["", "hyper+a", "ctrl+hoem", "[KeyÉ]", "[Bogus]", "ctrl+f25"] {
+            assert_eq!(Key::parse(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn sequences_are_cut_at_each_arrow() {
+        let keys = |text| Key::parse_all(text).unwrap().len();
+        assert_eq!(keys("ctrl+b>shift+5"), 2);
+        assert_eq!(keys("ctrl+x>ctrl+k>s"), 3);
+        assert_eq!(keys("ctrl+>"), 1);
+        assert_eq!(keys("ctrl+b>>"), 2);
+    }
+
+    #[test]
+    fn people_read_names() {
+        assert_eq!(key("ctrl+shift+pageup").readable(), "Ctrl+Shift+Page Up");
+        assert_eq!(key("ctrl+shift+[Digit1]").readable(), "Ctrl+Shift+1");
+        assert_eq!(key("alt+t").readable(), "Alt+T");
+        let sequence = Key::parse_all("ctrl+b>c").unwrap();
+        assert_eq!(readable(&sequence), "Ctrl+B C");
+    }
+
+    #[test]
+    fn places_of_a_us_keyboard_are_known() {
+        assert_eq!(us_character("bracket_left"), Some('['));
+        assert_eq!(us_character("digit_7"), Some('7'));
+        assert_eq!(us_character("enter"), None);
+        assert_eq!(us_place('/').as_deref(), Some("slash"));
+    }
+}

@@ -1,14 +1,18 @@
 //! The command line.
 
 use dinorex_ui::{ColorScheme, ToolbarPlacement};
+use std::path::PathBuf;
 
-pub const USAGE: &str = "usage: dinorex [--light | --dark] [--tabs above|below|left|right]";
+pub const USAGE: &str =
+    "usage: dinorex [--light | --dark] [--tabs above|below|left|right] [FOLDER]";
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Options {
     pub color_scheme: ColorScheme,
     /// Where the tabs go. Without it, they stay where they were the last time.
     pub tabs: Option<ToolbarPlacement>,
+    /// Opens a new tab there, also when dinorex is already running.
+    pub folder: Option<PathBuf>,
 }
 
 impl Options {
@@ -24,7 +28,13 @@ impl Options {
                     let known = placement(&place);
                     options.tabs = Some(known.ok_or(format!("unknown place {place:?} for tabs"))?);
                 }
-                _ => return Err(format!("unknown option {arg}")),
+                _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
+                _ => {
+                    // The app that opens it can run in another folder.
+                    let folder = std::fs::canonicalize(&arg).ok();
+                    let folder = folder.filter(|folder| folder.is_dir());
+                    options.folder = Some(folder.ok_or(format!("{arg} is not a folder"))?);
+                }
             }
         }
         Ok(options)
@@ -69,5 +79,7 @@ mod tests {
         let options = parse(&["--tabs", "right"]).unwrap();
         assert_eq!(options.tabs, Some(ToolbarPlacement::Right));
         assert!(parse(&["--tabs"]).is_err());
+        assert_eq!(parse(&["/"]).unwrap().folder, Some(PathBuf::from("/")));
+        assert!(parse(&["/no/such/folder"]).is_err());
     }
 }

@@ -171,7 +171,9 @@ impl Workspace {
     pub fn cancel_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.asking = None;
         if self.close_card().is_some() {
+            let target = self.target.take();
             self.close_popup(window, cx);
+            self.target = target;
         }
     }
 

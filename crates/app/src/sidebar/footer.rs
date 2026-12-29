@@ -1,6 +1,6 @@
 //! Under the list: the filter, and the buttons that add sessions.
 
-use crate::actions::{Run, shortcut};
+use crate::actions::{dispatch, shortcut};
 use crate::workspace::Workspace;
 use dinorex_ui::{
     Icon, Metrics, Motion, Settings, TextRole, Theme, Tooltip, Typography, icon_button, text_field,
@@ -33,10 +33,8 @@ pub fn footer(
                 .child(
                     icon_button("new-session", Icon::SessionPlus)
                         .sidebar()
-                        .tooltip(Tooltip::new("New Session").shortcut(shortcut("session.new")))
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(Box::new(Run("session.new")), cx)
-                        }),
+                        .tooltip(Tooltip::new("New Session").shortcut(shortcut("session.new", cx)))
+                        .on_click(|_, window, cx| dispatch("session.new", window, cx)),
                 )
                 .child(
                     icon_button("add-host", Icon::HostPlus)

@@ -1,0 +1,322 @@
+//! What the actions of the list do, when it takes more than a line, and why some cannot act.
+
+use super::Args;
+use crate::core::Core;
+use crate::failure;
+use crate::keymap::{self, Key};
+use crate::panes::split_around;
+use crate::workspace::{Named, Workspace, side};
+use dinorex_ui::{Notice, NoticeKind, Settings};
+use gpui::{App, ClipboardItem, Context, Focusable, Window};
+use rex_client::{BlockId, Input, KeyAction, SessionId, Toward};
+use serde_json::json;
+
+type Cx<'a, 'b> = &'a mut Context<'b, Workspace>;
+type WhyNot = Option<&'static str>;
+
+// App
+
+pub fn restart_server(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    let core = w.core().clone();
+    if !core.read(cx).state().is_connected() {
+        return core.update(cx, |core, cx| core.ask_restart(true, cx));
+    }
+    let restart = move |_: &mut Window, cx: &mut App| core.update(cx, Core::restart_server);
+    let notice = Notice::new(NoticeKind::Warning, "Restart the Rex Server?")
+        .detail("Every program running in your sessions will stop.")
+        .button("Restart", restart)
+        .about("restart");
+    w.notify(notice, cx);
+}
+
+/// The system opens it: a file or a program must not start that way.
+pub fn no_address(args: &Args, _: &Workspace, _: &App) -> WhyNot {
+    const KINDS: [&str; 3] = ["http://", "https://", "mailto:"];
+    let url = args.text("url").unwrap_or_default().to_lowercase();
+    let is_address = KINDS.iter().any(|kind| url.starts_with(kind));
+    (!is_address).then_some("Only web and mail addresses can be opened.")
+}
+
+pub fn open_url(_: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    if let Some(url) = args.text("url") {
+        cx.open_url(url);
+    }
+}
+
+pub fn copy_version(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    let state = w.core().read(cx).state();
+    let server = state.server.as_ref();
+    let server = server.map_or("not connected".to_owned(), |server| {
+        server.api_revision.to_string()
+    });
+    let text = format!(
+        "dinorex {}\nRex API {}\nRex server API {server}",
+        env!("CARGO_PKG_VERSION"),
+        rex_client::API_REVISION,
+    );
+    cx.write_to_clipboard(ClipboardItem::new_string(text));
+}
+
+pub fn no_config(cx: &App) -> WhyNot {
+    let path = keymap::get(cx).config_path();
+    path.is_none()
+        .then_some("The server did not say where it is.")
+}
+
+pub fn copy_config_path(_: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    if let Some(path) = keymap::get(cx).config_path() {
+        let path = path.display().to_string();
+        cx.write_to_clipboard(ClipboardItem::new_string(path));
+    }
+}
+
+/// The server tells every app that the shortcuts have changed.
+pub fn reload_config(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    let rex = w.core().read(cx).rex();
+    let reload = rex.call("server.config_reload", json!({}));
+    cx.spawn(async move |_, cx| {
+        if let Err(error) = reload.await {
+            cx.update(|cx| failure::tell(&error, cx));
+        }
+    })
+    .detach();
+}
+
+// Sessions
+
+/// The session of the arguments, else the current one.
+fn session(w: &Workspace, args: &Args) -> Option<SessionId> {
+    let named = args.text("session_id").map(SessionId::new);
+    named.or_else(|| w.current_session())
+}
+
+pub fn no_such_session(args: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    let session = args.text("session_id").map(SessionId::new)?;
+    let Some(session) = w.find(&session, cx) else {
+        return Some("There is no such session.");
+    };
+    let mut tabs = session.windows.iter();
+    let tab = args.text("window_id")?;
+    let is_there = tabs.any(|other| other.id.as_str() == tab);
+    (!is_there).then_some("There is no such tab in the session.")
+}
+
+pub fn select_session(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    let Some(session) = session(w, args) else {
+        return;
+    };
+    match args.text("window_id") {
+        Some(tab) => w.go_to(&session, &rex_client::WindowId::new(tab), cx),
+        None => w.show_session(&session, cx),
+    }
+}
+
+/// With a bar, only the session button shows the name, and only for the session on screen.
+pub fn rename_session(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    let Some(session) = w.current_session() else {
+        return;
+    };
+    if !Settings::get(cx).toolbar_placement.is_sidebar() {
+        w.show_session(&session, cx);
+    }
+    w.start_rename(Named::Session(session), window, cx);
+}
+
+pub fn collapse(w: &mut Workspace, args: &Args, collapsed: bool, cx: Cx) {
+    if let Some(session) = session(w, args) {
+        w.set_collapsed(&session, collapsed, cx);
+    }
+}
+
+pub fn collapse_others(w: &mut Workspace, args: &Args, collapsed: bool, cx: Cx) {
+    let session = session(w, args);
+    w.collapse_others(session.as_ref(), collapsed, cx);
+}
+
+pub fn no_room_for_session(w: &Workspace, forward: bool, cx: &App) -> WhyNot {
+    let sessions = &w.core().read(cx).state().sessions;
+    let (end, why_not) = match forward {
+        true => (sessions.last(), "It is already the last session."),
+        false => (sessions.first(), "It is already the first session."),
+    };
+    let current = w.current_session();
+    (end.map(|end| &end.id) == current.as_ref()).then_some(why_not)
+}
+
+// Tabs
+
+pub fn new_tab(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    match w.current_session() {
+        Some(session) => w.new_tab(&session, cx),
+        None => w.new_session(None, cx),
+    }
+}
+
+pub fn rename_tab(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    if let Some((session, tab)) = w.current_tab(cx) {
+        w.start_rename(Named::Tab(session, tab), window, cx);
+    }
+}
+
+pub fn no_such_tab(args: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    let found = w.tab_at(args.whole("index")?, cx);
+    found.is_none().then_some("There is no such tab.")
+}
+
+pub fn go_to_tab(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    let index = args.whole("index");
+    if let Some((session, tab)) = index.and_then(|index| w.tab_at(index, cx)) {
+        w.go_to(&session, &tab, cx);
+    }
+}
+
+pub fn is_forward(args: &Args) -> bool {
+    args.text("direction") == Some("forward")
+}
+
+pub fn nothing_to_merge(_: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    let is_none = w.tabs_to_merge(cx).is_none();
+    is_none.then_some("There is no other tab to move.")
+}
+
+pub fn not_elsewhere(_: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    let is_here = |(_, tab)| !w.is_elsewhere(&tab, cx);
+    let is_here = w.current_tab(cx).is_some_and(is_here);
+    is_here.then_some("The tab is not in another window.")
+}
+
+// Panes
+
+/// Without a side, cuts the longer one.
+pub fn split(w: &mut Workspace, toward: Option<Toward>, cx: Cx) {
+    w.with_pane(cx, |w, session, block, cx| match toward {
+        Some(toward) => w.split(session, block, toward, cx),
+        None => w.split_best_fit(session, block, cx),
+    });
+}
+
+pub fn focus(w: &mut Workspace, args: &Args, cx: Cx) {
+    if let Some(toward) = args.direction() {
+        w.focus_toward(toward, args.yes("wrap").unwrap_or(true), cx);
+    }
+}
+
+/// For Focus Pane, that goes around at the edge unless it is told not to.
+pub fn no_way_to_go(args: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    match args.yes("wrap") {
+        Some(false) => no_neighbour(args, w, cx),
+        _ => None,
+    }
+}
+
+pub fn no_neighbour(args: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    let (session, block) = w.current_pane(cx)?;
+    let session = w.find(&session, cx)?;
+    let neighbour = session
+        .window_of(&block)?
+        .neighbour(&block, args.direction()?);
+    neighbour
+        .is_none()
+        .then_some("There is no pane on that side.")
+}
+
+pub fn no_place(w: &Workspace, forward: bool, cx: &App) -> WhyNot {
+    w.next_place(forward, cx)
+        .is_none()
+        .then_some("There is nowhere to go back or forward to.")
+}
+
+pub fn move_pane(w: &mut Workspace, toward: Option<Toward>, cx: Cx) {
+    w.with_pane(cx, |w, session, block, cx| {
+        if let Some(toward) = toward {
+            w.move_pane(session, block, toward, cx);
+        }
+    });
+}
+
+pub fn swap_pane(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    w.with_pane(cx, |w, session, block, cx| {
+        if let Some(toward) = args.direction() {
+            w.swap_pane(session, block, toward, cx);
+        }
+    });
+}
+
+pub fn no_divider(args: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    let (session, block) = w.current_pane(cx)?;
+    let session = w.find(&session, cx)?;
+    let layout = session.window_of(&block)?.tiled()?.layout.as_ref()?;
+    let (direction, _) = side(args.direction()?);
+    let split = split_around(layout, &block, direction);
+    split.is_none().then_some("No divider can move that way.")
+}
+
+/// The amount is a percentage of the split.
+pub fn resize(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    const USUAL: f64 = 5.;
+    if let Some(toward) = args.direction() {
+        let amount = args.number("amount").unwrap_or(USUAL);
+        w.resize_pane(toward, amount as f32 / 100., cx);
+    }
+}
+
+pub fn rename_pane(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    w.with_pane(cx, |w, session, block, cx| {
+        let pane = Named::Pane(session.clone(), block.clone());
+        w.start_rename(pane, window, cx);
+    });
+}
+
+pub fn unknown_key(args: &Args, _: &Workspace, _: &App) -> WhyNot {
+    let key = Key::parse(args.text("key")?);
+    key.is_none().then_some("There is no such key.")
+}
+
+/// The program gets the key, whatever shortcut it is.
+pub fn send_key(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    let Some(key) = args.text("key").and_then(Key::parse) else {
+        return;
+    };
+    w.with_pane(cx, |w, session: &SessionId, block: &BlockId, cx| {
+        w.core().clone().update(cx, |core, cx| {
+            for action in [KeyAction::Press, KeyAction::Release] {
+                let key = Input::Key(key.for_server(action));
+                core.act(cx, |rex| rex.input(session, block, &key));
+            }
+        });
+    });
+}
+
+/// Runs an action of the terminal view on the current pane.
+pub fn to_terminal(w: &Workspace, action: &dyn gpui::Action, window: &mut Window, cx: Cx) {
+    if let Some(terminal) = w.terminal(cx) {
+        let focus = terminal.focus_handle(cx);
+        focus.dispatch_action(action, window, cx);
+    }
+}
+
+pub fn scroll_pages(w: &Workspace, pages: f64, cx: Cx) {
+    if let Some(terminal) = w.terminal(cx) {
+        terminal.update(cx, |terminal, cx| terminal.scroll_pages(pages, cx));
+    }
+}
+
+pub fn scroll_lines(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    if let (Some(terminal), Some(count)) = (w.terminal(cx), args.whole("count")) {
+        terminal.update(cx, |terminal, cx| terminal.scroll_lines(count as f64, cx));
+    }
+}
+
+// Modes
+
+pub fn no_such_mode(args: &Args, _: &Workspace, cx: &App) -> WhyNot {
+    let mode = keymap::get(cx).keymap().mode(args.text("name")?);
+    mode.is_none().then_some("There is no such mode.")
+}
+
+pub fn enter_mode(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
+    let once = args.yes("once").unwrap_or(false);
+    if let Some(name) = args.text("name") {
+        w.change_keys(cx, |keys| keys.enter(name, once));
+    }
+}

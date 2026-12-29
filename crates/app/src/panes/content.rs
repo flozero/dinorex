@@ -102,6 +102,8 @@ impl PaneContent {
             Ok(terminal) => {
                 let events = cx.subscribe_in(&terminal, window, Self::terminal_event);
                 self._terminal_events = Some(events);
+                self.workspace
+                    .update(cx, |workspace, cx| workspace.add_terminal(&terminal, cx));
                 self.terminal = Some(terminal);
                 self.tell_terminal(window, cx);
             }
@@ -157,6 +159,9 @@ impl PaneContent {
                 self.workspace
                     .update(cx, |workspace, cx| workspace.notify(notice, cx));
             }
+            TerminalEvent::Written => self
+                .workspace
+                .update(cx, |workspace, cx| workspace.stop_sequence(cx)),
             TerminalEvent::PasteFailed(error) => crate::failure::tell(error, cx),
             // Titles, bells and ends of programs are in the state of the core.
             _ => {}

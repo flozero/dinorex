@@ -8,11 +8,14 @@ mod drag;
 mod failure;
 mod gpu;
 mod instance;
+mod keymap;
 #[cfg(test)]
 mod live;
 mod menu;
 mod options;
 mod panes;
+mod prompts;
+mod remote;
 mod rename_field;
 mod reorder;
 mod server_view;
@@ -30,6 +33,8 @@ use dinorex_ui::{Assets, Settings};
 use gpui::{App, AsyncApp};
 use instance::{Instance, Launches};
 use options::Options;
+use shell::Shell;
+use std::path::PathBuf;
 use windows::Memory;
 
 fn main() {
@@ -41,7 +46,7 @@ fn main() {
         }
     };
     gpu::skip_absent_drivers();
-    match instance::claim() {
+    match instance::claim(options.folder.as_deref()) {
         Instance::AlreadyRunning => println!("dinorex is already running."),
         Instance::First(launches) => start(options, launches),
     }
@@ -63,17 +68,22 @@ fn start(options: Options, launches: Launches) {
         };
         dinorex_ui::init(settings, cx);
         dinorex_term_view::init(cx);
-        open(remembered, cx);
+        open(remembered, options.folder, cx);
         cx.spawn(async move |cx| follow_launches(launches, cx).await)
             .detach();
     });
 }
 
-fn open(memory: Memory, cx: &mut App) {
-    actions::bind_keys(cx);
+fn open(memory: Memory, folder: Option<PathBuf>, cx: &mut App) {
     drag::init(cx);
     match Core::start(rex_client::Options::default(), cx) {
-        Ok(core) => windows::restore(core, memory, cx),
+        Ok(core) => {
+            core.update(cx, |core, _| core.folder_to_open = folder);
+            keymap::start(&core, keymap::own_path(), cx);
+            remote::start(&core, cx);
+            prompts::start(&core, cx);
+            windows::restore(core, memory, cx)
+        }
         Err(error) => {
             eprintln!("dinorex: {error}");
             std::process::exit(1);
@@ -81,13 +91,23 @@ fn open(memory: Memory, cx: &mut App) {
     }
 }
 
-/// Launching dinorex again shows the window used last.
+/// Launching dinorex again shows the window used last, with a new tab when a folder is given.
 async fn follow_launches(mut launches: Launches, cx: &mut AsyncApp) {
     while let Some(launch) = launches.next().await {
         cx.update(|cx| {
             let window = windows::last(cx);
-            let shown =
-                window.map(|window| window.update(cx, |_, window, _| window.activate_window()));
+            let folder = launch.folder.clone();
+            let window = window.and_then(|window| window.downcast::<Shell>());
+            let shown = window.map(|window| {
+                window.update(cx, |shell, window, cx| {
+                    window.activate_window();
+                    if let Some(folder) = folder {
+                        shell
+                            .workspace
+                            .update(cx, |workspace, cx| workspace.open_folder(folder, cx));
+                    }
+                })
+            });
             // Without a window the app is stopping: the other one takes its place.
             if let Some(Ok(())) = shown {
                 launch.answer();

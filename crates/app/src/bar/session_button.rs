@@ -99,7 +99,7 @@ pub fn session_button(
     }
     let (click, menu) = (workspace.clone(), workspace.clone());
     let tooltip =
-        Tooltip::new("Change Session").shortcut(crate::actions::shortcut("session.change"));
+        Tooltip::new("Change Session").shortcut(crate::actions::shortcut("session.switch", cx));
     button
         .when(!open, |button| button.tooltip(tooltip.build()))
         .on_click(move |_, window, cx| {

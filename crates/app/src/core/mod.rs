@@ -29,7 +29,7 @@ use rex_client::{
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 /// The server may still be bringing something back when the time for it is over.
@@ -56,6 +56,8 @@ pub struct Core {
     server_start: ServerStart,
     /// Whether the app had its chance to open a first session by itself.
     welcomed: bool,
+    /// The folder of the command line, until a window opens a tab there.
+    pub folder_to_open: Option<PathBuf>,
 }
 
 /// Things that were closed together.
@@ -79,6 +81,18 @@ pub enum ServerStart {
 /// Everything but `Update::Changed`, which is a plain notification of the entity.
 impl EventEmitter<Update> for Core {}
 
+/// A shell that knows where this app is: `rex app` runs it from there.
+pub fn shell() -> BlockSpec {
+    static APP: LazyLock<Option<String>> = LazyLock::new(|| {
+        let path = std::env::current_exe().ok()?;
+        path.into_os_string().into_string().ok()
+    });
+    match &*APP {
+        Some(app) => BlockSpec::shell().with_env("REX_APP", app),
+        None => BlockSpec::shell(),
+    }
+}
+
 impl Core {
     pub fn start(options: Options, cx: &mut App) -> Result<Entity<Self>> {
         let socket = options.socket.clone();
@@ -100,6 +114,7 @@ impl Core {
             first_ids: Default::default(),
             server_start: Default::default(),
             welcomed: false,
+            folder_to_open: None,
         });
         core.update(cx, |core, cx| {
             core.cut(cx);
@@ -205,8 +220,11 @@ impl Core {
         beside: Option<&BlockId>,
         cx: &mut Context<Self>,
     ) {
-        let spec = self.shell_beside(beside);
-        let created = self.act(cx, |rex| rex.new_window(session, &spec, true));
+        self.open_tab(session, &self.shell_beside(beside), cx);
+    }
+
+    pub fn open_tab(&mut self, session: &SessionId, spec: &BlockSpec, cx: &mut Context<Self>) {
+        let created = self.act(cx, |rex| rex.new_window(session, spec, true));
         self.created.extend(created.map(|(tab, _)| tab));
     }
 
@@ -230,8 +248,8 @@ impl Core {
     pub fn shell_beside(&self, block: Option<&BlockId>) -> BlockSpec {
         let status = block.and_then(|block| self.state.blocks.get(block));
         match status.and_then(|status| titles::folder(status)) {
-            Some(folder) => BlockSpec::shell().in_folder(&folder),
-            None => BlockSpec::shell(),
+            Some(folder) => shell().in_folder(&folder),
+            None => shell(),
         }
     }
 
@@ -303,8 +321,7 @@ impl Core {
             Update::Failed { action, error, .. } if failure::matters(action, error) => {
                 failure::tell(error, cx)
             }
-            Update::Failed { .. } => {}
-            Update::Block { .. } => {}
+            _ => {}
         }
         cx.emit(update);
     }

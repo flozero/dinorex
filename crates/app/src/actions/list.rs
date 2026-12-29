@@ -1,0 +1,188 @@
+//! The list. How to add an action: see the top of `mod.rs`.
+
+use super::args::{Kind, Param, may_have, needs};
+use super::do_it::*;
+use super::needs::Need::{self, *};
+use super::{Action, Category, Refuse, Run};
+use crate::workspace::Workspace;
+use dinorex_term_view as term;
+use rex_client::Toward::{Down, Left, Right, Up};
+
+const fn action(
+    name: &'static str,
+    title: &'static str,
+    category: Category,
+    keywords: &'static str,
+    run: Run,
+) -> Action {
+    Action {
+        name,
+        title,
+        category,
+        keywords,
+        params: &[],
+        repeats: false,
+        asks: false,
+        menu_only: false,
+        needs: &[],
+        refuse: None,
+        run,
+    }
+}
+
+impl Action {
+    const fn takes(mut self, params: &'static [Param]) -> Self {
+        self.params = params;
+        self
+    }
+
+    /// What must be there for the action to act.
+    const fn needs(mut self, needs: &'static [Need]) -> Self {
+        self.needs = needs;
+        self
+    }
+
+    /// The same, when it depends on the arguments.
+    const fn only_if(mut self, refuse: Refuse) -> Self {
+        self.refuse = Some(refuse);
+        self
+    }
+
+    const fn repeats(mut self) -> Self {
+        self.repeats = true;
+        self
+    }
+
+    const fn asks(mut self) -> Self {
+        self.asks = true;
+        self
+    }
+
+    const fn menu_only(mut self) -> Self {
+        self.menu_only = true;
+        self
+    }
+}
+
+const SIDE: Param = needs("direction", Kind::OneOf(&["left", "right", "up", "down"]));
+const SPLIT: Param = needs(
+    "direction",
+    Kind::OneOf(&["right", "down", "left", "up", "auto"]),
+);
+const WAY: Param = needs("direction", Kind::OneOf(&["backward", "forward"]));
+const SESSION: Param = may_have("session_id", Kind::Text);
+
+#[rustfmt::skip]
+pub const ACTIONS: &[Action] = &[
+    // Window
+    action("client.window.new", "New Window", Category::Window, "create open another", |w, _, _, cx| w.new_window(cx)),
+    action("client.window.close", "Close Window", Category::Window, "quit remove", |_, _, window, _| window.remove_window()),
+    action("client.window.fullscreen.toggle", "Toggle Full Screen", Category::Window, "fullscreen maximize", |_, _, window, _| window.toggle_fullscreen()),
+    action("client.close", "Close", Category::Window, "quit pane tab window", |w, _, window, cx| w.close_current_pane(window, cx)).asks(),
+
+    // App
+    action("client.notice.dismiss", "Dismiss Notice", Category::App, "hide close message alert", |w, _, _, cx| w.notices().update(cx, |notices, cx| notices.dismiss(cx))).needs(&[Notice]),
+    action("client.server.restart", "Restart Server…", Category::App, "stop start daemon reboot", restart_server),
+    action("client.url.open", "Open URL", Category::App, "link web browser address", open_url).takes(&[needs("url", Kind::Text)]).only_if(no_address),
+    action("client.version.copy", "Copy Version Info", Category::App, "about build number release", copy_version),
+
+    // Session
+    action("session.new", "New Session", Category::Session, "create add", |w, _, _, cx| w.new_session(None, cx)).needs(&[Server, AllTabs]),
+    action("session.switch", "Change Session…", Category::Session, "go jump list choose", |w, _, window, cx| w.toggle_sessions(window, cx)).needs(&[AllTabs]),
+    action("session.select", "Go to Session", Category::Session, "show jump id", select_session).takes(&[needs("session_id", Kind::Text), may_have("window_id", Kind::Text)]).needs(&[AllTabs]).only_if(no_such_session),
+    action("session.next", "Next Session", Category::Session, "cycle forward down", |w, _, _, cx| w.step_session(true, cx)).needs(&[AllTabs, Sessions]).repeats(),
+    action("session.previous", "Previous Session", Category::Session, "cycle back up", |w, _, _, cx| w.step_session(false, cx)).needs(&[AllTabs, Sessions]).repeats(),
+    action("session.rename", "Rename Session", Category::Session, "name title label", rename_session).needs(&[Server, AllTabs, Session]),
+    action("session.close", "Close Session", Category::Session, "delete remove end kill", |w, _, window, cx| w.close_current_session(window, cx)).needs(&[Server, AllTabs, Session]).asks(),
+    action("session.undo_close", "Undo Close", Category::Session, "reopen restore back last", |w, _, _, cx| w.undo_close(cx)).needs(&[Server]),
+    action("session.refresh", "Refresh Sessions", Category::Session, "reload read again sync", |w, _, _, cx| w.core().read(cx).rex().refresh()),
+    action("session.collapse", "Collapse Session", Category::Session, "fold hide sidebar", |w, args, _, cx| collapse(w, args, true, cx)).takes(&[SESSION]).needs(&[AllTabs, Session, Sidebar]).only_if(no_such_session),
+    action("session.expand", "Expand Session", Category::Session, "unfold open sidebar", |w, args, _, cx| collapse(w, args, false, cx)).takes(&[SESSION]).needs(&[AllTabs, Session, Sidebar]).only_if(no_such_session),
+    action("session.collapse_others", "Collapse Other Sessions", Category::Session, "fold hide sidebar", |w, args, _, cx| collapse_others(w, args, true, cx)).takes(&[SESSION]).needs(&[AllTabs, Sessions, Sidebar]).only_if(no_such_session),
+    action("dinorex.session.expand_all", "Expand All Sessions", Category::Session, "unfold open sidebar", |w, args, _, cx| collapse_others(w, args, false, cx)).needs(&[AllTabs, Sessions, Sidebar]),
+    action("dinorex.session.move_up", "Move Session Up", Category::Session, "order before", |w, _, _, cx| w.shift_session(false, cx)).needs(&[Server, AllTabs, Session]).only_if(|_, w, cx| no_room_for_session(w, false, cx)).repeats(),
+    action("dinorex.session.move_down", "Move Session Down", Category::Session, "order after", |w, _, _, cx| w.shift_session(true, cx)).needs(&[Server, AllTabs, Session]).only_if(|_, w, cx| no_room_for_session(w, true, cx)).repeats(),
+
+    // Tab
+    action("client.tab.new", "New Tab", Category::Tab, "create add open", new_tab).needs(&[Server, AllTabs]),
+    action("client.tab.close", "Close Tab", Category::Tab, "remove end", |w, _, window, cx| w.close_current_tabs(window, cx)).needs(&[Server, Tab]).asks(),
+    action("client.tab.close_others", "Close Other Tabs", Category::Tab, "keep only this", |w, _, window, cx| w.close_other_tabs(window, cx)).needs(&[Server, AllTabs, Tab, Tabs]).asks(),
+    action("client.tab.rename", "Rename Tab", Category::Tab, "name title label", rename_tab).needs(&[Server, AllTabs, Tab]),
+    action("client.tab.next", "Show Next Tab", Category::Tab, "cycle forward right", |w, _, _, cx| w.step_tab(true, cx)).needs(&[AllTabs, Tab]).repeats(),
+    action("client.tab.previous", "Show Previous Tab", Category::Tab, "cycle back left", |w, _, _, cx| w.step_tab(false, cx)).needs(&[AllTabs, Tab]).repeats(),
+    action("client.tab.goto", "Go to Tab", Category::Tab, "select number jump", go_to_tab).takes(&[needs("index", Kind::Whole)]).needs(&[AllTabs]).only_if(no_such_tab),
+    action("client.tab.move", "Move Tab", Category::Tab, "order place", |w, args, _, cx| w.shift_tabs(is_forward(args), cx)).takes(&[WAY]).needs(&[Server, AllTabs, Tab, Tabs]).repeats(),
+    action("client.tab.move.backward", "Move Tab Backward", Category::Tab, "order left up before", |w, _, _, cx| w.shift_tabs(false, cx)).needs(&[Server, AllTabs, Tab, Tabs]).repeats(),
+    action("client.tab.move.forward", "Move Tab Forward", Category::Tab, "order right down after", |w, _, _, cx| w.shift_tabs(true, cx)).needs(&[Server, AllTabs, Tab, Tabs]).repeats(),
+    action("client.tab.move_to_new_window", "Move Tab to New Window", Category::Tab, "detach tear off separate", |w, _, _, cx| w.tabs_to_new_window(cx)).needs(&[AllTabs, Tab]),
+    action("client.tab.move_to_previous_session", "Move Tab to Previous Session", Category::Tab, "send above", |w, _, _, cx| w.send_tabs(false, cx)).needs(&[Server, AllTabs, Tab, Sessions]),
+    action("client.tab.move_to_next_session", "Move Tab to Next Session", Category::Tab, "send below", |w, _, _, cx| w.send_tabs(true, cx)).needs(&[Server, AllTabs, Tab, Sessions]),
+    action("dinorex.tab.merge", "Move into Current Tab", Category::Tab, "join panes", |w, _, _, cx| w.merge_tabs(cx)).needs(&[Server, AllTabs]).only_if(nothing_to_merge),
+    action("dinorex.tab.go_to_window", "Go to Window", Category::Tab, "show find", |w, _, _, cx| w.go_to_window(cx)).needs(&[AllTabs, Tab]).only_if(not_elsewhere),
+    action("dinorex.tab.restore", "Restore Tab", Category::Tab, "back this window", |w, _, _, cx| w.restore_tab(cx)).needs(&[AllTabs, Tab]).only_if(not_elsewhere),
+
+    // Pane
+    action("pane.split", "Split Pane", Category::Pane, "divide new terminal", |w, args, _, cx| split(w, args.direction(), cx)).takes(&[SPLIT]).needs(&[Server, Pane]),
+    action("pane.split.right", "Split Pane Right", Category::Pane, "divide new terminal beside", |w, _, _, cx| split(w, Some(Right), cx)).needs(&[Server, Pane]),
+    action("pane.split.down", "Split Pane Down", Category::Pane, "divide new terminal below", |w, _, _, cx| split(w, Some(Down), cx)).needs(&[Server, Pane]),
+    action("pane.split.left", "Split Pane Left", Category::Pane, "divide new terminal beside", |w, _, _, cx| split(w, Some(Left), cx)).needs(&[Server, Pane]),
+    action("pane.split.up", "Split Pane Up", Category::Pane, "divide new terminal above", |w, _, _, cx| split(w, Some(Up), cx)).needs(&[Server, Pane]),
+    action("pane.split.auto", "Split Pane Best Fit", Category::Pane, "divide new terminal automatic", |w, _, _, cx| split(w, None, cx)).needs(&[Server, Pane]),
+    action("pane.focus", "Focus Pane", Category::Pane, "go select", |w, args, _, cx| focus(w, args, cx)).takes(&[SIDE, may_have("wrap", Kind::Yes)]).needs(&[Panes]).only_if(no_way_to_go).repeats(),
+    action("pane.focus.left", "Focus Pane Left", Category::Pane, "go select", |w, _, _, cx| w.focus_toward(Left, true, cx)).needs(&[Panes]).repeats(),
+    action("pane.focus.right", "Focus Pane Right", Category::Pane, "go select", |w, _, _, cx| w.focus_toward(Right, true, cx)).needs(&[Panes]).repeats(),
+    action("pane.focus.up", "Focus Pane Up", Category::Pane, "go select above", |w, _, _, cx| w.focus_toward(Up, true, cx)).needs(&[Panes]).repeats(),
+    action("pane.focus.down", "Focus Pane Down", Category::Pane, "go select below", |w, _, _, cx| w.focus_toward(Down, true, cx)).needs(&[Panes]).repeats(),
+    action("pane.focus_next", "Focus Next Pane", Category::Pane, "cycle forward", |w, _, _, cx| w.step_pane(true, cx)).needs(&[Panes]).repeats(),
+    action("pane.focus_previous", "Focus Previous Pane", Category::Pane, "cycle back", |w, _, _, cx| w.step_pane(false, cx)).needs(&[Panes]).repeats(),
+    action("client.navigate.back", "Navigate Back", Category::Pane, "history before return", |w, _, _, cx| w.navigate(false, cx)).only_if(|_, w, cx| no_place(w, false, cx)).repeats(),
+    action("client.navigate.forward", "Navigate Forward", Category::Pane, "history after", |w, _, _, cx| w.navigate(true, cx)).only_if(|_, w, cx| no_place(w, true, cx)).repeats(),
+    action("pane.move", "Move Pane", Category::Pane, "place swap order", |w, args, _, cx| move_pane(w, args.direction(), cx)).takes(&[SIDE]).needs(&[Server, Panes]).repeats(),
+    action("pane.move.left", "Move Pane Left", Category::Pane, "place swap order", |w, _, _, cx| move_pane(w, Some(Left), cx)).needs(&[Server, Panes]).repeats(),
+    action("pane.move.right", "Move Pane Right", Category::Pane, "place swap order", |w, _, _, cx| move_pane(w, Some(Right), cx)).needs(&[Server, Panes]).repeats(),
+    action("pane.move.up", "Move Pane Up", Category::Pane, "place swap order above", |w, _, _, cx| move_pane(w, Some(Up), cx)).needs(&[Server, Panes]).repeats(),
+    action("pane.move.down", "Move Pane Down", Category::Pane, "place swap order below", |w, _, _, cx| move_pane(w, Some(Down), cx)).needs(&[Server, Panes]).repeats(),
+    action("dinorex.pane.swap", "Swap Pane", Category::Pane, "exchange neighbour", swap_pane).takes(&[SIDE]).needs(&[Server, Panes]).only_if(no_neighbour),
+    action("pane.move_to_new_tab", "Move Pane to New Tab", Category::Pane, "detach separate", |w, _, _, cx| w.with_pane(cx, Workspace::pane_to_new_tab)).needs(&[Server, AllTabs, Panes]),
+    action("pane.resize", "Resize Pane", Category::Pane, "divider larger smaller wider taller", resize).takes(&[SIDE, may_have("amount", Kind::Size)]).needs(&[Server, Panes, NoZoom]).only_if(no_divider).repeats(),
+    action("pane.balance", "Balance Splits", Category::Pane, "even equal size", |w, _, _, cx| w.balance(cx)).needs(&[Server, Panes, NoZoom]),
+    action("pane.zoom", "Zoom Pane", Category::Pane, "maximize fill restore", |w, _, _, cx| w.with_pane(cx, Workspace::toggle_zoom)).needs(&[Server, Panes]),
+    action("pane.rename", "Rename Pane", Category::Pane, "name title label", rename_pane).needs(&[Server, Pane]),
+    action("pane.copy_id", "Copy Block ID", Category::Pane, "identifier clipboard", |w, _, _, cx| w.with_pane(cx, |w, _, block, cx| w.copy_pane_id(block, cx))).needs(&[Pane]),
+    action("pane.close", "Close Pane", Category::Pane, "remove end", |w, _, window, cx| w.close_current_pane(window, cx)).needs(&[Server, Pane]).asks(),
+    action("pane.close_others", "Close Other Panes", Category::Pane, "keep only this", |w, _, window, cx| w.close_other_panes(window, cx)).needs(&[Server, Panes]).asks(),
+    action("pane.copy", "Copy from Pane", Category::Pane, "selection clipboard text", |w, _, window, cx| to_terminal(w, &term::Copy, window, cx)).needs(&[Terminal]),
+    action("pane.paste", "Paste into Pane", Category::Pane, "clipboard insert text", |w, _, window, cx| to_terminal(w, &term::Paste, window, cx)).needs(&[Terminal]).repeats(),
+    // A terminal has nothing to cut. The key must not reach the program.
+    action("dinorex.cut", "Cut", Category::Pane, "", |_, _, _, _| {}).needs(&[Terminal]).menu_only(),
+    action("pane.select_all", "Select All in Pane", Category::Pane, "selection text everything", |w, _, window, cx| to_terminal(w, &term::SelectAll, window, cx)).needs(&[Terminal]),
+    action("pane.send_key", "Send Key", Category::Pane, "press type", send_key).takes(&[needs("key", Kind::Text)]).needs(&[Server, Pane]).only_if(unknown_key).repeats(),
+    action("client.scroll.page_up", "Scroll Page Up", Category::Pane, "history before", |w, _, _, cx| scroll_pages(w, -1., cx)).needs(&[Terminal]).repeats(),
+    action("client.scroll.page_down", "Scroll Page Down", Category::Pane, "history after", |w, _, _, cx| scroll_pages(w, 1., cx)).needs(&[Terminal]).repeats(),
+    action("client.scroll.lines", "Scroll by Lines", Category::Pane, "history rows up down", scroll_lines).takes(&[needs("count", Kind::Whole)]).needs(&[Terminal]).repeats(),
+    action("client.scroll.pages", "Scroll by Pages", Category::Pane, "history half up down", |w, args, _, cx| scroll_pages(w, args.number("count").unwrap_or_default(), cx)).takes(&[needs("count", Kind::Number)]).needs(&[Terminal]).repeats(),
+    action("client.scroll.top", "Scroll to Top", Category::Pane, "history start first oldest", |w, _, window, cx| to_terminal(w, &term::ScrollToTop, window, cx)).needs(&[Terminal]),
+    action("client.scroll.bottom", "Scroll to Bottom", Category::Pane, "history end last newest", |w, _, window, cx| to_terminal(w, &term::ScrollToBottom, window, cx)).needs(&[Terminal]),
+    // About the link of the menu over the text.
+    action("dinorex.link.open", "Open Link", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::OpenLink, window, cx)).needs(&[Terminal]).menu_only(),
+    action("dinorex.link.copy", "Copy Link", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::CopyLink, window, cx)).needs(&[Terminal]).menu_only(),
+    action("dinorex.link.reveal", "Show in File Manager", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::RevealLink, window, cx)).needs(&[Terminal]).menu_only(),
+
+    // Keys
+    action("client.mode.enter", "Enter Mode", Category::Keys, "shortcuts table modal", enter_mode).takes(&[needs("name", Kind::Text), may_have("once", Kind::Yes)]).only_if(no_such_mode),
+    action("client.mode.exit", "Exit Mode", Category::Keys, "shortcuts leave", |w, _, _, cx| w.change_keys(cx, |keys| keys.exit())).needs(&[Mode]),
+    action("client.mode.exit_all", "Exit All Modes", Category::Keys, "shortcuts leave", |w, _, _, cx| w.change_keys(cx, |keys| keys.exit_all())).needs(&[Mode]),
+
+    // View
+    action("client.font.increase", "Increase Font Size", Category::View, "text larger bigger zoom", |w, _, window, cx| to_terminal(w, &term::IncreaseFontSize, window, cx)).needs(&[Terminal]).repeats(),
+    action("client.font.decrease", "Decrease Font Size", Category::View, "text smaller zoom", |w, _, window, cx| to_terminal(w, &term::DecreaseFontSize, window, cx)).needs(&[Terminal]).repeats(),
+    action("client.font.reset", "Reset Font Size", Category::View, "text normal default", |w, _, window, cx| to_terminal(w, &term::ResetFontSize, window, cx)).needs(&[Terminal]),
+    action("dinorex.font.increase_all", "Increase Font Size in All Panes", Category::View, "text larger bigger zoom", |w, _, window, cx| to_terminal(w, &term::IncreaseAllFontSizes, window, cx)).needs(&[Terminal]).repeats(),
+    action("dinorex.font.decrease_all", "Decrease Font Size in All Panes", Category::View, "text smaller zoom", |w, _, window, cx| to_terminal(w, &term::DecreaseAllFontSizes, window, cx)).needs(&[Terminal]).repeats(),
+    action("dinorex.font.reset_all", "Reset Font Size in All Panes", Category::View, "text normal default", |w, _, window, cx| to_terminal(w, &term::ResetAllFontSizes, window, cx)).needs(&[Terminal]),
+    action("client.sidebar.toggle", "Toggle Sidebar", Category::View, "fold open hide show", |w, _, _, cx| w.toggle_sidebar(cx)).needs(&[AllTabs]),
+    action("client.sidebar.filter.focus", "Focus Tab Filter", Category::View, "search find sidebar", |w, _, window, cx| w.focus_filter(window, cx)).needs(&[AllTabs]),
+    action("client.tab_style.toggle", "Toggle Toolbar Layout", Category::View, "tabs bar sidebar above left", |w, _, _, cx| w.toggle_placement(cx)).needs(&[AllTabs]),
+    action("client.config.copy_path", "Copy Config File Path", Category::View, "init.lua where file clipboard", copy_config_path).only_if(|_, _, cx| no_config(cx)),
+    action("client.config.reload", "Reload Config", Category::View, "init.lua read again shortcuts", reload_config).needs(&[Server]),
+];
