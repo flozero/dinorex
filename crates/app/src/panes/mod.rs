@@ -137,8 +137,14 @@ impl PaneArea {
                 keyboard = follows.then(|| panes.keyboard(tab, cx));
             }
         }
-        for tab in &mut self.tabs {
-            tab.set_visible(Some(&tab.id) == self.shown.as_ref(), window, cx);
+        for panes in &mut self.tabs {
+            let is_shown = Some(&panes.id) == self.shown.as_ref();
+            panes.set_visible(is_shown, window, cx);
+            let mut sessions = state.sessions.iter();
+            let tab = sessions.find_map(|session| session.window(&panes.id));
+            if !is_shown && let Some(layout) = tab.and_then(|tab| tab.tiled()?.layout.as_ref()) {
+                panes.follow_hidden(&rex, layout, window, cx);
+            }
         }
         if let Some(keyboard) = keyboard {
             workspace.update(cx, |workspace, cx| {

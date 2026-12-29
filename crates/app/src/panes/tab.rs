@@ -8,7 +8,7 @@ use super::motion::{PaneMotion, Target};
 use super::places::{Places, Sizes};
 use crate::workspace::{Named, Workspace};
 use gpui::{App, AppContext, Entity, FocusHandle, Window};
-use rex_client::{BlockId, Node, SessionId, Window as Tab, WindowId};
+use rex_client::{BlockId, Node, Rex, SessionId, Window as Tab, WindowId};
 use std::collections::HashMap;
 
 pub struct Pane {
@@ -57,16 +57,9 @@ impl TabPanes {
         cx: &mut App,
     ) -> bool {
         let rex = workspace.read(cx).core().read(cx).rex().clone();
-        let [open, wanted] = [&self.layout, layout]
-            .map(|layout| -> Vec<BlockId> { layout.blocks().into_iter().cloned().collect() });
-        let made = |block: &BlockId| rex.made_block(block);
-        let Some(ids) = new_ids(&open, |id| wanted.contains(id), &wanted, made) else {
+        if !self.take_layout(&rex, layout, window, cx) {
             return false;
-        };
-        for (old, new) in ids {
-            self.rename(&old, &new, window, cx);
         }
-        self.layout = layout.clone();
         // The zoom of a floating pane does not concern the layout.
         self.zoomed = tab.tiled_zoomed_block.clone();
 
@@ -111,6 +104,36 @@ impl TabPanes {
                 }
             }
         }
+        true
+    }
+
+    /// The same for a tab that is not on screen: only drops the panes that are closed. New ones
+    /// open when it is shown.
+    pub fn follow_hidden(&mut self, rex: &Rex, layout: &Node, window: &mut Window, cx: &mut App) {
+        if !self.take_layout(rex, layout, window, cx) {
+            return;
+        }
+        let blocks = layout.blocks();
+        let count = self.panes.len();
+        self.panes.retain(|block, _| blocks.contains(&block));
+        if self.panes.len() < count {
+            // Nobody saw them leave: the tab comes back without them, and without a motion.
+            self.motion = None;
+        }
+    }
+
+    /// Gives the ids of the server to the panes made here. False when an answer is missing.
+    fn take_layout(&mut self, rex: &Rex, layout: &Node, window: &mut Window, cx: &mut App) -> bool {
+        let [open, wanted] = [&self.layout, layout]
+            .map(|layout| -> Vec<BlockId> { layout.blocks().into_iter().cloned().collect() });
+        let made = |block: &BlockId| rex.made_block(block);
+        let Some(ids) = new_ids(&open, |id| wanted.contains(id), &wanted, made) else {
+            return false;
+        };
+        for (old, new) in ids {
+            self.rename(&old, &new, window, cx);
+        }
+        self.layout = layout.clone();
         true
     }
 
