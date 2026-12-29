@@ -162,7 +162,9 @@ impl Core {
             let leave = |core: &mut Self, cx: &mut Context<Self>| {
                 core.emptied.let_go();
                 core.refresh(cx);
-                async {}
+                let rex = core.rex.clone();
+                // Once the windows are gone: it can wait for the files of a stopped copy.
+                async move { rex.close() }
             };
             cx.on_app_quit(leave).detach();
         });

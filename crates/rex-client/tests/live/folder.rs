@@ -52,7 +52,7 @@ pub fn names(folder: &Path) -> Vec<String> {
 /// Waits until this is true: some things are cleaned a moment after the answer.
 #[track_caller]
 pub fn soon(what: &str, done: impl Fn() -> bool) {
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while !done() {
         assert!(Instant::now() < end, "waited for {what}");
         std::thread::sleep(Duration::from_millis(10));

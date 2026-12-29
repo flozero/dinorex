@@ -3,9 +3,11 @@
 use std::fs::{DirBuilder, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
+use std::os::unix::net;
 use std::path::{Path, PathBuf};
 
 use tokio::net::{TcpListener, TcpStream, UnixListener, UnixStream};
+use tokio::task::spawn_blocking;
 
 use super::{Listen, Target};
 use crate::{Error, Result};
@@ -38,8 +40,13 @@ impl Listener {
                 Ok(Listener::Tcp(listener.map_err(|error| why(said(&error)))?))
             }
             Listen::Socket(path) => {
-                let listener = bind(path).map_err(|error| Error::file(path, &error))?;
-                Ok(Listener::Unix(listener, SocketFile(path.clone())))
+                let path = path.clone();
+                let binding = spawn_blocking(move || {
+                    let listener = bind(&path).map_err(|error| Error::file(&path, &error))?;
+                    Ok::<_, Error>((listener, SocketFile(path)))
+                });
+                let (listener, file) = binding.await.map_err(|_| Error::Closed)??;
+                Ok(Listener::Unix(UnixListener::from_std(listener)?, file))
             }
         }
     }
@@ -64,7 +71,7 @@ impl Listener {
 }
 
 /// Takes the place of a socket that a killed program left, and of nothing else.
-fn bind(path: &Path) -> io::Result<UnixListener> {
+fn bind(path: &Path) -> io::Result<net::UnixListener> {
     if let Some(parent) = path.parent() {
         DirBuilder::new()
             .recursive(true)
@@ -73,12 +80,13 @@ fn bind(path: &Path) -> io::Result<UnixListener> {
     }
     let is_socket = std::fs::symlink_metadata(path).is_ok_and(|file| file.file_type().is_socket());
     if is_socket {
-        let answer = std::os::unix::net::UnixStream::connect(path);
+        let answer = net::UnixStream::connect(path);
         if answer.is_err_and(|error| error.kind() == io::ErrorKind::ConnectionRefused) {
             std::fs::remove_file(path)?;
         }
     }
-    let listener = UnixListener::bind(path)?;
+    let listener = net::UnixListener::bind(path)?;
+    listener.set_nonblocking(true)?;
     std::fs::set_permissions(path, Permissions::from_mode(0o600))?;
     Ok(listener)
 }

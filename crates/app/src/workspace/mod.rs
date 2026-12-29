@@ -158,7 +158,11 @@ impl Workspace {
             this.follow_questions(window, cx)
         })
         .detach();
-        cx.on_release(|this, cx| this.leave_questions(cx)).detach();
+        cx.on_release(|this, cx| {
+            this.stop_trying(cx);
+            this.leave_questions(cx);
+        })
+        .detach();
         let shortcut = crate::actions::shortcut("client.notice.dismiss", cx);
         let id = window.window_handle().window_id();
         windows::set(id, remembered.clone(), cx);
@@ -221,9 +225,29 @@ impl Workspace {
             }
         })
         .detach();
+        // Such as a button that goes away once it is pressed: the keyboard goes to what is around
+        // it, a sheet or a panel.
+        cx.on_focus_lost(window, |this, window, cx| {
+            let around = window.focus_lost_restore_target(cx);
+            match around.filter(|around| *around != this.focus) {
+                Some(around) => around.focus(window, cx),
+                None => this.take_focus(window, cx),
+            }
+        })
+        .detach();
         this.take_focus(window, cx);
         this.follow(window, cx);
         this
+    }
+
+    /// Every window shows the theme or the setting that this one was trying.
+    fn stop_trying(&self, cx: &mut App) {
+        if let Some(settings) = self.settings() {
+            settings.update(cx, |settings, cx| settings.closed(cx));
+        }
+        if self.palette.is_some() {
+            dinorex_ui::cancel_preview(cx);
+        }
     }
 
     pub fn core(&self) -> &Entity<Core> {

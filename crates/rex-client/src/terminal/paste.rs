@@ -2,12 +2,11 @@
 //! gives them to the program in one piece.
 
 use serde_json::json;
-use tokio::time::timeout;
 
+use crate::Dropped;
 use crate::ids::*;
 use crate::rex::{Reply, Rex};
 use crate::shared::RETRY_TIMEOUT;
-use crate::{Dropped, Error};
 
 /// What a message holds around the text of a paste: ids and names.
 const AROUND_TEXT: usize = 1024;
@@ -26,14 +25,10 @@ impl Rex {
 
     /// Pastes a text of any size, up to the limit of the server: 2 MB now. Above it, the error has
     /// the code `refused`. The reply comes when the server has it all: what is typed before that
-    /// can arrive first.
+    /// can arrive first. After 30 seconds it is given up: the
+    /// server throws away what it got, unless it was just complete.
     pub fn paste_large(&self, session: &SessionId, block: &BlockId, text: String) -> Reply<()> {
         let sending = self.drop_on(session, block, None, vec![Dropped::Text(text)]);
-        self.spawn(async move {
-            let sent = timeout(RETRY_TIMEOUT, sending).await;
-            sent.unwrap_or(Err(Error::Timeout {
-                method: "drop".into(),
-            }))
-        })
+        self.spawn(sending.within(RETRY_TIMEOUT, "drop"))
     }
 }

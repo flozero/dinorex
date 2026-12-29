@@ -6,7 +6,7 @@ use crate::change::Change;
 use crate::ids::*;
 use crate::layout::{Anchor, Place};
 use crate::rex::Rex;
-use crate::view::{Content, Direction, Node, Side};
+use crate::view::{Content, Direction, Node, Side, Window};
 use crate::{Error, Result};
 
 impl Rex {
@@ -14,7 +14,8 @@ impl Rex {
     /// sent once the server has answered the one before.
     pub fn resize_split(&self, session: &SessionId, split: &SplitId, ratio: f64) -> Result<()> {
         self.shared.link()?;
-        let view = self.session(session)?;
+        let split = &mut split.clone();
+        let view = self.session_with(session, &mut [&mut split.0])?;
         let found = view.split(split).ok_or(Error::Unknown("split"))?;
         // The server finds the split between two blocks: any two from its two parts.
         let (before, after) = (first_block(&found.before), first_block(&found.after));
@@ -88,8 +89,8 @@ impl Rex {
     }
 
     pub fn swap_blocks(&self, session: &SessionId, one: &BlockId, two: &BlockId) -> Result<()> {
-        let view = self.session(session)?;
-        let (one, two) = (self.known(one), self.known(two));
+        let (mut one, mut two) = (one.clone(), two.clone());
+        let view = self.session_with(session, &mut [&mut one.0, &mut two.0])?;
         let mut blocks = view.blocks().map(|block| &block.id);
         let first = blocks.find(|id| **id == one || **id == two);
         let (first, second) = match first.ok_or(Error::Unknown("block"))? {
@@ -131,8 +132,22 @@ impl Rex {
         before: Option<&WindowId>,
         focus: bool,
     ) -> Result<()> {
-        let view = self.session(from)?;
-        let moved = view.window(window).ok_or(Error::Unknown("window"))?.clone();
+        let window = &mut window.clone();
+        let view = self.session_with(from, &mut [&mut window.0])?;
+        let moved = view.window(window).ok_or(Error::Unknown("window"))?;
+        self.move_to_session(from, moved.clone(), to, before, focus)
+    }
+
+    /// The same for a window that the session does not show yet, or no more.
+    pub(super) fn move_to_session(
+        &self,
+        from: &SessionId,
+        moved: Window,
+        to: &SessionId,
+        before: Option<&WindowId>,
+        focus: bool,
+    ) -> Result<()> {
+        let window = moved.id.clone();
         let mut payload = json!({
             "session_id": from, "window_id": window, "to_session_id": to, "focus": focus,
         });
@@ -148,7 +163,7 @@ impl Rex {
             before: before.cloned(),
             focus,
         };
-        let removed = Change::CloseWindow(window.clone());
+        let removed = Change::CloseWindow(window);
         let shows = op.shows();
         self.shared.act(from, op, |model, id| {
             if !shows {

@@ -31,8 +31,8 @@ mod value;
 pub use choices::*;
 pub use list::{Checked, Control, Field, Page, Section, Setting};
 pub use store::{
-    Store, cancel_preview, change_setting, follow_settings_file, force_settings, keep_preview,
-    preview_settings, reset_setting, reset_settings, settings_file, settings_problem,
+    Store, can_reset, cancel_preview, change_setting, follow_settings_file, force_settings,
+    keep_preview, preview_settings, reset_setting, reset_settings, settings_file, settings_problem,
     update_settings,
 };
 pub use value::{Choice, Stored, number};

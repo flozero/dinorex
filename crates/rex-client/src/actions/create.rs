@@ -10,7 +10,7 @@ use crate::layout::{Anchor, Place};
 use crate::outbox::Creates;
 use crate::rex::Rex;
 use crate::spec::{BlockSpec, NewSplit};
-use crate::view::{Layer, Node, Rect, Window, default_label};
+use crate::view::{Block, Layer, Node, Rect, Window, default_label};
 
 impl Rex {
     /// Creates a pane beside another one. Returns the id it has until the server answers: use it
@@ -75,22 +75,8 @@ impl Rex {
             split: None,
             window: Some(window_id.clone()),
         });
-        let layer = Layer {
-            id: LayerId(pending("layer", op.id)),
-            kind: "tiled".into(),
-            bounds: Rect::FULL,
-            state: None,
-            layout: Some(Node::leaf(block_id.clone())),
-            blocks: vec![block.stand_in(block_id.clone(), self.our_id())],
-        };
-        let window = Window {
-            label: default_label("Window", window_id.as_str()),
-            id: window_id.clone(),
-            focused_block: Some(block_id.clone()),
-            zoomed_block: None,
-            tiled_zoomed_block: None,
-            layers: vec![layer],
-        };
+        let pane = block.stand_in(block_id.clone(), self.our_id());
+        let window = self.window_of_one(window_id.clone(), pane);
         let view = self.session(session)?;
         let known = view.windows.iter().map(|window| window.id.clone());
         let change = Change::NewWindow {
@@ -100,6 +86,26 @@ impl Rex {
         };
         self.act_op(session, Some(change), op)?;
         Ok((window_id, block_id))
+    }
+
+    /// A new window as the server will make it around this pane.
+    pub(super) fn window_of_one(&self, id: WindowId, pane: Block) -> Window {
+        let layer = Layer {
+            id: LayerId(pending("layer", self.shared.next_op())),
+            kind: "tiled".into(),
+            bounds: Rect::FULL,
+            state: None,
+            layout: Some(Node::leaf(pane.id.clone())),
+            blocks: vec![pane.clone()],
+        };
+        Window {
+            label: default_label("Window", id.as_str()),
+            id,
+            focused_block: Some(pane.id),
+            zoomed_block: None,
+            tiled_zoomed_block: None,
+            layers: vec![layer],
+        }
     }
 
     /// What became of the pane with this id. The state can show a new pane before the answer that

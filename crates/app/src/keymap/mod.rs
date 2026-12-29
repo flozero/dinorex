@@ -235,6 +235,12 @@ impl Shortcuts {
         self.config.path.as_ref()
     }
 
+    /// The same when the server is on this computer: the file can be opened here.
+    pub fn config_here(&self, cx: &App) -> Option<PathBuf> {
+        let is_here = self.core.read(cx).is_same_computer();
+        self.config.path.clone().filter(|_| is_here)
+    }
+
     /// Everything that is wrong, the warnings too.
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
         let mistake = self.mistake.iter().map(|mistake| Diagnostic {
@@ -392,7 +398,7 @@ impl Shortcuts {
             // Only a mistake in one of these files has a place to go to.
             let file = match first.source.split(':').next() {
                 Some("shortcuts.json") => self.path.clone(),
-                Some("init.lua") => self.config.path.clone(),
+                Some("init.lua") => self.config_here(cx),
                 _ => None,
             };
             let notice = match file.filter(|file| file.exists()) {

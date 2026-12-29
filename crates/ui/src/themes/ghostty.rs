@@ -2,7 +2,6 @@
 
 use super::ThemeFile;
 use crate::TerminalColors;
-use std::fmt::Write;
 
 /// The colors of a theme file, without a check of what it must have.
 #[derive(Default)]
@@ -103,25 +102,68 @@ pub fn color_of(text: &str) -> Option<u32> {
 }
 
 pub fn write(theme: &ThemeFile) -> String {
+    put("", &lines(theme))
+}
+
+/// Puts what the user has changed from `before` to `after` in the text of the file. The rest stays
+/// as it is there, with what was edited by hand meanwhile.
+pub fn rewrite(text: &str, before: &ThemeFile, after: &ThemeFile) -> Result<String, String> {
+    let in_file = |text: &str| Ok::<_, String>(lines(&parse(&before.name, text)?));
+    let (old, now) = (lines(before), in_file(text)?);
+    let mut changed = lines(after);
+    let mut kept = changed.clone();
+    changed.retain(|line| !old.contains(line));
+    let text = put(text, &changed);
+    // A color that the file does not have is the same as another one. It does not follow that one:
+    // the user saw it stay.
+    let new = in_file(&text)?;
+    kept.retain(|line| now.contains(line) && !new.contains(line));
+    Ok(put(&text, &kept))
+}
+
+/// How each line of a theme starts, and its color.
+fn lines(theme: &ThemeFile) -> Vec<(String, u32)> {
     let colors = &theme.colors;
-    let mut text = String::new();
-    let mut line = |key: &str, color: u32| {
-        // Writing to a string cannot fail.
-        let _ = writeln!(text, "{key} = #{color:06x}");
-    };
-    line("background", colors.background);
-    line("foreground", colors.foreground);
-    line("cursor-color", colors.cursor);
-    line("cursor-text", colors.cursor_text);
-    line("selection-background", colors.selection);
-    line("selection-foreground", colors.selection_text);
+    let named = [
+        ("background = ", colors.background),
+        ("foreground = ", colors.foreground),
+        ("cursor-color = ", colors.cursor),
+        ("cursor-text = ", colors.cursor_text),
+        ("selection-background = ", colors.selection),
+        ("selection-foreground = ", colors.selection_text),
+    ];
+    let named = named.map(|(start, color)| (start.to_owned(), color));
     let more = theme.given.iter().filter(|(index, _)| *index >= 16);
-    let first = colors.ansi.iter().enumerate();
-    let first = first.map(|(index, color)| (index as u8, *color));
-    for (index, color) in first.chain(more.copied()) {
-        let _ = writeln!(text, "palette = {index}=#{color:06x}");
+    let numbered = (0..).zip(colors.ansi).chain(more.copied());
+    let numbered = numbered.map(|(index, color)| (format!("palette = {index}="), color));
+    named.into_iter().chain(numbered).collect()
+}
+
+/// How we would write the start of this line.
+fn start(line: &str) -> Option<String> {
+    let (key, value) = line.split_once('=')?;
+    let key = key.trim();
+    if key != "palette" {
+        return Some(format!("{key} = "));
     }
-    text
+    let (index, _) = value.trim().trim_matches('"').split_once('=')?;
+    let index: u8 = index.trim().parse().ok()?;
+    Some(format!("palette = {index}="))
+}
+
+fn put(text: &str, colors: &[(String, u32)]) -> String {
+    let mut lines: Vec<_> = text.lines().map(str::to_owned).collect();
+    for (wanted, color) in colors {
+        let line = format!("{wanted}#{color:06x}");
+        // When a color is there twice, the last one counts.
+        let mut same = lines.iter_mut().rev();
+        match same.find(|line| start(line).as_ref() == Some(wanted)) {
+            Some(same) => *same = line,
+            None => lines.push(line),
+        }
+    }
+    lines.push(String::new());
+    lines.join("\n")
 }
 
 #[cfg(test)]

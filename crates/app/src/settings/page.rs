@@ -9,8 +9,8 @@ use dinorex_ui::controls::{
 };
 use dinorex_ui::settings::list::{self, Control, Page, Section, Setting};
 use dinorex_ui::{
-    Icon, PillKind, Settings, TextRole, Theme, Themes, Typography, reset_setting, reset_settings,
-    settings_file, settings_problem,
+    Icon, PillKind, Settings, TextRole, Theme, Themes, Typography, can_reset, reset_setting,
+    reset_settings, settings_file, settings_problem,
 };
 use gpui::{
     AnyElement, App, Context, IntoElement, ParentElement, SharedString, Styled, Window, div,
@@ -68,7 +68,7 @@ impl Screen {
             }
             _ => row,
         };
-        match setting.is_changed(Settings::get(cx)) {
+        match can_reset(setting, cx) {
             true => row.on_reset(|_, _, cx| {
                 // The name comes from the list.
                 let _ = reset_setting(setting.name, cx);
@@ -118,9 +118,8 @@ impl Screen {
 
     /// How many settings of the page have changed, and the way back.
     fn footer(&self, page: Page, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let now = Settings::get(cx);
         let count = list::settings_of(page)
-            .filter(|setting| setting.is_changed(now))
+            .filter(|setting| can_reset(setting, cx))
             .count();
         if count == 0 {
             return None;
@@ -161,7 +160,7 @@ impl Screen {
                 files::copy_debug_info(&core, cx)
             }));
         let changed = list::settings().filter(|setting| setting.is_ready());
-        let changed = changed.filter(|setting| setting.is_changed(Settings::get(cx)));
+        let changed = changed.filter(|setting| can_reset(setting, cx));
         let count = changed.count();
         let show = button("show-changed", "Show", PillKind::Quiet)
             .disabled(count == 0)
@@ -189,7 +188,7 @@ impl Screen {
             setting_row("Settings file")
                 .about(files::short(&file))
                 .control(row_button("open-settings", "Open", move |_, cx| {
-                    files::open_file(&open, cx)
+                    files::open_settings_file(&open, cx)
                 }))
         });
         let card: Card = card()

@@ -162,6 +162,7 @@ mod tests {
             assert_eq!(read(text, range), Some(value));
         }
         assert_eq!(read(" 13,5", SIZE), Some(13.5));
+        assert_eq!(read("13", Range { unit: "", ..SIZE }), Some(13.));
         assert_eq!(read("500", SIZE), Some(72.));
         assert_eq!(read("big", SIZE), None);
         assert_eq!(read("NaN", SIZE), None);

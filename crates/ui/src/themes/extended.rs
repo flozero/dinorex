@@ -30,6 +30,25 @@ pub fn extended(colors: &TerminalColors, given: &[(u8, u32)]) -> [u32; 240] {
             background.toward(text, part).hex()
         };
     }
+    with_given(all, given)
+}
+
+/// The usual colors of xterm, but for those that the theme chooses itself.
+pub fn usual(given: &[(u8, u32)]) -> [u32; 240] {
+    let level = |step: usize| if step == 0 { 0 } else { 55 + 40 * step };
+    let mut all = [0; 240];
+    for (index, color) in all.iter_mut().enumerate() {
+        let [red, green, blue] = if index < 216 {
+            [index / 36, index / 6 % 6, index % 6].map(level)
+        } else {
+            [8 + 10 * (index - 216); 3]
+        };
+        *color = (red << 16 | green << 8 | blue) as u32;
+    }
+    with_given(all, given)
+}
+
+fn with_given(mut all: [u32; 240], given: &[(u8, u32)]) -> [u32; 240] {
     for (index, color) in given {
         if let Some(index) = index.checked_sub(16) {
             all[usize::from(index)] = *color;
@@ -41,6 +60,18 @@ pub fn extended(colors: &TerminalColors, given: &[(u8, u32)]) -> [u32; 240] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_usual_colors_keep_the_ones_of_the_theme() {
+        let all = usual(&[(3, 1), (17, 0x123456)]);
+        let color = |index: usize| all[index - 16];
+        assert_eq!(color(17), 0x123456);
+        assert_eq!([color(16), color(18), color(231)], [0, 0x000087, 0xffffff]);
+        assert_eq!(
+            [color(208), color(232), color(255)],
+            [0xff8700, 0x080808, 0xeeeeee]
+        );
+    }
 
     #[test]
     fn the_corners_are_the_colors_of_the_theme() {

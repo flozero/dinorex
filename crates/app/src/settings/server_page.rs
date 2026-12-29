@@ -171,10 +171,11 @@ impl ServerPage {
                 .control(row_button(id, "Open", move |_, cx| open_file(&open, cx)))
         };
         let log = self.status.log_path.as_deref();
-        // Another kind of start, such as systemd, keeps the log somewhere else.
-        let log = log.filter(|log| log.is_file());
+        // On another computer, or somewhere else after another kind of start, such as systemd.
+        let is_here = self.core.read(cx).is_same_computer();
+        let log = log.filter(|log| is_here && log.is_file());
         let logs = log.and_then(|log| Some(open_row("Logs", "logs", log, log.parent()?.into())));
-        let config = keymap::get(cx).config_path().cloned();
+        let config = keymap::get(cx).config_here(cx);
         let config = config.map(|file| open_row("Config file", "config", &file, file.clone()));
         let core = self.core.clone();
         let debug = setting_row("Debug info")

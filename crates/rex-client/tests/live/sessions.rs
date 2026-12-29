@@ -1,7 +1,7 @@
 use rex_client::*;
 
 use crate::client::*;
-use crate::server::Server;
+use crate::server::{Proxy, Server};
 
 #[test]
 #[ignore = "needs the rex command"]
@@ -45,13 +45,16 @@ fn two_clients_see_the_same_sessions() {
 #[ignore = "needs the rex command"]
 fn a_refused_session_move_goes_back() {
     let server = Server::start();
-    let client = Client::connect(&server.socket());
+    let proxy = Proxy::start(&server);
+    let client = Client::connect(&proxy.socket);
     let cat = BlockSpec::command(&["cat"]);
     let (a, _) = client.session("a", &cat);
     client.session("b", &cat);
     let nowhere = SessionId::new("session:nowhere");
+    proxy.hold();
     client.rex.move_session(&a, Some(&nowhere)).unwrap();
     assert_eq!(client.rex.state().sessions[1].id, a);
+    proxy.release();
     client.update("the refusal", |update| {
         matches!(update, Update::Failed { .. }).then_some(())
     });

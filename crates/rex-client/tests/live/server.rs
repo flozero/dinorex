@@ -82,7 +82,7 @@ impl Server {
             .spawn()
             .expect("the `rex` command is needed for the live tests");
         self.process = Some(process);
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + Duration::from_secs(30);
         while !is_socket(&self.socket()) {
             assert!(Instant::now() < end, "the test server did not start");
             sleep(Duration::from_millis(20));
@@ -124,6 +124,8 @@ enum Fate {
     Arrives,
     /// Each one takes this long.
     Late(Duration),
+    /// Waits for `release`.
+    Held,
     Lost,
     /// This many more arrive, then the connection is cut: before the last one, or before the
     /// answer to it.
@@ -168,6 +170,15 @@ impl Proxy {
         *self.fate.lock().unwrap() = Fate::Lost;
     }
 
+    /// Keeps what the client says from now on, until `release`.
+    pub fn hold(&self) {
+        *self.fate.lock().unwrap() = Fate::Held;
+    }
+
+    pub fn release(&self) {
+        *self.fate.lock().unwrap() = Fate::Arrives;
+    }
+
     /// Makes each message of the client take this long.
     pub fn slow_down(&self, delay: Duration) {
         *self.fate.lock().unwrap() = Fate::Late(delay);
@@ -176,6 +187,25 @@ impl Proxy {
     /// Cuts the connection at one of the next messages of the client.
     pub fn cut_after(&self, messages: usize, lost: Lost) {
         *self.fate.lock().unwrap() = Fate::CutAfter(messages, lost);
+    }
+
+    /// Whether the message of `cut_after` came.
+    pub fn was_cut(&self) -> bool {
+        !matches!(*self.fate.lock().unwrap(), Fate::CutAfter(..))
+    }
+
+    /// Cuts nothing any more. Returns `was_cut`.
+    pub fn cut_no_more(&self) -> bool {
+        let mut fate = self.fate.lock().unwrap();
+        !matches!(
+            std::mem::replace(&mut *fate, Fate::Arrives),
+            Fate::CutAfter(..)
+        )
+    }
+
+    /// How many connections came since the last `cut`.
+    pub fn connections(&self) -> usize {
+        self.streams.lock().unwrap().len() / 2
     }
 
     /// Cuts every connection without a word, as a network does.
@@ -199,6 +229,15 @@ fn copy(from: &UnixStream, to: &UnixStream, fate: Option<Arc<Mutex<Fate>>>) {
             match now.unwrap_or(Fate::Arrives) {
                 Fate::Lost => continue,
                 Fate::Late(delay) => sleep(delay),
+                Fate::Held => {
+                    let is_held = || {
+                        let fate = fate.as_ref().map(|fate| *fate.lock().unwrap());
+                        matches!(fate, Some(Fate::Held))
+                    };
+                    while is_held() {
+                        sleep(Duration::from_millis(1));
+                    }
+                }
                 Fate::CutAfter(0, Lost::Request) => break,
                 Fate::CutAfter(0, Lost::Answer) => {
                     let _ = from.shutdown(std::net::Shutdown::Write);

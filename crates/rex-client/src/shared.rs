@@ -13,11 +13,14 @@ use tokio::sync::{Notify, mpsc, watch};
 use crate::chain;
 use crate::control::{Answer, Control};
 use crate::events::BlockEvent;
+use crate::helper::Held;
 use crate::ids::*;
 use crate::model::{Model, OpId};
 use crate::outbox::{Latest, Op, Task};
 use crate::requests::{Perform, Prompt};
+use crate::sound::Sounds;
 use crate::spec::{TermSize, Theme};
+use crate::transfer::Copies;
 use crate::watchers::Watchers;
 use crate::{Error, Result};
 
@@ -80,9 +83,14 @@ pub(crate) struct Shared {
     pub wishes: Mutex<HashMap<BlockId, Wish>>,
     pub streams: Mutex<crate::terminal::readers::Streams>,
     pub tickets: Mutex<crate::terminal::ticket::Tickets>,
-    /// Our blocks without a window, to close before the client leaves.
-    pub helpers: Mutex<HashMap<BlockId, SessionId>>,
+    /// The blocks without a window that we use.
+    pub helpers: Mutex<HashMap<BlockId, Held>>,
+    /// Held while a helper is taken or given back, so that neither comes in the middle of the
+    /// other.
+    pub taking: tokio::sync::Mutex<()>,
     pub watchers: Mutex<Watchers>,
+    pub transfers: Arc<Copies>,
+    pub sounds: Sounds,
     /// How many copies came, for each kind of event.
     copies: Mutex<HashMap<String, u64>>,
     next_op: AtomicU64,
@@ -119,7 +127,10 @@ impl Shared {
             streams: Mutex::default(),
             tickets: Mutex::default(),
             helpers: Mutex::default(),
+            taking: tokio::sync::Mutex::default(),
             watchers: Mutex::default(),
+            transfers: Arc::default(),
+            sounds: Sounds::default(),
             copies: Mutex::default(),
             next_op: AtomicU64::new(1),
         }

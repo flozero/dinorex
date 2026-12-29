@@ -306,3 +306,127 @@ fn a_theme_is_dropped_on_the_settings(cx: &mut TestAppContext) {
     let problem = test.screen_of_settings(|screen, _| screen.problem.clone());
     assert!(problem.flatten().unwrap().contains("Wrong"));
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_keyboard_stays_when_its_button_goes_away(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.app
+        .change_settings(|settings| settings.tint_with_theme = true);
+    // The button that resets a setting goes away once it has. It is a few steps after the search.
+    for steps in 1..8 {
+        test.app.workspace(0, |workspace, window, cx| {
+            workspace.open_settings(None, window, cx);
+            let screen = workspace.settings().unwrap().clone();
+            screen.update(cx, |it, cx| it.search_for("tint with theme", window, cx));
+        });
+        test.draw();
+        for _ in 0..steps {
+            test.press("tab");
+        }
+        test.press("enter");
+        test.draw();
+        if !test.settings().tint_with_theme {
+            break;
+        }
+    }
+    assert!(!test.settings().tint_with_theme);
+    test.press("escape");
+    test.press("escape");
+    assert_eq!(test.screen_of_settings(|_, _| ()), None);
+    test.types_in_the_terminal("one");
+
+    // The same over the panel, in the sheet of an action.
+    test.perform(Call::from("client.settings").with("page", "shortcuts"));
+    test.draw();
+    test.press("ctrl-f");
+    test.write("copy version");
+    test.press("enter");
+    test.draw();
+    test.press("tab enter");
+    test.draw();
+    test.press("ctrl-alt-y");
+    test.draw();
+    test.press("enter");
+    test.draw();
+    assert!(test.shortcut("client.version.copy").is_some());
+    // Change, then Remove.
+    test.press("tab tab enter");
+    test.draw();
+    assert_eq!(test.shortcut("client.version.copy"), None);
+    // The sheet, the text of the search, and the settings.
+    test.press("escape");
+    test.is_on_settings(Page::Shortcuts);
+    test.press("escape");
+    test.press("escape");
+    assert_eq!(test.screen_of_settings(|_, _| ()), None);
+    test.types_in_the_terminal("two");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_closed_window_takes_its_try_with_it(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let shown = |test: &mut Keyboard| test.app.cx.update(|cx| Theme::get(cx).terminal.background);
+    let before = shown(&mut test);
+    let open = |test: &mut Keyboard| {
+        test.app.run(0, "client.window.new");
+        test.app.windows = test.app.cx.windows();
+        test.app.rest();
+        assert_eq!(test.app.windows.len(), 2);
+    };
+    let close = |test: &mut Keyboard| {
+        test.app.workspace(1, |_, window, _| window.remove_window());
+        test.app.rest();
+        test.app.windows = test.app.cx.windows();
+        assert_eq!(test.app.windows.len(), 1);
+    };
+
+    open(&mut test);
+    test.app.workspace(1, |workspace, window, cx| {
+        workspace.open_settings(None, window, cx);
+        let theme = dinorex_ui::Themes::get(cx).find("Nord").unwrap().clone();
+        let screen = workspace.settings().unwrap().clone();
+        screen.update(cx, |screen, cx| screen.edit_theme(theme, window, cx));
+    });
+    assert_ne!(shown(&mut test), before);
+    close(&mut test);
+    assert_eq!(shown(&mut test), before, "the theme editor");
+
+    open(&mut test);
+    test.app.workspace(1, |workspace, window, cx| {
+        actions::perform(workspace, &"client.theme.change".into(), window, cx).unwrap();
+    });
+    test.app.animate(1);
+    test.app.key(1, "down");
+    test.app.rest();
+    assert_ne!(shown(&mut test), before, "a preview");
+    close(&mut test);
+    assert_eq!(shown(&mut test), before, "the palette");
+}
+
+/// The path is the one of a file on the other computer.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn nothing_is_made_for_a_file_that_is_not_there(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let file = test.folder().join("init.lua");
+    std::fs::remove_file(&file).unwrap();
+    test.app
+        .cx
+        .update(|cx| crate::settings::open_file(&file, cx));
+    test.app.rest();
+    assert!(!file.exists());
+    assert_eq!(test.app.notice(0).as_deref(), Some("No File Yet"));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_files_of_another_computer_are_not_opened_here(cx: &mut TestAppContext) {
+    let test = Keyboard::start_with("", 1, false, cx);
+    let paths = test.app.cx.update(|cx| {
+        let shortcuts = crate::keymap::get(cx);
+        (shortcuts.config_path().cloned(), shortcuts.config_here(cx))
+    });
+    assert_eq!(paths, (Some(test.folder().join("init.lua")), None));
+}

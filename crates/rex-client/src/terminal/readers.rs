@@ -129,17 +129,28 @@ struct Stream {
 }
 
 impl Streams {
-    /// The door of the stream of this block. `same` compares two names of a block. The server
-    /// ends the stream of a block that goes to another session.
-    pub fn find(
+    /// Adds a reader to the stream of this block, or gives it back when there is none. `same`
+    /// compares two names of a block. The server ends the stream of a block that goes to another
+    /// session.
+    pub fn enter(
         &mut self,
         session: &SessionId,
         same: impl Fn(&BlockId) -> bool,
-    ) -> Option<Arc<Door>> {
+        mut reader: Reader,
+    ) -> Result<(), Reader> {
         self.0.retain(|stream| stream.door.strong_count() > 0);
         let is_it = |stream: &&Stream| stream.session == *session && same(&stream.block);
-        let mut streams = self.0.iter().filter(is_it);
-        streams.find_map(|stream| stream.door.upgrade())
+        // An old one that still says goodbye can come before the one that goes on.
+        for stream in self.0.iter().filter(is_it) {
+            let Some(door) = stream.door.upgrade() else {
+                continue;
+            };
+            match door.enter(reader) {
+                Ok(()) => return Ok(()),
+                Err(back) => reader = back,
+            }
+        }
+        Err(reader)
     }
 
     pub fn add(&mut self, session: SessionId, block: BlockId, door: &Arc<Door>) {
@@ -174,6 +185,20 @@ mod tests {
         assert_eq!(readers.change().await, Change::AllLeft);
         let (late, _) = mpsc::channel(4);
         assert!(door.enter(late).is_err());
+    }
+
+    #[test]
+    fn a_stream_that_is_over_does_not_hide_the_next_one() {
+        let (session, block) = (SessionId::new("s"), BlockId::new("b"));
+        let (old, new) = (Arc::new(Door::default()), Arc::new(Door::default()));
+        let mut streams = Streams::default();
+        streams.add(session.clone(), block.clone(), &old);
+        streams.add(session.clone(), block.clone(), &new);
+        assert!(Readers::new(old.clone()).close());
+        let (reader, _output) = mpsc::channel(4);
+        let same = |other: &BlockId| *other == block;
+        assert!(streams.enter(&session, same, reader).is_ok());
+        assert!(Readers::new(new).readers.len() == 1);
     }
 
     #[tokio::test]

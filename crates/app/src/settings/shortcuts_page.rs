@@ -1,6 +1,7 @@
 //! Every action with its keys. The keys are recorded by the recorder of the palette.
 
 use super::files::open_file;
+use super::page::problem_card;
 use super::screen::{INSET, Question, Screen};
 use crate::actions::{self, Call};
 use crate::keymap::{self, Binding, Key, Press, readable_keys};
@@ -103,6 +104,9 @@ impl ShortcutsPage {
         let search = self.filter.read(cx).value().trim().to_owned();
         self.lines = lines(&search, self.pressed.as_deref(), cx).into();
         self.selected = self.selected.min(self.lines.len().saturating_sub(1));
+        if let Some(Line::Category(_)) = self.lines.get(self.selected) {
+            self.select(self.selected, true);
+        }
         cx.notify();
     }
 
@@ -139,6 +143,7 @@ impl ShortcutsPage {
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.opened = None;
+        self.problem = None;
         self.find(window, cx);
         cx.notify();
     }
@@ -306,7 +311,7 @@ impl ShortcutsPage {
                 }
                 this.refresh(cx);
             }));
-        let config = keymap::get(cx).config_path().cloned();
+        let config = keymap::get(cx).config_here(cx);
         let config = config.map(|file| {
             button("init-lua", "Open init.lua", PillKind::Quiet)
                 .on_click(move |_, _, cx| open_file(&file, cx))
@@ -522,6 +527,12 @@ impl Render for ShortcutsPage {
         );
         let list = list.size_full().px(INSET).track_scroll(&self.scroll);
         let quiet = Theme::get(cx).surfaces.text_secondary;
+        // The sheet of an action shows its own.
+        let problem = self.problem.clone().filter(|_| self.opened.is_none());
+        let problem = problem.map(|problem| {
+            let card = problem_card(problem, None, cx);
+            div().flex_none().px(INSET).pb(px(10.)).child(card)
+        });
         let nothing = (count == 0).then(|| {
             div()
                 .absolute()
@@ -537,6 +548,7 @@ impl Render for ShortcutsPage {
             .size_full()
             .capture_key_down(cx.listener(Self::key))
             .child(top)
+            .children(problem)
             .child(
                 div()
                     .relative()
@@ -629,7 +641,10 @@ fn lines(search: &str, pressed: Option<&[Key]>, cx: &App) -> Vec<Line> {
         let category = format!("{:?}", action.category);
         add(&category, action.name, action.title, action.keywords);
     }
-    for action in shortcuts.server_actions() {
+    let mut theirs: Vec<_> = shortcuts.server_actions().iter().collect();
+    // The server has them by name: this keeps each category in one piece.
+    theirs.sort_by_key(|action| action.block_type().is_none());
+    for action in theirs {
         if !action.title.is_empty() {
             let category = match action.block_type() {
                 Some(_) => "Blocks",

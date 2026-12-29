@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::net::UnixListener;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -103,4 +103,28 @@ pub async fn connect(shared: &Shared, listener: &UnixListener) -> Socket {
         instance_id: "run:1".into(),
     }));
     socket
+}
+
+/// Answers the call for a ticket, then the first message of the stream.
+pub async fn answer_stream(
+    control: &mut Socket,
+    listener: &UnixListener,
+    answer: Vec<u8>,
+) -> Socket {
+    let id = read(control).await["id"].clone();
+    let payload = json!({"ticket": "AAECAwQFBgcICQoLDA0ODw"});
+    let ticket = json!({"type": "response", "id": id, "payload": payload});
+    let ticket = Message::text(ticket.to_string());
+    control.send(ticket).await.unwrap();
+    let mut stream = accept(listener).await;
+    stream.next().await.unwrap().unwrap();
+    stream.send(Message::binary(answer)).await.unwrap();
+    stream
+}
+
+/// The first message of a stream that the server accepts.
+pub fn welcome() -> Vec<u8> {
+    let mut welcome = vec![0x81];
+    welcome.extend([0; 31]);
+    welcome
 }

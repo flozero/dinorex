@@ -10,7 +10,7 @@ use tar::{EntryType, Header};
 
 const BLOCK: u64 = 512;
 /// The largest name or list of attributes. The system takes paths of 4096 bytes.
-const MAX_EXTENSION: u64 = 1024 * 1024;
+const MAX_EXTENSION: u64 = 64 * 1024;
 
 pub(super) struct Entries<R> {
     from: R,
@@ -81,7 +81,10 @@ impl<R: Read> Entries<R> {
                 link: extension.link.unwrap_or_else(|| path(link)),
                 kind,
                 size,
-                mode: header.mode().unwrap_or(0o644),
+                mode: header.mode().unwrap_or(match kind {
+                    EntryType::Directory => 0o755,
+                    _ => 0o644,
+                }),
                 modified: header.mtime().unwrap_or(0),
             }));
         }

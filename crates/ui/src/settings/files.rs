@@ -1,10 +1,15 @@
 //! Files that the user can also edit: written safely, and watched.
 
-use futures::channel::mpsc::{UnboundedReceiver, unbounded};
-use rustix::fs::inotify;
+use futures::channel::mpsc::{Receiver, Sender, channel};
+use rustix::fd::OwnedFd;
+use rustix::fs::inotify::{self, ReadFlags, WatchFlags};
 use std::io::{self, Write};
 use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How often to look for a watched folder that is gone.
+const LOOK_AGAIN: Duration = Duration::from_secs(2);
 
 /// `~/.config/dinorex`, where the files of the user are.
 pub fn config_folder() -> Option<PathBuf> {
@@ -37,8 +42,17 @@ pub fn write_safely(path: &Path, text: &str) -> io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".new");
     let draft = path.with_file_name(name);
-    let mut file = std::fs::File::create(&draft)?;
-    if let Ok(before) = std::fs::metadata(&path) {
+    let written = write_through(&draft, &path, text);
+    if written.is_err() {
+        // On a full disk, a part of it would stay.
+        let _ = std::fs::remove_file(draft);
+    }
+    written
+}
+
+fn write_through(draft: &Path, path: &Path, text: &str) -> io::Result<()> {
+    let mut file = std::fs::File::create(draft)?;
+    if let Ok(before) = std::fs::metadata(path) {
         file.set_permissions(before.permissions())?;
     }
     file.write_all(text.as_bytes())?;
@@ -67,30 +81,57 @@ pub fn folders_of(path: &Path) -> Vec<PathBuf> {
     folders
 }
 
-/// Tells each time something changes in one of the folders. Read again, and compare: the event can
-/// be for another file, or for one that we wrote.
+/// Tells when something has changed in one of the folders. Read again, and compare: the change can
+/// be in another file, or in one that we wrote. All the changes that come before the last one is
+/// taken count as one.
 ///
 /// The folders and not the files: an editor often puts another file in the place of the old one.
-pub fn watch(folders: &[PathBuf]) -> io::Result<UnboundedReceiver<()>> {
-    let watch = inotify::init(inotify::CreateFlags::CLOEXEC)?;
-    let changes = inotify::WatchFlags::CLOSE_WRITE
-        | inotify::WatchFlags::MOVED_TO
-        | inotify::WatchFlags::MOVED_FROM
-        | inotify::WatchFlags::DELETE;
+pub fn watch(folders: &[PathBuf]) -> io::Result<Receiver<()>> {
+    let (sender, receiver) = channel(0);
     for folder in folders {
-        inotify::add_watch(&watch, folder, changes)?;
+        let watch = watch_folder(folder)?;
+        let (folder, sender) = (folder.clone(), sender.clone());
+        std::thread::spawn(move || follow_folder(&folder, watch, sender));
     }
-    let (sender, receiver) = unbounded();
-    std::thread::spawn(move || {
-        let mut buffer = [MaybeUninit::uninit(); 4096];
-        let mut events = inotify::Reader::new(watch, &mut buffer);
-        while events.next().is_ok() {
-            if sender.unbounded_send(()).is_err() {
-                break;
-            }
-        }
-    });
     Ok(receiver)
+}
+
+fn watch_folder(folder: &Path) -> io::Result<OwnedFd> {
+    let watch = inotify::init(inotify::CreateFlags::CLOEXEC)?;
+    let changes = WatchFlags::CLOSE_WRITE
+        | WatchFlags::MOVED_TO
+        | WatchFlags::MOVED_FROM
+        | WatchFlags::DELETE
+        | WatchFlags::MOVE_SELF;
+    inotify::add_watch(&watch, folder, changes)?;
+    Ok(watch)
+}
+
+/// Goes on with the folder that takes the place of one that is gone.
+fn follow_folder(folder: &Path, watch: OwnedFd, mut sender: Sender<()>) {
+    tell_changes(watch, &mut sender);
+    while !sender.is_closed() {
+        std::thread::sleep(LOOK_AGAIN);
+        if let Ok(watch) = watch_folder(folder) {
+            // The new one can have files already.
+            let _ = sender.try_send(());
+            tell_changes(watch, &mut sender);
+        }
+    }
+}
+
+/// Ends when the folder is deleted or moved, or when nobody listens.
+fn tell_changes(watch: OwnedFd, sender: &mut Sender<()>) {
+    let mut buffer = [MaybeUninit::uninit(); 4096];
+    let mut events = inotify::Reader::new(watch, &mut buffer);
+    while let Ok(event) = events.next() {
+        // It fails when the last change is not taken yet: that one is enough.
+        let _ = sender.try_send(());
+        let gone = ReadFlags::IGNORED | ReadFlags::MOVE_SELF;
+        if event.events().intersects(gone) || sender.is_closed() {
+            break;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -98,6 +139,7 @@ pub(crate) mod tests {
     use super::*;
     use futures::StreamExt;
     use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::time::Instant;
 
     /// An empty folder for one test.
     pub fn test_folder(name: &str) -> PathBuf {
@@ -140,6 +182,59 @@ pub(crate) mod tests {
         let mut changes = watch(&folders_of(&link)).unwrap();
         std::fs::write(&real, "{}").unwrap();
         futures::executor::block_on(changes.next()).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// The changes come from a thread.
+    #[track_caller]
+    fn wait(mut done: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(10), "it never came");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_folder_made_again_is_followed() {
+        let folder = test_folder("again");
+        let mut changes = watch(std::slice::from_ref(&folder)).unwrap();
+        for _ in 0..2 {
+            std::fs::remove_dir(&folder).unwrap();
+            wait(|| changes.try_recv().is_ok());
+            std::fs::create_dir(&folder).unwrap();
+            // Each write is a change, once the new folder is followed.
+            wait(|| {
+                std::fs::write(folder.join("a.json"), "{}").unwrap();
+                changes.try_recv().is_ok()
+            });
+            std::fs::remove_file(folder.join("a.json")).unwrap();
+            wait(|| changes.try_recv().is_err());
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn many_changes_are_told_together() {
+        let folder = test_folder("many");
+        let mut changes = watch(std::slice::from_ref(&folder)).unwrap();
+        for index in 0..100 {
+            std::fs::write(folder.join(index.to_string()), "").unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(changes.try_recv().is_ok());
+        assert!(changes.try_recv().is_err());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn nothing_is_left_of_a_file_that_is_not_written() {
+        let folder = test_folder("not-written");
+        let path = folder.join("a.json");
+        // The draft cannot take the place of a folder.
+        std::fs::create_dir(&path).unwrap();
+        assert!(write_safely(&path, "{}").is_err());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }
