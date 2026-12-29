@@ -40,6 +40,7 @@ mod settings;
 mod shell;
 mod sidebar;
 mod sound;
+mod swipe;
 mod tab_parts;
 mod tunnels;
 mod untrusted;

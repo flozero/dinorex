@@ -1,10 +1,10 @@
 //! Interface.
 
 use super::setting;
-use super::{Control, Page, Section, choice, choices, field, number, range, switch};
+use super::{Control, Page, Section, choices, field, number, range, switch};
 use crate::settings::{
     AnimationStyle, BarButton, ColorScheme, ConfirmClose, Density, InterfaceStyle, MinimizedCorner,
-    MostFrames, PaneButton, ShownWhen, ToolbarPlacement,
+    MostFrames, PaneButton, ShownWhen, SidebarSwipe, ToolbarPlacement,
 };
 
 pub const SECTIONS: &[Section] = &[
@@ -146,14 +146,14 @@ pub const SECTIONS: &[Section] = &[
             choices(
                 "interface.window.sidebar_swipe",
                 "Swipe for the sidebar",
-                &[
-                    choice("swipe", "Swipe"),
-                    choice("option_swipe", "Alt and swipe"),
-                    choice("off", "Off"),
-                ],
+                SidebarSwipe::CHOICES,
             )
+            .about("Two fingers that go sideways over the panes show or hide it.")
             .words("touchpad gesture")
-            .feature("window-use-a-gesture-to-toggle-the-sidebar"),
+            .feature("window-use-a-gesture-to-toggle-the-sidebar")
+            .checked("the docs")
+            .ready(field!(sidebar_swipe))
+            .only_if(|settings| settings.toolbar_placement.is_sidebar()),
         ],
         more: None,
     },

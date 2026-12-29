@@ -74,6 +74,7 @@ impl Workspace {
         let settings = Settings::get(cx);
         if settings.toolbar_placement.is_sidebar() {
             self.sidebar_activity = true;
+            self.note_place(true, cx);
             return self.open_sidebar(cx);
         }
         if settings.one_switcher {
@@ -84,6 +85,7 @@ impl Workspace {
 
     fn hide_activity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar_activity = false;
+        self.note_place(true, cx);
         self.close_activity_popup(window, cx);
         cx.notify();
     }

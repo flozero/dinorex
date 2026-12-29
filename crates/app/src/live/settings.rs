@@ -6,7 +6,7 @@ use crate::actions::Call;
 use crate::settings::Screen;
 use dinorex_ui::settings::ShownWhen;
 use dinorex_ui::settings::list::{self, Page, Setting};
-use dinorex_ui::{ColorScheme, Density, Theme};
+use dinorex_ui::{ColorScheme, Density, SidebarSwipe, Theme, ToolbarPlacement};
 
 impl Keyboard<'_> {
     fn screen_of_settings<T>(&mut self, read: impl FnOnce(&Screen, &gpui::App) -> T) -> Option<T> {
@@ -546,4 +546,43 @@ fn the_documentation_opens_in_the_browser(cx: &mut TestAppContext) {
     // The test platform only notes the address.
     let address = test.app.cx.opened_url();
     assert!(address.is_some_and(|address| address.ends_with("/rex/docs")));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_swipe_over_the_panes_folds_the_sidebar(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.app
+        .change_settings(|settings| settings.toolbar_placement = ToolbarPlacement::Left);
+    test.draw();
+    let swipe = |test: &mut Keyboard, alt: bool| {
+        for x in [20., 40., 40.] {
+            let window = test.app.windows[0];
+            let event = gpui::ScrollEvent {
+                position: gpui::point(gpui::px(600.), gpui::px(300.)),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(x), gpui::px(1.))),
+                modifiers: gpui::Modifiers {
+                    alt,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let send = |_, window: &mut Window, cx: &mut gpui::App| {
+                window.dispatch_event(gpui::PlatformInput::Scroll(event), cx);
+            };
+            window.update(test.app.cx, send).unwrap();
+        }
+        // Longer than fingers that rest.
+        std::thread::sleep(Duration::from_millis(300));
+        test.draw();
+        test.app
+            .workspace(0, |workspace, _, _| workspace.is_folded())
+    };
+    assert!(swipe(&mut test, false));
+    assert!(!swipe(&mut test, false));
+    assert!(!swipe(&mut test, true), "Alt leaves it to the program");
+    test.app
+        .change_settings(|settings| settings.sidebar_swipe = SidebarSwipe::Off);
+    test.draw();
+    assert!(!swipe(&mut test, false));
 }

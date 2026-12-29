@@ -108,6 +108,14 @@ choices! {
         Right = "right", "Right";
     }
 
+    /// What shows or hides the sidebar, with two fingers on the touchpad.
+    pub enum SidebarSwipe {
+        #[default]
+        Swipe = "swipe", "Swipe";
+        AltSwipe = "option_swipe", "Alt and swipe";
+        Off = "off", "Off";
+    }
+
     /// The tabs whose icons keep their colors. The other icons are grey.
     pub enum IconColors {
         #[default]

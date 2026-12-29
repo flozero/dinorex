@@ -15,6 +15,7 @@ use crate::server_view::{empty_view, lost_connection};
 use crate::settings;
 use crate::sidebar::Sidebar;
 use crate::sound::signs;
+use crate::swipe;
 use crate::window_frame::{FLOATING_INSET, content_size, window_frame};
 use crate::windows::{self, WindowMemory};
 use crate::workspace::{Popup, Workspace};
@@ -501,7 +502,8 @@ impl Render for Shell {
                     .absolute()
                     .left(sidebar_width * shares.left)
                     .top(metrics.bar_height * shares.above)
-                    .child(panes),
+                    .child(panes)
+                    .children(swipe::layer(&self.workspace, cx)),
             )
             .children(side)
             .children(bar)

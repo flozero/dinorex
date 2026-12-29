@@ -1,13 +1,22 @@
-//! Navigate Back and Forward: the panes that had the focus in this window.
+//! Navigate Back and Forward: the panes that had the focus in this window, alone in their tab or not,
+//! with the list of the tabs or Activity beside them.
 
 use super::Workspace;
 use super::rename::known_pane;
+use dinorex_ui::Settings;
 use gpui::{App, Context};
 use rex_client::{BlockId, Rex, SessionId};
 
 const MOST: usize = 100;
 
-type Place = (SessionId, BlockId);
+#[derive(Clone, Debug, PartialEq)]
+struct Place {
+    session: SessionId,
+    block: BlockId,
+    is_zoomed: bool,
+    /// The sidebar shows Activity.
+    activity: bool,
+}
 
 /// The places in order. One of them is the current one.
 #[derive(Debug, Default)]
@@ -42,31 +51,44 @@ impl Places {
     }
 
     pub fn know(&mut self, rex: &Rex) {
-        for (_, block) in &mut self.list {
-            *block = known_pane(rex, block.clone());
+        for place in &mut self.list {
+            place.block = known_pane(rex, place.block.clone());
         }
     }
 }
 
 impl Workspace {
     /// Notes the pane that has the focus now.
-    pub(super) fn note_place(&mut self, is_active: bool, cx: &mut Context<Self>) {
+    pub(crate) fn note_place(&mut self, is_active: bool, cx: &mut Context<Self>) {
         let Some(session) = self.session(cx) else {
             return;
         };
-        let focused = self.tab(&session).and_then(|tab| tab.focused_block.clone());
-        if let Some(block) = focused {
+        let Some(tab) = self.tab(&session) else {
+            return;
+        };
+        if let Some(block) = tab.focused_block.clone() {
             if is_active {
                 self.core.update(cx, |core, _| core.visit(&block));
             }
-            self.places.visit((session.id.clone(), block));
+            self.places.visit(Place {
+                session: session.id.clone(),
+                is_zoomed: tab.is_zoomed(&block),
+                activity: self.is_activity_in_sidebar(cx),
+                block,
+            });
         }
     }
 
     pub fn next_place(&self, forward: bool, cx: &App) -> Option<usize> {
-        let exists = |(session, block): &Place| {
-            let session = self.find(session, cx);
-            session.is_some_and(|session| session.window_of(block).is_some())
+        let settings = Settings::get(cx);
+        let has_activity = settings.tab_activity && settings.toolbar_placement.is_sidebar();
+        let exists = |place: &Place| {
+            let session = self.find(&place.session, cx);
+            let tab = session.as_ref();
+            let tab = tab.and_then(|session| session.window_of(&place.block));
+            // Alone, a pane has no zoom.
+            tab.is_some_and(|tab| !place.is_zoomed || tab.blocks().count() > 1)
+                && (has_activity || !place.activity)
         };
         self.places.next(forward, exists)
     }
@@ -74,8 +96,16 @@ impl Workspace {
     pub fn navigate(&mut self, forward: bool, cx: &mut Context<Self>) {
         if let Some(index) = self.next_place(forward, cx) {
             self.places.current = index;
-            let (session, block) = self.places.list[index].clone();
-            self.go_to_pane(&session, &block, cx);
+            let place = self.places.list[index].clone();
+            let (session, block) = (&place.session, &place.block);
+            self.sidebar_activity = place.activity;
+            self.go_to_pane(session, block, cx);
+            let found = self.find(session, cx);
+            let tab = found.as_ref().and_then(|found| found.window_of(block));
+            if tab.is_some_and(|tab| tab.is_zoomed(block) != place.is_zoomed) {
+                self.toggle_zoom(session, block, cx);
+            }
+            cx.notify();
         }
     }
 }
@@ -85,7 +115,12 @@ mod tests {
     use super::*;
 
     fn place(name: &str) -> Place {
-        (SessionId::new("s"), BlockId::new(name))
+        Place {
+            session: SessionId::new("s"),
+            block: BlockId::new(name),
+            is_zoomed: false,
+            activity: false,
+        }
     }
 
     fn visited(names: &str) -> Places {

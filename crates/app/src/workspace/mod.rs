@@ -39,6 +39,7 @@ use crate::prompts;
 use crate::reveal::Reveal;
 use crate::rex_link::Waiting;
 use crate::settings::Panel;
+use crate::swipe::Swipe;
 use crate::welcome;
 use crate::windows::{self, WindowMemory};
 use carry::Sent;
@@ -86,6 +87,7 @@ pub struct Workspace {
     pub(crate) activity_closes: bool,
     /// The sidebar shows the activity in place of the tabs.
     pub(crate) sidebar_activity: bool,
+    pub(crate) swipe: Swipe,
     pub(crate) hover_card: HoverCard,
     pub(crate) palette: Option<Palette>,
     pub openers: Openers,
@@ -193,6 +195,7 @@ impl Workspace {
             activity_popup: None,
             activity_closes: false,
             sidebar_activity: false,
+            swipe: Swipe::default(),
             hover_card: HoverCard::default(),
             palette: None,
             openers: Openers::default(),

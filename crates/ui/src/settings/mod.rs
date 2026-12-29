@@ -125,6 +125,7 @@ pub struct Settings {
     pub scroll_blocked_message: bool,
     pub sidebar_width: Pixels,
     pub sidebar_text_size: Pixels,
+    pub sidebar_swipe: SidebarSwipe,
 
     pub pane_headers: ShownWhen,
     pub pane_highlight: bool,
@@ -279,6 +280,7 @@ impl Default for Settings {
             scroll_blocked_message: true,
             sidebar_width: px(240.),
             sidebar_text_size: px(13.),
+            sidebar_swipe: SidebarSwipe::default(),
 
             pane_headers: ShownWhen::default(),
             pane_highlight: false,

@@ -781,3 +781,32 @@ fn a_reset_takes_the_keys_back(cx: &mut TestAppContext) {
     let tabs = TestApp::server_tabs(&test.rex, &test.session).unwrap();
     assert_eq!(tabs.len(), 2);
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn back_and_forward_go_through_the_zoom_and_activity(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let left = dinorex_ui::ToolbarPlacement::Left;
+    test.app
+        .change_settings(|settings| settings.toolbar_placement = left);
+    test.press("alt-d");
+    test.perform(Call::from("pane.zoom"));
+    test.app.rest();
+    test.perform(Call::from("client.sidebar.activity.toggle"));
+    test.app.rest();
+    let mut now = |step: &'static str| {
+        if !step.is_empty() {
+            test.perform(Call::from(step));
+            test.app.rest();
+        }
+        let shows_activity = |workspace: &mut Workspace, cx: &App| workspace.shows_activity(cx);
+        let activity = (test.app).workspace(0, |workspace, _, cx| shows_activity(workspace, cx));
+        (test.is_zoomed(), activity)
+    };
+    let (back, forward) = ("client.navigate.back", "client.navigate.forward");
+    assert_eq!(now(""), (true, true));
+    assert_eq!(now(back), (true, false));
+    assert_eq!(now(back), (false, false));
+    assert_eq!(now(forward), (true, false));
+    assert_eq!(now(forward), (true, true));
+}

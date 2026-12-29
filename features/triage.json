@@ -400,7 +400,7 @@
  "action:action-client-setting-interface-window-sidebar-swipe": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-interface-window-sidebar-text-size": {
   "lot": 4,
@@ -5370,7 +5370,7 @@
  "log:mac:ed6495aad4": {
   "lot": 2,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:ed7b611f0f": {
   "lot": "server",
@@ -5431,7 +5431,7 @@
   "lot": 4,
   "same_as": "setting:setting-window-use-a-gesture-to-toggle-the-sidebar",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:f0bfcd8865": {
   "lot": 1,
@@ -9958,7 +9958,7 @@
  "setting:setting-quick-terminal-window-height": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-quick-terminal-window-hide-during-screen-sharing": {
   "lot": 5,
@@ -10224,6 +10224,6 @@
  "setting:setting-window-use-a-gesture-to-toggle-the-sidebar": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  }
 }
