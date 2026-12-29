@@ -262,8 +262,14 @@ impl Sidebar {
                         sidebar.update(cx, |sidebar, cx| sidebar.move_mouse(event, window, cx));
                     }
                 });
-                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-                    if phase.bubble() {
+                // The other buttons wait: no menu over a drag.
+                window.on_mouse_event(|_: &MouseDownEvent, phase, _, cx| {
+                    if phase.capture() {
+                        cx.stop_propagation();
+                    }
+                });
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                    if phase.bubble() && event.button == MouseButton::Left {
                         up.update(cx, |sidebar, cx| sidebar.release_mouse(cx));
                     }
                 });

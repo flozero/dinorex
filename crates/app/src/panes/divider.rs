@@ -99,8 +99,8 @@ impl PaneArea {
                     });
                 }
             });
-            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-                if phase.bubble() {
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                if phase.bubble() && event.button == MouseButton::Left {
                     up.update(cx, |area, cx| area.end_drag(cx));
                 }
             });

@@ -7,8 +7,8 @@ use crate::reorder::Reorder;
 use crate::window_frame::content_bounds;
 use crate::workspace::{Closing, Named};
 use gpui::{
-    Bounds, Context, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollEvent,
-    SharedString, Size, Window, canvas, point, prelude::*,
+    Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    ScrollEvent, SharedString, Size, Window, canvas, point, prelude::*,
 };
 
 impl TabBar {
@@ -162,8 +162,14 @@ impl TabBar {
                         bar.update(cx, |bar, cx| bar.drag_to(event, row, window, cx));
                     }
                 });
-                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-                    if phase.bubble() {
+                // The other buttons wait: no menu over a drag.
+                window.on_mouse_event(|_: &MouseDownEvent, phase, _, cx| {
+                    if phase.capture() {
+                        cx.stop_propagation();
+                    }
+                });
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                    if phase.bubble() && event.button == MouseButton::Left {
                         up.update(cx, |bar, cx| bar.drop_tab(cx));
                     }
                 });
