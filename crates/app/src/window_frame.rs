@@ -6,7 +6,7 @@
 use dinorex_ui::{Elevation, Theme, hairline};
 use gpui::{
     App, BoxShadow, Corners, CursorStyle, Decorations, Div, IntoElement, MouseButton,
-    ParentElement, Pixels, ResizeEdge, Styled, Tiling, Window, div, prelude::*, px,
+    ParentElement, Pixels, ResizeEdge, Size, Styled, Tiling, Window, div, prelude::*, px, size,
 };
 
 /// Room for the shadow around a floating window.
@@ -29,12 +29,27 @@ const EDGES: [ResizeEdge; 8] = [
     ResizeEdge::BottomRight,
 ];
 
-pub fn window_frame(content: impl IntoElement, window: &mut Window, cx: &App) -> Div {
+/// The size of the window without the room for its shadow.
+pub fn content_size(window: &Window) -> Size<Pixels> {
+    let inset = if is_floating(window) {
+        FLOATING_INSET
+    } else {
+        px(0.)
+    };
+    let viewport = window.viewport_size();
+    size(viewport.width - inset * 2., viewport.height - inset * 2.)
+}
+
+fn is_floating(window: &Window) -> bool {
     let tiling = match window.window_decorations() {
         Decorations::Client { tiling } => tiling,
         Decorations::Server => Tiling::tiled(),
     };
-    let floating = !tiling.is_tiled() && !window.is_maximized() && !window.is_fullscreen();
+    !tiling.is_tiled() && !window.is_maximized() && !window.is_fullscreen()
+}
+
+pub fn window_frame(content: impl IntoElement, window: &mut Window, cx: &App) -> Div {
+    let floating = is_floating(window);
     let (inset, radius) = if floating {
         (FLOATING_INSET, Elevation::Window.radius())
     } else {

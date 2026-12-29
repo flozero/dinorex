@@ -1,15 +1,25 @@
-//! The main window: the bar, and the workspace under it.
+//! The main window: the tabs in a bar or in a sidebar, and the panes.
 
-use crate::window_frame::{FLOATING_INSET, window_frame};
-use crate::{empty_state::empty_state, toolbar::Toolbar};
-use dinorex_ui::{Metrics, Theme, follow_system_appearance};
-use gpui::{
-    App, Bounds, Context, Entity, IntoElement, ParentElement, Render, Styled, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions, div, prelude::*,
-    px, size,
+use crate::actions::handle_actions;
+use crate::bar::TabBar;
+use crate::core::Core;
+use crate::notice_view::{empty_view, lost_connection};
+use crate::panes::{FOLDED_BUTTON_ROOM, panes};
+use crate::sidebar::Sidebar;
+use crate::window_frame::{FLOATING_INSET, content_size, window_frame};
+use crate::workspace::{Popup, Workspace};
+use dinorex_ui::{
+    Icon, Metrics, Motion, Settings, Theme, ToolbarPlacement, Tooltip, follow_system_appearance,
+    icon_button, scaled,
 };
+use gpui::{
+    AnyElement, App, Bounds, Context, Entity, IntoElement, MouseButton, ParentElement, Pixels,
+    Render, Size, Styled, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
+    WindowOptions, deferred, div, prelude::*, px, size,
+};
+use gpui_base::motion::{Presence, transition};
 
-pub fn open(cx: &mut App) {
+pub fn open(core: Entity<Core>, cx: &mut App) {
     let shadow = FLOATING_INSET * 2.;
     let bounds = Bounds::centered(None, size(px(1060.) + shadow, px(650.) + shadow), cx);
     let options = WindowOptions {
@@ -22,50 +32,258 @@ pub fn open(cx: &mut App) {
         ..Default::default()
     };
     cx.open_window(options, |window, cx| {
-        window.set_window_title("dinorex");
         follow_system_appearance(window);
-        cx.new(Shell::new)
+        let workspace = cx.new(|cx| Workspace::new(core, window, cx));
+        cx.new(|cx| Shell::new(workspace, cx))
     })
     .expect("the main window opens");
 }
 
 pub struct Shell {
-    toolbar: Entity<Toolbar>,
+    workspace: Entity<Workspace>,
+    bar: Entity<TabBar>,
+    sidebar: Entity<Sidebar>,
+}
+
+/// How much of the bar and of the sidebar is on screen, from 0 to 1 for each side.
+struct Shares {
+    above: f32,
+    below: f32,
+    left: f32,
+    right: f32,
+}
+
+impl Shares {
+    /// They change little by little when the tabs go to another side, or the sidebar folds.
+    fn now(folded: bool, window: &mut Window, cx: &mut App) -> Self {
+        use ToolbarPlacement::*;
+        let settings = Settings::get(cx);
+        let (placement, style) = (settings.toolbar_placement, settings.animation);
+        let mut share = |side: ToolbarPlacement, id: &'static str| {
+            let shown = placement == side && !(side.is_sidebar() && folded);
+            let policy = Motion::SidebarFold.transition(style);
+            transition(id, if shown { 1. } else { 0. }, policy, window, cx)
+        };
+        Self {
+            above: share(Above, "share-above"),
+            below: share(Below, "share-below"),
+            left: share(Left, "share-left"),
+            right: share(Right, "share-right"),
+        }
+    }
 }
 
 impl Shell {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
         Self {
-            toolbar: cx.new(|_| Toolbar::default()),
+            bar: cx.new(|cx| TabBar::new(workspace.clone(), cx)),
+            sidebar: cx.new(|cx| Sidebar::new(workspace.clone(), cx)),
+            workspace,
         }
+    }
+
+    /// The panes with their margins. A side without bar nor sidebar has the full margin.
+    fn panes(
+        &self,
+        area: Size<Pixels>,
+        shares: &Shares,
+        folded: bool,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let metrics = Metrics::get(cx);
+        let margin = metrics.pane_margin;
+        let top = margin * (1. - shares.above);
+        let bottom = margin * (1. - shares.below);
+        let left = margin * (1. - shares.left);
+        let right = margin * (1. - shares.right);
+        let inner = size(area.width - left - right, area.height - top - bottom);
+
+        let session = self.workspace.read(cx).session(cx);
+        let tab = session
+            .as_deref()
+            .and_then(|session| Some((session, session.active()?)));
+        let connected = self
+            .workspace
+            .read(cx)
+            .core()
+            .read(cx)
+            .state()
+            .is_connected();
+        let content = match tab {
+            Some((session, tab)) => {
+                let inset = if folded { FOLDED_BUTTON_ROOM } else { px(0.) };
+                panes(&self.workspace, &session.id, tab, inner, inset, cx)
+            }
+            None => div()
+                .size_full()
+                .rounded(metrics.pane_radius)
+                .overflow_hidden()
+                .bg(Theme::get(cx).surfaces.pane)
+                .child(empty_view(&self.workspace, cx))
+                .into_any_element(),
+        };
+        // Without a tab, the pane already says it.
+        let lost = (tab.is_some() && !connected)
+            .then(|| lost_connection(&self.workspace, window, cx))
+            .flatten();
+        div()
+            .relative()
+            .flex_none()
+            .w(area.width)
+            .h(area.height)
+            .pt(top)
+            .pb(bottom)
+            .pl(left)
+            .pr(right)
+            .child(content)
+            .children(lost)
+            .when(folded, |view| view.child(self.unfold_button(cx)))
+            .into_any_element()
+    }
+
+    /// Opens the folded sidebar, from the corner where its own button was.
+    fn unfold_button(&self, cx: &App) -> impl IntoElement + use<> {
+        let metrics = Metrics::get(cx);
+        let placement = Settings::get(cx).toolbar_placement;
+        let workspace = self.workspace.clone();
+        let tooltip = Tooltip::new("Toggle Sidebar")
+            .shortcut(crate::actions::shortcut("view.toggle_sidebar"));
+        let button = icon_button("unfold", Icon::Sidebar)
+            .sidebar()
+            .tooltip(tooltip)
+            .on_click(move |_, _, cx| {
+                workspace.update(cx, |workspace, cx| workspace.toggle_sidebar(cx))
+            });
+        let place = div().absolute().top(metrics.pane_margin);
+        match placement {
+            ToolbarPlacement::Right => place.right(metrics.pane_margin + px(4.)),
+            _ => place.left(metrics.pane_margin + px(4.)),
+        }
+        .child(button)
+    }
+
+    fn popup(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let open = self.workspace.read(cx).popup()?;
+        let (popup, closing) = (open.popup.clone(), open.closing);
+        let id = match &popup {
+            Popup::Sessions(popup) => popup.entity_id(),
+            Popup::Menu(menu) => menu.entity_id(),
+        };
+        let motion = if closing {
+            Motion::PopupOut
+        } else {
+            Motion::PopupIn
+        };
+        let presence = Presence::new(format!("popup-{id}"), !closing)
+            .transition(motion.transition(Settings::get(cx).animation))
+            .sample(window, cx);
+        if !presence.should_render() {
+            self.workspace
+                .update(cx, |workspace, _| workspace.drop_popup());
+            return None;
+        }
+        let shown = presence.progress;
+        let scale = 0.97 + 0.03 * shown;
+        let view = match popup {
+            Popup::Sessions(popup) => {
+                let metrics = Metrics::get(cx);
+                let below = Settings::get(cx).toolbar_placement == ToolbarPlacement::Below;
+                let edge = (metrics.bar_height + metrics.tab_track_height) / 2. + px(4.);
+                let place = div().absolute().left(px(2.));
+                let place = if below {
+                    place.bottom(edge)
+                } else {
+                    place.top(edge)
+                };
+                let corner = if below { 1. } else { 0. };
+                place
+                    .child(scaled(popup, scale, shown).around(0., corner))
+                    .into_any_element()
+            }
+            Popup::Menu(menu) => div().opacity(shown).child(menu).into_any_element(),
+        };
+        // A click anywhere else only closes the popup.
+        let dismiss = |workspace: &Entity<Workspace>| {
+            let workspace = workspace.clone();
+            move |_: &gpui::MouseDownEvent, window: &mut Window, cx: &mut App| {
+                cx.stop_propagation();
+                workspace.update(cx, |workspace, cx| workspace.close_popup(window, cx));
+            }
+        };
+        let layer = div().absolute().inset_0().when(!closing, |layer| {
+            layer
+                .occlude()
+                .on_mouse_down(MouseButton::Left, dismiss(&self.workspace))
+                .on_mouse_down(MouseButton::Right, dismiss(&self.workspace))
+        });
+        Some(deferred(layer.child(view)).into_any_element())
     }
 }
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let metrics = Metrics::get(cx);
-        let surfaces = &Theme::get(cx).surfaces;
+        let full = content_size(window);
+        let settings = Settings::get(cx);
+        let sidebar_width = settings.sidebar_width;
+        let is_folded = self.workspace.read(cx).is_folded();
+        let folded = is_folded && settings.toolbar_placement.is_sidebar();
+        let shares = Shares::now(is_folded, window, cx);
 
-        // Part 4 puts the panes here. Until then there is one empty pane.
-        let workspace = div()
-            .flex_1()
-            .min_h_0()
-            .px(metrics.pane_margin)
-            .pb(metrics.pane_margin)
+        let bar_height = metrics.bar_height * (shares.above + shares.below);
+        let side_width = sidebar_width * (shares.left + shares.right);
+        let area = size(full.width - side_width, full.height - bar_height);
+        let panes = self.panes(area, &shares, folded, window, cx);
+
+        // Each side keeps its size and slides behind the edge of the window.
+        let bar = |share: f32, above: bool| {
+            let hidden = -metrics.bar_height * (1. - share);
+            let bar = div()
+                .absolute()
+                .left_0()
+                .w(full.width)
+                .h(metrics.bar_height);
+            let bar = if above {
+                bar.top(hidden)
+            } else {
+                bar.bottom(hidden)
+            };
+            (share > 0.).then(|| bar.opacity(share).child(self.bar.clone()))
+        };
+        let side = |share: f32, left: bool| {
+            let hidden = -sidebar_width * (1. - share);
+            let side = div().absolute().top_0().w(sidebar_width).h(full.height);
+            let side = if left {
+                side.left(hidden)
+            } else {
+                side.right(hidden)
+            };
+            (share > 0.).then(|| side.opacity(share).child(self.sidebar.clone()))
+        };
+        let bar = bar(shares.above, true).or_else(|| bar(shares.below, false));
+        let side = side(shares.left, true).or_else(|| side(shares.right, false));
+        let popup = self.popup(window, cx);
+
+        let content = div()
+            .id("workspace")
+            .relative()
+            .size_full()
             .child(
                 div()
-                    .size_full()
-                    .rounded(metrics.pane_radius)
-                    .overflow_hidden()
-                    .bg(surfaces.pane)
-                    .child(empty_state(cx)),
-            );
-        let content = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(self.toolbar.clone())
-            .child(workspace);
-        window_frame(content, window, cx)
+                    .absolute()
+                    .left(sidebar_width * shares.left)
+                    .top(metrics.bar_height * shares.above)
+                    .child(panes),
+            )
+            .children(side)
+            .children(bar)
+            .children(popup);
+        let focus = self.workspace.read(cx).focus_handle().clone();
+        let content = self
+            .workspace
+            .update(cx, |_, cx| handle_actions(content, cx));
+        window_frame(content.track_focus(&focus), window, cx)
     }
 }

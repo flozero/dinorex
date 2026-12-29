@@ -1195,6 +1195,9 @@ dependencies = [
  "gpui-base",
  "gpui-pre",
  "gpui-pre-platform",
+ "rex-client",
+ "serde",
+ "serde_json",
  "wayland-client",
  "wayland-protocols-wlr",
 ]
