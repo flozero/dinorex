@@ -370,6 +370,40 @@ fn the_keyboard_stays_when_its_button_goes_away(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn a_font_goes_on_moving_with_the_keys(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let fonts = |test: &mut Keyboard| test.settings().terminal_fallback_fonts;
+    // The rows are a few steps after the search.
+    for steps in 1..12 {
+        test.app
+            .change_settings(|settings| settings.terminal_fallback_fonts = "A, B, C, D".into());
+        test.app.workspace(0, |workspace, window, cx| {
+            workspace.open_settings(None, window, cx);
+            let screen = workspace.settings().unwrap().clone();
+            screen.update(cx, |it, cx| it.search_for("fallback fonts", window, cx));
+        });
+        test.draw();
+        for _ in 0..steps {
+            test.press("tab");
+        }
+        test.press("alt-down");
+        test.draw();
+        if fonts(&mut test) == "B, A, C, D" {
+            break;
+        }
+    }
+    test.press("alt-down");
+    test.draw();
+    test.press("alt-down");
+    test.draw();
+    assert_eq!(fonts(&mut test), "B, C, D, A");
+    test.press("alt-up");
+    test.draw();
+    assert_eq!(fonts(&mut test), "B, C, A, D");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn a_closed_window_takes_its_try_with_it(cx: &mut TestAppContext) {
     let mut test = Keyboard::start("", 1, cx);
     let shown = |test: &mut Keyboard| test.app.cx.update(|cx| Theme::get(cx).terminal.background);
