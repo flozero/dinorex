@@ -296,11 +296,14 @@ impl Workspace {
         self.ask_close(closing, window, cx);
     }
 
-    /// Closes the current pane. A window without any pane closes itself.
+    /// Closes the current pane. A window without any tab closes itself.
     pub fn close_current_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.current_pane(cx) {
-            Some((session, block)) => self.close_pane(&session, &block, window, cx),
-            None => window.remove_window(),
+        let session = self.session(cx);
+        if let Some((session, block)) = self.current_pane(cx) {
+            self.close_pane(&session, &block, window, cx);
+        } else if session.is_none_or(|session| session.windows.is_empty()) {
+            // A tab that has just opened may not be on screen yet.
+            window.remove_window();
         }
     }
 
@@ -327,6 +330,24 @@ fn active_last<'a>(tabs: &'a [WindowId], active: Option<&WindowId>) -> Vec<&'a W
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::{self, TestApp, showing};
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    #[ignore = "needs the rex command"]
+    fn a_window_closes_only_without_any_tab(cx: &mut TestAppContext) {
+        let server = live::Server::start();
+        let rex = TestApp::other(&server);
+        let (session, _) = live::session(&rex, 1);
+        let mut app = TestApp::open(&server.socket(), vec![showing(&session)], cx);
+        app.rest();
+        // As when the state has the id of a new tab before the answer that tells it.
+        app.workspace(0, |workspace, window, cx| {
+            workspace.tab = Some(WindowId::new("pending:window:0"));
+            workspace.close_current_pane(window, cx);
+        });
+        assert_eq!(app.window_count(), 1);
+    }
 
     #[test]
     fn the_active_tab_closes_last() {
