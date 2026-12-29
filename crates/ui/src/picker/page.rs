@@ -28,9 +28,19 @@ pub struct Item {
     pub opens_page: bool,
     /// Why it cannot be chosen now.
     pub disabled: Option<SharedString>,
+    /// What Tab writes in the field. When it starts with the typed text, the rest is shown after
+    /// it.
+    pub completion: Option<SharedString>,
 }
 
 impl Item {
+    /// About how much its row has to show.
+    pub(super) fn length(&self) -> usize {
+        let length = |text: &Option<SharedString>| text.as_ref().map_or(0, |text| text.len());
+        let texts = self.title.len().max(length(&self.subtitle));
+        texts + length(&self.detail) + length(&self.shortcut)
+    }
+
     pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
@@ -43,6 +53,7 @@ impl Item {
             checked: false,
             opens_page: false,
             disabled: None,
+            completion: None,
         }
     }
 
@@ -88,6 +99,11 @@ impl Item {
 
     pub fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
         self.disabled = Some(reason.into());
+        self
+    }
+
+    pub fn completion(mut self, text: impl Into<SharedString>) -> Self {
+        self.completion = Some(text.into());
         self
     }
 }
@@ -149,7 +165,7 @@ pub struct Action {
     pub id: SharedString,
     pub label: SharedString,
     /// As GPUI writes them, such as `ctrl-enter`. If it ends with `enter`, a click with these
-    /// modifiers does the same.
+    /// modifiers does the same. `backspace` only acts when nothing is typed.
     pub keys: &'static str,
 }
 
@@ -176,11 +192,13 @@ pub struct Page {
     pub previews: bool,
     /// Ctrl+1 to 9 choose an item. Those without a shortcut of their own show it.
     pub numbered: bool,
-    /// Tab sends `Completed` instead of moving down.
-    pub completes: bool,
     /// What Enter does, for the footer.
     pub enter: Option<SharedString>,
     pub actions: Vec<Action>,
+    /// A few words at the bottom left, such as who asks.
+    pub note: Option<SharedString>,
+    /// It opens by itself, maybe while the user types something else: Enter waits for a [`CALM`](crate::CALM).
+    pub unasked: bool,
 }
 
 impl Page {

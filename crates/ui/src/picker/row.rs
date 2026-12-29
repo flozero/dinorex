@@ -1,11 +1,12 @@
 //! One row of a picker.
 
 use super::search::{Marks, Place};
+use super::state::RowId;
 use super::{Item, ItemIcon, Mode, Picker, Sizes};
 use crate::{Icon, TextRole, Theme, Typography, fading_text, text_width, tile_deck};
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, Hsla, MouseMoveEvent, Pixels, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, ElementId, Hsla, MouseMoveEvent, Pixels, SharedString,
+    Svg, Window, div, prelude::*, px,
 };
 
 const ICON: Pixels = px(13.);
@@ -64,9 +65,10 @@ impl Picker {
             .clone()
             .or_else(|| number.map(|number| format!("Ctrl+{number}").into()));
         let checks_on_right = item.checked && !state.has_ticks() && !self.kind.checks_on_left();
-        self.row(index, cx)
+        self.row(index, RowId::Item(item.id.clone()), cx)
             .when(item.disabled.is_some(), |row| row.opacity(DIMMED))
             .child(start_of_row(start, self.sizes(), colors, window, cx))
+            .children(icon_after_tick(&item, state.has_ticks(), colors))
             .child(texts(&item, marks, colors))
             .children(item.detail.map(|detail| quiet(detail, colors)))
             .children(shortcut.map(|keys| quiet(keys, colors)))
@@ -101,19 +103,26 @@ impl Picker {
         };
         let is_invalid = state.invalid.is_some();
         let colors = self.colors(index, cx);
-        self.row(index, cx)
+        self.row(index, RowId::Typed, cx)
             .when(is_invalid, |row| row.opacity(DIMMED))
             .child(start_of_row(start, self.sizes(), colors, window, cx))
             .child(div().flex_1().min_w_0().child(fading_text(title)))
             .into_any_element()
     }
 
-    fn row(&self, index: usize, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+    fn row(&self, index: usize, row: RowId, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let sizes = self.sizes();
         let selected = self.current().selected == Some(index);
         let selection = Theme::get(cx).surfaces.selection;
+        // A press and a release on two items is not a click.
+        let id: ElementId = match &row {
+            RowId::Item(id) => id.clone().into(),
+            RowId::Typed => ("typed", 0usize).into(),
+        };
+        let hovered = self.shown(row);
+        let clicked = hovered.clone();
         div()
-            .id(index)
+            .id(id)
             .flex()
             .size_full()
             .items_center()
@@ -125,11 +134,11 @@ impl Picker {
             .text_color(self.colors(index, cx).text)
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if this.pointer_moved(event.position) {
-                    this.hover(index, cx);
+                    this.hover(&hovered, cx);
                 }
             }))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                this.click(index, event.modifiers(), cx);
+                this.click(&clicked, event.modifiers(), cx);
             }))
     }
 
@@ -150,10 +159,9 @@ impl Picker {
         }
     }
 
-    /// Whether the titles leave room for icons, on every row.
+    /// Whether a row leaves room for an icon that it does not have.
     fn has_start_column(&self) -> bool {
-        let state = self.current();
-        self.kind.checks_on_left() || state.has_ticks() || state.has_icons
+        self.kind.checks_on_left() || self.current().has_ticks()
     }
 
     /// How wide a row must be to show everything.
@@ -199,6 +207,14 @@ fn start_of_row(
     // The gap of the row is after it.
     let width = sizes.title_after_icon - sizes.row_padding - GAP;
     div().flex().flex_none().w(width).children(content)
+}
+
+/// The tick has the place of the icon, which comes after it.
+fn icon_after_tick(item: &Item, has_ticks: bool, colors: Colors) -> Option<Svg> {
+    match item.icon {
+        Some(ItemIcon::Icon(icon)) if has_ticks => Some(icon.view(ICON).text_color(colors.quiet)),
+        _ => None,
+    }
 }
 
 fn tick(ticked: bool, colors: Colors, window: &Window) -> Div {

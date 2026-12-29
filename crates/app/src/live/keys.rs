@@ -38,6 +38,14 @@ impl<'a> Keyboard<'a> {
         }
     }
 
+    pub fn folder(&self) -> &Path {
+        &self.server.folder
+    }
+
+    pub fn socket(&self) -> PathBuf {
+        self.server.socket()
+    }
+
     fn file(&self) -> PathBuf {
         self.server.folder.join("config/shortcuts.json")
     }
@@ -68,7 +76,7 @@ impl<'a> Keyboard<'a> {
         self.panes().0.len()
     }
 
-    fn is_zoomed(&mut self) -> bool {
+    pub fn is_zoomed(&mut self) -> bool {
         self.app.workspace(0, |workspace, _, cx| {
             let session = workspace.session(cx).unwrap();
             workspace.tab(&session).unwrap().zoomed_block.is_some()
@@ -77,10 +85,11 @@ impl<'a> Keyboard<'a> {
 
     /// What was typed on the last line of the focused pane, that runs `cat` or a shell.
     pub fn text(&mut self) -> String {
-        let (_, pane) = self.panes();
-        let screen = self
-            .rex
-            .call_block(&self.session, &pane, "format", json!({}));
+        let pane = |workspace: &mut Workspace, _: &mut _, cx: &mut Context<Workspace>| {
+            workspace.current_pane(cx).unwrap()
+        };
+        let (session, pane) = self.app.workspace(0, pane);
+        let screen = self.rex.call_block(&session, &pane, "format", json!({}));
         let screen = screen.wait().unwrap();
         let line = screen["content"].as_str().unwrap().trim_end();
         let line = line.lines().next_back().unwrap_or_default();
@@ -88,6 +97,16 @@ impl<'a> Keyboard<'a> {
             true => String::new(),
             false => line.split("$ ").last().unwrap_or_default().to_owned(),
         }
+    }
+
+    /// The line of the scrollback at the top of the focused pane.
+    pub fn first_line(&mut self) -> f64 {
+        self.app.animate(0);
+        self.app.rest();
+        self.app.workspace(0, |workspace, _, cx| {
+            let terminal = workspace.terminal(cx).unwrap();
+            terminal.read(cx).first_line()
+        })
     }
 
     fn mode(&mut self) -> Option<String> {
@@ -163,7 +182,7 @@ fn the_default_shortcuts_of_tabs_and_sessions(cx: &mut TestAppContext) {
     assert_ne!(new.as_ref(), Some(&test.session));
     test.press("alt-k");
     let is_open = |test: &mut Keyboard| {
-        let open = |workspace: &mut Workspace| workspace.sessions_are_open();
+        let open = |workspace: &mut Workspace| workspace.is_picking("sessions");
         test.app.workspace(0, |workspace, _, _| open(workspace))
     };
     assert!(is_open(&mut test));
@@ -265,15 +284,7 @@ fn the_default_shortcuts_of_a_terminal(cx: &mut TestAppContext) {
     test.rex.input(&session, &pane, &paste).unwrap();
     test.app.animate(0);
     test.app.rest();
-    let top = |test: &mut Keyboard| {
-        test.app.animate(0);
-        test.app.rest();
-        test.app.workspace(0, |workspace, _, cx| {
-            let terminal = workspace.terminal(cx).unwrap();
-            terminal.read(cx).first_line()
-        })
-    };
-    let bottom = top(&mut test);
+    let bottom = test.first_line();
     let mut before = bottom;
     for (keys, up) in [
         ("shift-pageup", true),
@@ -283,7 +294,7 @@ fn the_default_shortcuts_of_a_terminal(cx: &mut TestAppContext) {
         ("ctrl-shift-end", false),
     ] {
         test.press(keys);
-        let now = top(&mut test);
+        let now = test.first_line();
         assert_eq!(now < before, up, "{keys}: {before} then {now}");
         before = now;
     }
@@ -685,7 +696,7 @@ fn a_letter_with_shift_does_not_run_the_shortcut_without(cx: &mut TestAppContext
     assert_eq!((test.count(), test.is_zoomed()), (2, false));
     let tabs = TestApp::server_tabs(&test.rex, &test.session).unwrap();
     let sessions = test.app.state().sessions.len();
-    let is_open = |workspace: &mut Workspace| workspace.sessions_are_open();
+    let is_open = |workspace: &mut Workspace| workspace.is_picking("sessions");
     let list = test.app.workspace(0, |workspace, _, _| is_open(workspace));
     assert_eq!((tabs.len(), sessions, list), (1, 1, false));
 

@@ -4,6 +4,8 @@ use crate::actions::RunCall;
 use crate::bar::TabBar;
 use crate::core::Core;
 use crate::drag;
+use crate::hints;
+use crate::palette;
 use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
 use crate::server_view::{empty_view, lost_connection};
 use crate::sidebar::Sidebar;
@@ -12,7 +14,7 @@ use crate::windows::{self, WindowMemory};
 use crate::workspace::{Popup, Workspace};
 use dinorex_ui::{
     Icon, Metrics, Motion, Notice, Settings, Theme, ToolbarPlacement, Tooltip,
-    follow_system_appearance, icon_button, scaled,
+    follow_system_appearance, icon_button,
 };
 use gpui::{
     AnyElement, App, Bounds, Context, Edges, Entity, IntoElement, KeyDownEvent, MouseButton,
@@ -272,7 +274,6 @@ impl Shell {
         let open = self.workspace.read(cx).popup()?;
         let (popup, closing) = (open.popup.clone(), open.closing);
         let id = match &popup {
-            Popup::Sessions(popup) => popup.entity_id(),
             Popup::Menu(menu) => menu.entity_id(),
             Popup::Close(card) => card.entity_id(),
         };
@@ -290,23 +291,7 @@ impl Shell {
             return None;
         }
         let shown = presence.progress;
-        let scale = 0.97 + 0.03 * shown;
         let view = match popup {
-            Popup::Sessions(popup) => {
-                let metrics = Metrics::get(cx);
-                let below = Settings::get(cx).toolbar_placement == ToolbarPlacement::Below;
-                let edge = (metrics.bar_height + metrics.tab_track_height) / 2. + px(4.);
-                let place = div().absolute().left(px(2.));
-                let place = if below {
-                    place.bottom(edge)
-                } else {
-                    place.top(edge)
-                };
-                let corner = if below { 1. } else { 0. };
-                place
-                    .child(scaled(popup, scale, shown).around(0., corner))
-                    .into_any_element()
-            }
             Popup::Menu(menu) => div().opacity(shown).child(menu).into_any_element(),
             Popup::Close(card) => {
                 card.update(cx, |card, _| card.shown = shown);
@@ -383,6 +368,15 @@ impl Render for Shell {
         let bar = bar(shares.above, true).or_else(|| bar(shares.below, false));
         let side = side(shares.left, true).or_else(|| side(shares.right, false));
         let popup = self.popup(window, cx);
+        // Over the panes only.
+        let around_panes = Edges {
+            top: px(0.),
+            right: sidebar_width * shares.right,
+            bottom: metrics.bar_height * shares.below,
+            left: sidebar_width * shares.left,
+        };
+        let hints = hints::layer(&self.workspace, around_panes, window, cx);
+        let palette = palette::layer(&self.workspace, window, cx);
 
         let content = div()
             .id("workspace")
@@ -397,7 +391,9 @@ impl Render for Shell {
             )
             .children(side)
             .children(bar)
+            .children(hints)
             .children(popup)
+            .children(palette)
             .children(drag::layer(&self.workspace, window, cx))
             .capture_key_down(cx.listener(Self::escape));
         let focus = self.workspace.read(cx).focus_handle().clone();
@@ -405,6 +401,9 @@ impl Render for Shell {
             content
                 .capture_key_down(cx.listener(Workspace::key_down))
                 .capture_key_up(cx.listener(Workspace::key_up))
+                .on_modifiers_changed(
+                    cx.listener(|workspace, event, _, cx| workspace.hold_modifiers(event, cx)),
+                )
                 .on_action(cx.listener(|workspace, RunCall(call), window, cx| {
                     workspace.run_call(call, window, cx)
                 }))

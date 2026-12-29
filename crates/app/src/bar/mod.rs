@@ -10,8 +10,8 @@ use crate::core::Tab;
 use crate::drag::{drag, zone};
 use crate::reorder::Reorder;
 use crate::window_mover::moves_window;
-use crate::workspace::{Named, Workspace};
-use dinorex_ui::{Icon, Metrics, Settings, Tooltip, icon_button};
+use crate::workspace::Workspace;
+use dinorex_ui::{Icon, IconButton, Metrics, Settings, Tooltip, icon_button};
 use gpui::{
     AnyElement, App, Context, Div, Entity, Pixels, SharedString, Window, div, prelude::*, px,
 };
@@ -137,13 +137,9 @@ impl TabBar {
         let session = self.workspace.read(cx).session(cx);
         let workspace = self.workspace.read(cx);
         let core = workspace.core().read(cx);
-        let is_renamed = |session: &Session| {
-            let named = Named::Session(session.id.clone());
-            workspace.rename_field(&named).is_some()
-        };
         let name: Option<SharedString> = match &session {
             // Alone, it is the only one that the button can be about.
-            Some(session) if core.state().sessions.len() == 1 && !is_renamed(session) => None,
+            Some(session) if core.state().sessions.len() == 1 => None,
             Some(session) => Some(session.label.clone().into()),
             None => Some("Sessions".into()),
         };
@@ -182,14 +178,14 @@ impl TabBar {
                     .h(metrics.tab_track_height)
                     .children(tabs),
             )
-            .child(div().ml(SPACE).child(buttons(connected, cx)))
+            .child(div().ml(SPACE).child(buttons(&workspace, connected, cx)))
             .child(zone(&cx.entity()).absolute().inset_0())
             .into_any_element()
     }
 }
 
-/// The activity and the palette come with later parts.
-fn buttons(connected: bool, cx: &App) -> Div {
+/// The activity comes with a later part.
+fn buttons(workspace: &Entity<Workspace>, connected: bool, cx: &App) -> Div {
     div()
         .flex()
         .flex_none()
@@ -199,9 +195,10 @@ fn buttons(connected: bool, cx: &App) -> Div {
                 .tooltip(Tooltip::new("Activity")),
         )
         .child(
-            icon_button("palette", Icon::Command)
-                .disabled(true)
-                .tooltip(Tooltip::new("Command Palette")),
+            div()
+                .relative()
+                .child(palette_button(cx))
+                .child(workspace.read(cx).openers.commands.mark()),
         )
         .child(
             icon_button("new-tab", Icon::Plus)
@@ -212,6 +209,14 @@ fn buttons(connected: bool, cx: &App) -> Div {
                 )
                 .on_click(|_, window, cx| crate::actions::dispatch("client.tab.new", window, cx)),
         )
+}
+
+/// The same one is in the sidebar. Mark where it is drawn, in `Workspace::openers`.
+pub fn palette_button(cx: &App) -> IconButton {
+    let tooltip = Tooltip::new("Command Palette");
+    icon_button("palette", Icon::Command)
+        .tooltip(tooltip.shortcut(crate::actions::shortcut("client.palette.toggle", cx)))
+        .on_click(|_, window, cx| crate::actions::dispatch("client.palette.toggle", window, cx))
 }
 
 impl Render for TabBar {

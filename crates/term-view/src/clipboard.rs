@@ -86,6 +86,14 @@ impl TerminalView {
         self.go_on(cx);
     }
 
+    /// Pastes a text that the app has. As for any other, the user is asked first when it could run
+    /// something.
+    pub(crate) fn paste_checked(&mut self, text: String, cx: &mut Context<Self>) {
+        let text = Task::ready(Some(text));
+        self.steps.waiting.push_back(Step::Paste(text, None));
+        self.go_on(cx);
+    }
+
     /// Sends an input after the pastes before it.
     pub(crate) fn send(&mut self, input: Input) {
         if self.steps.reading.is_some() || !self.steps.waiting.is_empty() {

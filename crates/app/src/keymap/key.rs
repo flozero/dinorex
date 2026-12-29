@@ -17,7 +17,7 @@ pub struct Mods {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Name {
     Char(char),
-    /// A key without character, by one of `NAMES`.
+    /// A key without character, by one of `NAMES`, `FUNCTION_KEYS` or `SPECIAL_KEYS`.
     Named(&'static str),
     /// A place, by the name that Rex gives it: `key_d`.
     Place(String),
@@ -30,7 +30,7 @@ pub struct Key {
 }
 
 /// The keys without character, by the names of the server, then what people read.
-const NAMES: [(&str, &str); 23] = [
+const NAMES: [(&str, &str); 21] = [
     ("enter", "Enter"),
     ("esc", "Esc"),
     ("tab", "Tab"),
@@ -49,8 +49,6 @@ const NAMES: [(&str, &str); 23] = [
     ("caps_lock", "Caps Lock"),
     ("context_menu", "Menu"),
     ("print_screen", "Print Screen"),
-    ("browser_back", "Back"),
-    ("browser_forward", "Forward"),
     ("copy", "Copy"),
     ("cut", "Cut"),
     ("paste", "Paste"),
@@ -76,6 +74,45 @@ const SIGNS: [(&str, char); 11] = [
     ("slash", '/'),
 ];
 
+/// Their names and their places are the same.
+const SPECIAL_KEYS: [&str; 34] = [
+    "browser_back",
+    "browser_forward",
+    "browser_home",
+    "browser_refresh",
+    "browser_search",
+    "browser_stop",
+    "browser_favorites",
+    "media_play_pause",
+    "media_stop",
+    "media_track_next",
+    "media_track_previous",
+    "media_select",
+    "audio_volume_up",
+    "audio_volume_down",
+    "audio_volume_mute",
+    "launch_mail",
+    "eject",
+    "help",
+    "sleep",
+    "pause",
+    "intl_backslash",
+    "intl_ro",
+    "intl_yen",
+    // The keypad with Num Lock off.
+    "numpad_up",
+    "numpad_down",
+    "numpad_left",
+    "numpad_right",
+    "numpad_home",
+    "numpad_end",
+    "numpad_page_up",
+    "numpad_page_down",
+    "numpad_insert",
+    "numpad_delete",
+    "numpad_begin",
+];
+
 /// A key without character.
 pub fn named(name: &str) -> Option<Name> {
     let name = match name {
@@ -83,7 +120,8 @@ pub fn named(name: &str) -> Option<Name> {
         "return" => "enter",
         _ => name,
     };
-    let known = NAMES.iter().map(|(known, _)| *known).chain(FUNCTION_KEYS);
+    let known = NAMES.iter().map(|(known, _)| *known);
+    let known = known.chain(FUNCTION_KEYS).chain(SPECIAL_KEYS);
     known
         .into_iter()
         .find(|known| *known == name)
@@ -106,6 +144,43 @@ pub fn us_place(character: char) -> Option<String> {
         '0'..='9' => Some(format!("digit_{character}")),
         _ => sign.map(|(name, _)| (*name).to_owned()),
     }
+}
+
+impl Mods {
+    /// Before the name of a key: `Ctrl+Shift+`.
+    pub fn readable(self) -> String {
+        let mods = [
+            (self.ctrl, "Ctrl+"),
+            (self.alt, "Alt+"),
+            (self.shift, "Shift+"),
+            (self.cmd, "Super+"),
+        ];
+        let mods = mods.iter().filter(|(on, _)| *on);
+        mods.map(|(_, name)| *name).collect()
+    }
+}
+
+impl Name {
+    pub fn readable(&self) -> String {
+        match self {
+            Self::Char(character) => character.to_uppercase().to_string(),
+            Self::Named(name) => {
+                let known = NAMES.iter().find(|(known, _)| known == name);
+                known.map_or_else(|| words(name), |(_, text)| (*text).to_owned())
+            }
+            Self::Place(place) => match us_character(place) {
+                Some(character) => character.to_uppercase().to_string(),
+                None => words(place),
+            },
+        }
+    }
+}
+
+/// `media_stop` is read as `Media Stop`.
+fn words(name: &str) -> String {
+    let capital = |word: &str| word[..1].to_uppercase() + &word[1..];
+    let words: Vec<_> = name.split('_').map(capital).collect();
+    words.join(" ")
 }
 
 impl Key {
@@ -135,44 +210,32 @@ impl Key {
 
     /// `ctrl+b>c` is two keys, pressed one after the other.
     pub fn parse_all(text: &str) -> Option<Vec<Self>> {
-        // `>` can also be the last key.
-        let mut parts = vec![String::new()];
-        for part in text.split_inclusive('>') {
-            let last = parts.last_mut().expect("there is always one");
-            match part.strip_suffix('>') {
-                Some("") => last.push('>'),
-                Some(key) if key.ends_with('+') => last.push_str(part),
-                Some(key) => {
-                    last.push_str(key);
-                    parts.push(String::new());
-                }
-                None => last.push_str(part),
-            }
+        let mut keys = Vec::new();
+        let mut rest = text;
+        while let Some(end) = end_of_first(rest) {
+            keys.push(Self::parse(&rest[..end])?);
+            rest = &rest[end + 1..];
         }
-        parts.iter().map(|part| Self::parse(part)).collect()
+        keys.push(Self::parse(rest)?);
+        Some(keys)
     }
 
     /// As people read it: `Ctrl+Shift+Page Up`.
     pub fn readable(&self) -> String {
-        let name = match &self.name {
-            Name::Char(character) => character.to_uppercase().to_string(),
-            Name::Named(name) => {
-                let known = NAMES.iter().find(|(known, _)| known == name);
-                known.map_or_else(|| name.to_uppercase(), |(_, text)| (*text).to_owned())
-            }
-            Name::Place(place) => match us_character(place) {
-                Some(character) => character.to_uppercase().to_string(),
-                None => place.replace('_', " "),
-            },
-        };
-        let mods = [
-            (self.mods.ctrl, "Ctrl+"),
-            (self.mods.alt, "Alt+"),
-            (self.mods.shift, "Shift+"),
-            (self.mods.cmd, "Super+"),
-        ];
-        let mods = mods.iter().filter(|(on, _)| *on).map(|(_, name)| *name);
-        mods.collect::<String>() + &name
+        self.mods.readable() + &self.name.readable()
+    }
+
+    /// The name of a key without character, when no modifier is held with it.
+    pub fn plain_name(&self) -> Option<&'static str> {
+        match self.name {
+            Name::Named(name) if self.mods == Mods::default() => Some(name),
+            _ => None,
+        }
+    }
+
+    /// Whether the file of shortcuts can have this key: some are not on the lists of names.
+    pub fn is_known(&self) -> bool {
+        Self::parse(&self.to_string()).as_ref() == Some(self)
     }
 
     pub fn is_plain_escape(&self) -> bool {
@@ -184,6 +247,18 @@ impl Key {
 pub fn readable(keys: &[Key]) -> String {
     let keys: Vec<_> = keys.iter().map(Key::readable).collect();
     keys.join(" ")
+}
+
+/// Where the `>` after the first key of a sequence is. `>` is also a key, alone or after the `+` of
+/// a modifier, and `+` is one too: `ctrl++>c` starts with Ctrl and plus.
+fn end_of_first(text: &str) -> Option<usize> {
+    let is_key = |at: usize| {
+        let before = text[..at].trim();
+        let has_plus_key = before == "+" || before.ends_with("++");
+        before.is_empty() || (before.ends_with('+') && !has_plus_key)
+    };
+    let mut arrows = text.match_indices('>').map(|(at, _)| at);
+    arrows.find(|at| !is_key(*at))
 }
 
 fn parse_name(name: &str) -> Option<Name> {
@@ -201,7 +276,7 @@ fn parse_name(name: &str) -> Option<Name> {
 
 /// `KeyD`, in small letters, is `key_d` for Rex.
 fn place(code: &str) -> Option<String> {
-    const OTHERS: [&str; 26] = [
+    const OTHERS: [&str; 25] = [
         "enter",
         "escape",
         "tab",
@@ -220,7 +295,6 @@ fn place(code: &str) -> Option<String> {
         "caps_lock",
         "context_menu",
         "print_screen",
-        "intl_backslash",
         "numpad_enter",
         "numpad_add",
         "numpad_subtract",
@@ -238,7 +312,7 @@ fn place(code: &str) -> Option<String> {
         }
     }
     let signs = SIGNS.iter().map(|(name, _)| *name);
-    let mut places = signs.chain(OTHERS).chain(FUNCTION_KEYS);
+    let mut places = signs.chain(OTHERS).chain(FUNCTION_KEYS).chain(SPECIAL_KEYS);
     let found = places.find(|name| name.replace('_', "") == code);
     found.map(str::to_owned)
 }
@@ -292,6 +366,8 @@ mod tests {
             ("ctrl+[", "ctrl+["),
             ("shift+F12", "shift+f12"),
             ("ctrl+PageUp", "ctrl+pageup"),
+            ("ctrl+Media_Stop", "ctrl+media_stop"),
+            ("[IntlRo]", "[IntlRo]"),
         ];
         for (written, spelling) in same {
             assert_eq!(key(written).to_string(), spelling);
@@ -312,6 +388,87 @@ mod tests {
         assert_eq!(keys("ctrl+x>ctrl+k>s"), 3);
         assert_eq!(keys("ctrl+>"), 1);
         assert_eq!(keys("ctrl+b>>"), 2);
+        assert_eq!(keys("ctrl+b > shift+> > +"), 3);
+    }
+
+    /// Whatever the recorder writes in the file must be read back.
+    #[test]
+    fn every_key_is_read_as_it_was_written() {
+        let characters = (' '..='~').chain("éßıµ€яю≠".chars());
+        let characters =
+            characters.filter(|character| *character != ' ' && !character.is_uppercase());
+        let names = NAMES.iter().map(|(name, _)| *name);
+        let names = names.chain(FUNCTION_KEYS).chain(SPECIAL_KEYS);
+        let names = names.map(Name::Named).chain(characters.map(Name::Char));
+        let mods = [
+            Mods::default(),
+            Mods {
+                ctrl: true,
+                shift: true,
+                ..Mods::default()
+            },
+        ];
+        let keys: Vec<_> = names
+            .flat_map(|name| {
+                mods.map(|mods| Key {
+                    mods,
+                    name: name.clone(),
+                })
+            })
+            .collect();
+        for first in &keys {
+            assert!(first.is_known(), "{first}");
+            for second in &keys {
+                let both = [first.clone(), second.clone()];
+                let written = format!("{first}>{second}");
+                assert_eq!(
+                    Key::parse_all(&written).as_deref(),
+                    Some(&both[..]),
+                    "{written}"
+                );
+            }
+        }
+        for place in [
+            "key_d",
+            "digit_1",
+            "numpad_7",
+            "numpad_add",
+            "intl_ro",
+            "f5",
+        ] {
+            let name = Name::Place(place.to_owned());
+            assert!(
+                Key {
+                    mods: mods[1],
+                    name
+                }
+                .is_known(),
+                "{place}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_without_a_name_is_not_known() {
+        for name in [
+            Name::Place("unidentified".to_owned()),
+            Name::Place("launch_app_2".to_owned()),
+            Name::Char(' '),
+            Name::Char('İ'),
+        ] {
+            let mods = Mods {
+                ctrl: true,
+                ..Mods::default()
+            };
+            assert!(
+                !Key {
+                    mods,
+                    name: name.clone()
+                }
+                .is_known(),
+                "{name:?}"
+            );
+        }
     }
 
     #[test]
@@ -319,6 +476,8 @@ mod tests {
         assert_eq!(key("ctrl+shift+pageup").readable(), "Ctrl+Shift+Page Up");
         assert_eq!(key("ctrl+shift+[Digit1]").readable(), "Ctrl+Shift+1");
         assert_eq!(key("alt+t").readable(), "Alt+T");
+        assert_eq!(key("ctrl+f5").readable(), "Ctrl+F5");
+        assert_eq!(key("media_stop").readable(), "Media Stop");
         let sequence = Key::parse_all("ctrl+b>c").unwrap();
         assert_eq!(readable(&sequence), "Ctrl+B C");
     }

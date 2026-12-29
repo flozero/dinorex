@@ -4,7 +4,7 @@ use super::rename::{known_pane, known_tab};
 use super::{Named, Popup, Workspace};
 use crate::close_card::CloseCard;
 use crate::core::Concern;
-use crate::{failure, windows};
+use crate::{failure, prompts, windows};
 use dinorex_ui::{ConfirmClose, Notice, NoticeKind, Settings, Target};
 use gpui::{App, AppContext, Context, Window};
 use rex_client::{BlockId, Rex, Session, SessionId, Window as Tab, WindowId};
@@ -175,9 +175,17 @@ impl Workspace {
         self.asking.is_some() || self.close_card().is_some()
     }
 
+    /// The questions of scripts have waited for the one before closing.
+    pub(super) fn show_questions(&self, cx: &mut Context<Self>) {
+        let prompts = prompts::shared(cx).clone();
+        prompts.update(cx, |_, cx| cx.notify());
+    }
+
     /// The user has gone on to something else.
     pub fn cancel_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.asking = None;
+        if self.asking.take().is_some() {
+            self.show_questions(cx);
+        }
         if self.close_card().is_some() {
             let target = self.target.take();
             self.close_popup(window, cx);

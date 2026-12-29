@@ -56,6 +56,10 @@ pub use typography::{ICON_FONT, TextRole, Typography, UI_FONT, text_width, ui_fo
 pub use working::{Working, working};
 
 use gpui::{App, Window, WindowBackgroundAppearance};
+use std::time::Duration;
+
+/// A question can come while the user types: Enter only answers after this long without a key.
+pub const CALM: Duration = Duration::from_millis(500);
 
 /// Loads the fonts and sets the theme and the settings. Call it once at start.
 pub fn init(settings: Settings, cx: &mut App) {

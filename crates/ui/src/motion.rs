@@ -33,6 +33,8 @@ pub enum Motion {
     Chevron,
     /// The filter of the sidebar that opens.
     Filter,
+    /// The shortcut of a tab, while its modifiers are held.
+    Shortcut,
     /// The find bar that moves off the text it found.
     FindBar,
 }
@@ -61,7 +63,7 @@ impl Motion {
     fn duration(self) -> Duration {
         Duration::from_millis(match self {
             Self::Hover => 140,
-            Self::PaneHeaderButton => 70,
+            Self::PaneHeaderButton | Self::Shortcut => 70,
             Self::PaneSplit => 180,
             Self::PaneZoom | Self::PaneMove => 300,
             Self::TabGeometry => 280,
@@ -80,7 +82,7 @@ impl Motion {
     fn is_fade(self) -> bool {
         matches!(
             self,
-            Self::Hover | Self::PaneHeaderButton | Self::PopupIn | Self::PopupOut
+            Self::Hover | Self::PaneHeaderButton | Self::Shortcut | Self::PopupIn | Self::PopupOut
         )
     }
 

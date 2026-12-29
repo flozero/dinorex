@@ -274,7 +274,11 @@ impl Menu {
         self.workspace.update(cx, |workspace, cx| {
             // The action is about the tab of the menu, so it runs before the menu forgets it.
             match (session, action) {
-                (Some(session), _) => workspace.send_tabs_to(&session, cx),
+                (Some(to), _) => {
+                    if let Some((from, tabs)) = workspace.current_tabs(cx) {
+                        workspace.send_tabs_to(from, tabs, &to, cx);
+                    }
+                }
                 // What it needs was there when the menu opened. If it has gone, nothing happens.
                 (None, Some(call)) => drop(actions::perform(workspace, &call, window, cx)),
                 (None, None) => return,

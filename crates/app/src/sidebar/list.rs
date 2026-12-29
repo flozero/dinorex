@@ -158,6 +158,7 @@ impl Sidebar {
         let workspace = self.workspace.read(cx);
         let collapsed = workspace.is_collapsed(&session.id);
         let on_screen = workspace.session_id() == Some(&session.id);
+        let shortcuts = workspace.tab_keys(cx);
         let row_width = width - metrics.sidebar_inset * 2.;
         let dragging = self.drag.as_ref().is_some_and(|(_, drag)| drag.started);
         let all_held = placed.held == Held::All;
@@ -171,6 +172,7 @@ impl Sidebar {
                 picked: self.workspace.read(cx).is_picked(&tab.id),
                 hovered: !dragging && self.hovered.as_ref() == Some(&tab.key),
                 width: row_width,
+                shortcut: shortcuts.get(&tab.id).cloned(),
             };
             let is_lifted = carried
                 .as_ref()

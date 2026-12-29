@@ -1,8 +1,8 @@
 use super::*;
-use crate::init;
+use crate::{CALM, init};
 use gpui::{
-    Focusable, KeyUpEvent, Keystroke, MouseButton, TestAppContext, VisualTestContext, actions, div,
-    point, size,
+    Focusable, InputEvent as _, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent,
+    TestAppContext, VisualTestContext, actions, div, point, size,
 };
 
 actions!(control_tests, [Shortcut]);
@@ -60,14 +60,18 @@ impl Test<'_> {
     /// Presses and releases each key.
     fn press(&mut self, keys: &'static str) {
         for key in keys.split(' ') {
-            self.hold(key);
-            let keystroke = Keystroke::parse(key).expect("known keys");
-            self.cx.simulate_event(KeyUpEvent { keystroke });
+            self.cx.simulate_keystrokes(key);
         }
     }
 
-    fn hold(&mut self, key: &str) {
-        self.cx.simulate_keystrokes(key);
+    /// The key is down since before, and repeats.
+    fn repeat(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).expect("known keys");
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke,
+            is_held: true,
+            prefer_character_input: false,
+        });
     }
 
     fn selected(&mut self) -> String {
@@ -180,20 +184,38 @@ fn back_returns_to_the_same_row(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_key_kept_down_acts_once(cx: &mut TestAppContext) {
     let mut test = open(page("root", &NAMES), cx);
-    test.hold("enter");
-    test.hold("enter");
-    assert_eq!(test.events(), [chosen("root", "alpha")]);
+    // Down since before the picker.
+    test.repeat("enter");
+    test.repeat("escape");
+    assert_eq!(test.events(), []);
     test.press("enter");
+    test.repeat("enter");
+    assert_eq!(test.events(), [chosen("root", "alpha")]);
     test.open(page("sub", &NAMES));
     test.cx.simulate_input("x");
     test.events();
-    test.hold("backspace");
-    test.hold("backspace");
+    test.press("backspace");
+    test.repeat("backspace");
     assert_eq!(test.text(), "");
     assert!(!test.events().contains(&cancelled("sub")));
     test.press("backspace");
     test.press("backspace");
     assert!(test.events().contains(&cancelled("sub")));
+}
+
+#[gpui::test]
+fn enter_waits_on_a_page_that_opens_by_itself(cx: &mut TestAppContext) {
+    let mut root = page("root", &NAMES);
+    root.unasked = true;
+    let mut test = open(root, cx);
+    test.press("a enter ctrl-enter");
+    assert!(!test.events().contains(&chosen("root", "alpha")));
+    std::thread::sleep(CALM + std::time::Duration::from_millis(20));
+    // From now on, the user types for this page.
+    test.press("l");
+    test.events();
+    test.press("enter");
+    assert_eq!(test.events(), [chosen("root", "alpha")]);
 }
 
 #[gpui::test]
@@ -273,19 +295,70 @@ fn a_disabled_item_tells_why(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn backspace_edits_the_text_before_it_acts(cx: &mut TestAppContext) {
+    let root = page("root", &NAMES).action("remove", "Remove", "backspace");
+    let mut test = open(root, cx);
+    test.cx.simulate_input("al");
+    test.events();
+    let removed = PickerEvent::Acted {
+        page: "root".into(),
+        item: "alpha".into(),
+        action: "remove".into(),
+    };
+    test.press("backspace backspace");
+    assert_eq!(test.text(), "");
+    // Kept down, it stops at the end of the text.
+    test.repeat("backspace");
+    assert!(!test.events().contains(&removed));
+    test.press("backspace");
+    assert_eq!(test.events(), [removed]);
+}
+
+#[gpui::test]
 fn numbers_choose_and_tab_completes(cx: &mut TestAppContext) {
     let mut root = page("root", &NAMES);
     root.numbered = true;
-    root.completes = true;
+    root.sections[0].items[0].completion = Some("alpha/one".into());
     let mut test = open(root, cx);
     test.press("ctrl-3");
     assert_eq!(test.events(), [chosen("root", "gamma")]);
-    test.press("tab");
-    let completed = PickerEvent::Completed {
-        page: "root".into(),
-        item: "alpha".into(),
+    test.press("a l");
+    let rest = |test: &mut Test| {
+        let picker = &test.picker;
+        picker.read_with(test.cx, |picker, _| picker.completed_by())
     };
-    assert_eq!(test.events(), [completed]);
+    assert_eq!(rest(&mut test).as_deref(), Some("pha/one"));
+    test.press("tab");
+    let typed = test
+        .picker
+        .read_with(test.cx, |picker, _| picker.text().clone());
+    assert_eq!(typed, "alpha/one");
+}
+
+#[gpui::test]
+fn a_disabled_item_completes_nothing(cx: &mut TestAppContext) {
+    let mut root = page("root", &NAMES);
+    let item = &mut root.sections[0].items[0];
+    item.completion = Some("alpha/one".into());
+    item.disabled = Some("Not this one.".into());
+    let mut test = open(root, cx);
+    test.press("tab");
+    assert_eq!((test.text(), test.selected()), ("".into(), "beta".into()));
+}
+
+#[gpui::test]
+fn a_page_is_changed_and_removed_under_another_one(cx: &mut TestAppContext) {
+    let mut test = open(page("root", &NAMES), cx);
+    let (picker, cx) = (test.picker.clone(), &mut *test.cx);
+    picker.update_in(cx, |picker, window, cx| {
+        picker.open(page("first", &["one"]), window, cx);
+        picker.open(page("second", &["two"]), window, cx);
+        picker.update_page(page("root", &["new"]), window, cx);
+        picker.remove_page("first", window, cx);
+    });
+    assert_eq!(test.selected(), "two");
+    test.press("escape");
+    assert_eq!(test.selected(), "new");
 }
 
 #[gpui::test]
@@ -315,6 +388,66 @@ fn the_pointer_selects_only_when_it_moves(cx: &mut TestAppContext) {
     assert_eq!(test.selected(), "beta");
     test.cx.simulate_click(row(1), none);
     assert_eq!(test.events(), [chosen("root", "beta")]);
+}
+
+/// The mouse acts on the last frame, even when the items have changed since.
+#[gpui::test]
+fn the_pointer_acts_on_what_is_shown(cx: &mut TestAppContext) {
+    let mut test = open(page("root", &NAMES), cx);
+    let none = Modifiers::none();
+    test.cx.simulate_mouse_move(row(0), None, none);
+    let picker = test.picker.clone();
+    let mut change_then_send = |names: &[&'static str], event: MouseMoveEvent| {
+        let sections = sections(names);
+        test.cx.update(|window, cx| {
+            picker.update(cx, |picker, cx| picker.set_sections("root", sections, cx));
+            window.dispatch_event(event.to_platform_input(), cx);
+        });
+        test.cx.run_until_parked();
+    };
+    let to = |index| MouseMoveEvent {
+        position: row(index),
+        ..Default::default()
+    };
+    // Delta has gone.
+    change_then_send(&["alpha"], to(3));
+    // Gamma is not at its place any more.
+    change_then_send(&NAMES, to(0));
+    change_then_send(&["gamma", "alpha", "beta"], to(2));
+    assert_eq!(test.selected(), "gamma");
+    test.events();
+
+    let (down, up) = press_at(row(0));
+    test.cx.simulate_event(down);
+    let picker = test.picker.clone();
+    test.cx.update(|window, cx| {
+        let other = sections(&["delta", "gamma"]);
+        picker.update(cx, |picker, cx| picker.set_sections("root", other, cx));
+        window.dispatch_event(up.to_platform_input(), cx);
+    });
+    assert_eq!(test.events(), [chosen("root", "gamma")]);
+    // Another item is there at the release: it is not a click on it.
+    let (down, up) = press_at(row(0));
+    test.cx.simulate_event(down);
+    test.picker.update(test.cx, |picker, cx| {
+        picker.set_sections("root", sections(&["alpha", "delta"]), cx)
+    });
+    test.cx.simulate_event(up);
+    assert_eq!(test.events(), []);
+}
+
+fn press_at(position: Point<Pixels>) -> (gpui::MouseDownEvent, gpui::MouseUpEvent) {
+    let down = gpui::MouseDownEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    let up = gpui::MouseUpEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    (down, up)
 }
 
 #[gpui::test]

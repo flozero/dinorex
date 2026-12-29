@@ -133,3 +133,19 @@ fn a_capital_letter_of_an_input_method_has_shift() {
     let raw = Raw::new(&keystroke, None, Modifiers::default());
     assert_eq!(super::names(&raw), [Key::parse("shift+g").unwrap()]);
 }
+
+#[test]
+fn keys_without_character_have_names() {
+    for (code, name) in [
+        (158, "browser_back"),
+        (164, "media_play_pause"),
+        (115, "audio_volume_up"),
+        (89, "[IntlRo]"),
+        (72, "numpad_up"),
+        (72, "up"),
+        (103, "up"),
+    ] {
+        check("us", &[], code, name, true);
+    }
+    check("us", &[], 103, "numpad_up", false);
+}

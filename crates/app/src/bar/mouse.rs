@@ -5,7 +5,7 @@ use super::layout::{GAP, INSET};
 use crate::drag::{PULL, Zone, drag, edge_push, spot};
 use crate::reorder::Reorder;
 use crate::window_frame::content_bounds;
-use crate::workspace::{Closing, Named};
+use crate::workspace::Closing;
 use gpui::{
     Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ScrollEvent, SharedString, Size, Window, canvas, point, prelude::*,
@@ -34,6 +34,10 @@ impl TabBar {
         };
         let (id, key) = (tab.id.clone(), tab.key.clone());
         let several = event.modifiers.control || event.modifiers.shift;
+        if event.click_count == 1 {
+            self.workspace
+                .update(cx, |workspace, _| workspace.note_click(&id));
+        }
         let is_picked = self.workspace.read(cx).is_picked(&id);
         if is_picked && !several && event.click_count == 1 {
             // The picked tabs are carried together. They only change places when released.
@@ -44,7 +48,7 @@ impl TabBar {
         }
         self.workspace
             .update(cx, |workspace, cx| match event.click_count {
-                2 if !several => workspace.start_rename(Named::Tab(session, id), window, cx),
+                2 if !several => workspace.double_click_tab(session, id, window, cx),
                 _ => workspace.click_tab(&session, &id, event.modifiers, cx),
             });
         if !several && event.click_count == 1 {

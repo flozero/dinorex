@@ -112,17 +112,15 @@ fn rename() -> Page {
 }
 
 fn folders() -> Page {
-    let folder = |path: &'static str| Item::new(path, path).icon(Icon::Session);
+    let folder = |path: &'static str| Item::new(path, path).icon(Icon::Session).completion(path);
     let items = ["~/dev", "~/dev/harbor", "~/documents", "~/music"];
     let mode = Mode::OneOrText {
         confirm: "Go to".into(),
     };
     let sections = vec![Section::new(items.into_iter().map(folder).collect())];
-    let mut page = Page::new("folders", "Folder", sections)
+    Page::new("folders", "Folder", sections)
         .titled("Go to")
-        .mode(mode);
-    page.completes = true;
-    page
+        .mode(mode)
 }
 
 fn long() -> Page {
@@ -235,10 +233,6 @@ impl Demo {
                     _ => return self.close(cx),
                 };
                 picker.update(cx, |picker, cx| picker.open(page, window, cx));
-            }
-            PickerEvent::Completed { item, .. } => {
-                let path = item.clone();
-                picker.update(cx, |picker, cx| picker.set_text(path, window, cx));
             }
             PickerEvent::Chosen { .. }
             | PickerEvent::Confirmed { .. }

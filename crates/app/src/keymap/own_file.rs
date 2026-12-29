@@ -66,12 +66,17 @@ impl Own {
             return Ok(Self::default());
         }
         let own: Self = serde_json::from_str(&text).map_err(|error| format!("{error}."))?;
-        let mut keys = own.shortcuts.iter().map(|shortcut| &shortcut.keys);
-        let mut removed = own.removed.iter().map(|removed| &removed.keys);
-        let is_wrong = |keys: &&String| Key::parse_all(keys).is_none();
-        match keys.find(is_wrong).or_else(|| removed.find(is_wrong)) {
+        own.check()?;
+        Ok(own)
+    }
+
+    /// Whether the file can be read again once this is written.
+    pub fn check(&self) -> Result<(), String> {
+        let keys = self.shortcuts.iter().map(|shortcut| &shortcut.keys);
+        let mut keys = keys.chain(self.removed.iter().map(|removed| &removed.keys));
+        match keys.find(|keys| Key::parse_all(keys).is_none()) {
             Some(keys) => Err(format!("\"{keys}\" is not a key.")),
-            None => Ok(own),
+            None => Ok(()),
         }
     }
 
@@ -133,6 +138,14 @@ impl Own {
         self.shortcuts.retain(|shortcut| shortcut.action != action);
         self.removed
             .retain(|removed| removed.action.as_deref() != Some(action));
+    }
+
+    /// Whether the user has changed something for this action.
+    pub fn changes(&self, action: &str) -> bool {
+        let mut shortcuts = self.shortcuts.iter();
+        let mut removed = self.removed.iter();
+        shortcuts.any(|shortcut| shortcut.action == action)
+            || removed.any(|removed| removed.action.as_deref() == Some(action))
     }
 
     /// For the server.

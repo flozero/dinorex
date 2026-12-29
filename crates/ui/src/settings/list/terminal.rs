@@ -282,7 +282,8 @@ pub const SECTIONS: &[Section] = &[
                 "Hints for sequences of keys",
             )
             .words("keyboard shortcuts which key")
-            .feature("keyboard-show-key-sequence-hints"),
+            .feature("keyboard-show-key-sequence-hints")
+            .ready(field!(sequence_hints)),
             choices(
                 "terminal.links.custom_schemes",
                 "Links that open apps",
@@ -300,7 +301,8 @@ pub const SECTIONS: &[Section] = &[
             .feature("permissions-clipboard-read-access"),
             switch("terminal.path_browser.recent_paths", "Recent paths first")
                 .words("insert path folder")
-                .feature("integrated-path-browser-show-recently-used-paths"),
+                .feature("integrated-path-browser-show-recently-used-paths")
+                .ready(field!(recent_paths)),
             switch(
                 "terminal.titles.prefer_generated",
                 "Name tabs after programs",

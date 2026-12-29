@@ -59,6 +59,12 @@ pub struct Surfaces {
     /// The other matches.
     pub match_other: Hsla,
     pub match_other_edge: Hsla,
+    /// What the next keys do, after the first ones of a sequence.
+    pub hint: Hsla,
+    pub hint_edge: Hsla,
+    /// The same for a mode.
+    pub mode_hint: Hsla,
+    pub mode_hint_edge: Hsla,
     /// The chip of a mode that takes the keys, such as copy mode.
     pub key_mode: Hsla,
     pub on_key_mode: Hsla,
@@ -120,6 +126,10 @@ impl Surfaces {
             on_match_current: hex(0x0d1117),
             match_other: palette.content.opacity(0.14),
             match_other_edge: palette.content.opacity(0.4),
+            hint: palette.surface_raised,
+            hint_edge: palette.stroke,
+            mode_hint: palette.surface,
+            mode_hint_edge: palette.stroke,
             key_mode: hex(0x1a335d),
             on_key_mode: palette.content,
         }
@@ -155,6 +165,10 @@ impl Surfaces {
             page_card_edge: hex(0x535353),
             selection: hex(0x1359bc),
             on_selection: white(),
+            hint: hex(0x292d34),
+            hint_edge: hex(0x585d65),
+            mode_hint: hex(0x0f151b),
+            mode_hint_edge: hex(0x2d3a4c),
             ..Self::dark(palette)
         }
     }
@@ -201,6 +215,10 @@ impl Surfaces {
             on_match_current: palette.content,
             match_other: palette.content.opacity(0.08),
             match_other_edge: palette.content.opacity(0.3),
+            hint: palette.surface_raised,
+            hint_edge: dark_line(0.14),
+            mode_hint: palette.surface_raised,
+            mode_hint_edge: dark_line(0.14),
             key_mode: hex(0xd6e6fb),
             on_key_mode: palette.accent,
         }

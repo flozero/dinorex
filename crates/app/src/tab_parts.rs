@@ -2,12 +2,14 @@
 
 use crate::core::{Activity, Badge, Tab};
 use dinorex_ui::{
-    FadingText, Icon, Settings, Theme, Tile, Tooltip, deck_width, fading_text, marquee, tile_deck,
-    working,
+    FadingText, Icon, Motion, Settings, Theme, Tile, Tooltip, deck_width, fading_text, keycap,
+    marquee, tile_deck, working,
 };
 use gpui::{
-    AnyElement, App, Div, ElementId, Hsla, Pixels, SharedString, Stateful, div, prelude::*, px,
+    AnyElement, App, Div, ElementId, Hsla, Pixels, SharedString, Stateful, Window, div, prelude::*,
+    px,
 };
+use gpui_base::motion::transition;
 
 /// The colors of the text of a tab.
 #[derive(Clone, Copy)]
@@ -82,6 +84,24 @@ pub fn activity(tab: &Tab, color: Hsla) -> Option<AnyElement> {
 }
 
 /// The round cross that closes a tab.
+/// The key that goes to a tab. It fades in at the end of the tab.
+pub fn shown_shortcut(
+    id: ElementId,
+    keys: Option<SharedString>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let target = if keys.is_some() { 1. } else { 0. };
+    let policy = Motion::Shortcut.transition(Settings::get(cx).animation);
+    let shown = transition(id, target, policy, window, cx);
+    Some(
+        keycap(keys?, cx)
+            .mr(px(6.))
+            .opacity(shown)
+            .into_any_element(),
+    )
+}
+
 pub fn close_button(id: ElementId, size: Pixels, color: Hsla, cx: &App) -> Stateful<Div> {
     let hover = Theme::get(cx).surfaces.button_hover;
     div()

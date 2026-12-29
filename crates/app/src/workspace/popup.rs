@@ -1,13 +1,14 @@
-//! The popup of the window: the list of sessions, a menu, or the question before closing.
+//! The popup of the window: a menu, or the question before closing.
 
 use super::{Named, Workspace};
 use crate::actions::{self, Call, NotDone};
 use crate::close_card::CloseCard;
 use crate::menu::{Item, Menu};
-use crate::session_popup::SessionPopup;
 use dinorex_term_view::Target;
 use gpui::{AppContext, Context, Entity, Pixels, Point, Window};
 use rex_client::Origin;
+
+const QUESTION: &str = "A question waits for the user.";
 
 /// A popup stays a little after it is closed, to fade out.
 pub struct OpenPopup {
@@ -17,7 +18,6 @@ pub struct OpenPopup {
 
 #[derive(Clone)]
 pub enum Popup {
-    Sessions(Entity<SessionPopup>),
     Menu(Entity<Menu>),
     Close(Entity<CloseCard>),
 }
@@ -33,26 +33,6 @@ impl Workspace {
             closing: false,
         });
         cx.notify();
-    }
-
-    /// Opens the list of sessions under its button, or closes it.
-    pub fn toggle_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sessions_are_open() {
-            return self.close_popup(window, cx);
-        }
-        let workspace = cx.entity();
-        let popup = cx.new(|cx| SessionPopup::new(workspace, window, cx));
-        self.open_popup(Popup::Sessions(popup), cx);
-    }
-
-    pub fn sessions_are_open(&self) -> bool {
-        matches!(
-            &self.popup,
-            Some(OpenPopup {
-                popup: Popup::Sessions(_),
-                closing: false
-            })
-        )
     }
 
     /// The question on screen.
@@ -128,7 +108,10 @@ impl Workspace {
     ) -> Result<(), NotDone> {
         // Only the user answers a question, or goes on to something else.
         if self.is_asking() {
-            return Err(NotDone::Unavailable("A question waits for the user."));
+            return Err(NotDone::Unavailable(QUESTION));
+        }
+        if self.has_question(cx) && actions::takes_over(&call.name) {
+            return Err(NotDone::Unavailable(QUESTION));
         }
         let about = about.map(|named| named.known(self.core.read(cx).rex()));
         if let Some(why) = about.as_ref().and_then(|named| self.missing(named, cx)) {
@@ -157,7 +140,11 @@ impl Workspace {
         }
         open.closing = true;
         self.asked = None;
-        if self.rename.is_none() {
+        if matches!(open.popup, Popup::Close(_)) {
+            self.show_questions(cx);
+        }
+        // The action of a menu can open a page.
+        if self.picker().is_none() {
             self.take_focus(window, cx);
         }
         cx.notify();

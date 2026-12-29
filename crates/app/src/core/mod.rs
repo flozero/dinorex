@@ -11,6 +11,7 @@ mod known_programs;
 mod link;
 mod programs;
 mod recent;
+mod says;
 mod screens;
 mod server;
 mod tab;
@@ -18,7 +19,7 @@ mod titles;
 
 pub use closing::Concern;
 pub use tab::{Activity, Badge, Tab};
-pub use titles::Title;
+pub use titles::{Title, short_path};
 
 use crate::failure;
 use dinorex_ui::Settings;

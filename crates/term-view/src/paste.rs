@@ -100,7 +100,7 @@ fn join<'a>(paths: impl Iterator<Item = &'a Path>) -> String {
 }
 
 /// Writes a path so that a shell reads it as one word.
-fn quote(path: &Path) -> String {
+pub fn quote(path: &Path) -> String {
     let path = path.to_string_lossy();
     let plain = |character: char| character.is_alphanumeric() || "/._-+,:@%".contains(character);
     if path.chars().all(plain) {

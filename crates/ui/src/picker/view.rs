@@ -6,12 +6,17 @@ use super::sizes::{BOTTOM_MARGIN, SIDE_MARGIN};
 use super::state::{PageState, Reveal};
 use super::{Kind, Mode, Picker, Sizes, keys};
 use crate::{
-    Elevation, Icon, TextRole, Theme, Typography, fading_text, keycap, popup, text_field, working,
+    Elevation, Icon, TextRole, Theme, Typography, fading_text, keycap, popup, text_field,
+    text_width, working,
 };
 use gpui::{
     Context, Div, IntoElement, MouseButton, MouseMoveEvent, Pixels, Render, SharedString, Size,
     Window, div, point, prelude::*, px,
 };
+use std::cmp::Reverse;
+
+/// How many rows are measured to find the width of a list.
+const MEASURED: usize = 32;
 
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -21,7 +26,7 @@ impl Render for Picker {
         let footer_height = footer.as_ref().map_or(px(0.), |_| sizes.footer);
         let viewport = self.place_list(room, footer_height);
         let list = self.list(viewport, window, cx);
-        let field = self.field(cx);
+        let field = self.field(window, cx);
 
         let (least, most) = sizes.width;
         let widest = most.min(room.width - SIDE_MARGIN * 2.);
@@ -40,7 +45,6 @@ impl Render for Picker {
             .child(div().flex_none().h(sizes.list_gap))
             .child(list)
             .children(footer)
-            .on_key_up(cx.listener(|this, _, _, _| this.release_key()))
             // The field keeps the focus.
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
@@ -91,19 +95,35 @@ impl Picker {
         viewport
     }
 
-    /// As wide as the widest row.
+    /// As wide as the widest row. Measuring thousands of names would take longer than a frame: the
+    /// widest one is among the longest ones.
     fn natural_width(&self, window: &Window) -> Pixels {
-        let state = self.current();
-        let items = state
-            .page
-            .sections
-            .iter()
-            .flat_map(|section| &section.items);
-        let widths = items.map(|item| self.row_width(item, window));
+        let sections = &self.current().page.sections;
+        let mut items: Vec<_> = sections.iter().flat_map(|section| &section.items).collect();
+        if items.len() > MEASURED {
+            items.select_nth_unstable_by_key(MEASURED, |item| Reverse(item.length()));
+            items.truncate(MEASURED);
+        }
+        let widths = items.iter().map(|item| self.row_width(item, window));
         widths.fold(px(0.), Pixels::max) + self.sizes().inset * 2.
     }
 
-    fn field(&self, cx: &mut Context<Self>) -> Div {
+    /// The end of the best answer, after the typed text while there is room.
+    fn rest(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
+        let rest = self.completed_by()?;
+        let typed = text_width(&self.current().typed, TextRole::Row, window);
+        let rest = div()
+            .absolute()
+            .top_0()
+            .left(typed)
+            .right_0()
+            .overflow_hidden()
+            .text_color(Theme::get(cx).surfaces.placeholder)
+            .child(fading_text(rest));
+        Some(rest)
+    }
+
+    fn field(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let sizes = self.sizes();
         let state = self.current();
         let input = text_field(&self.field, cx);
@@ -143,7 +163,14 @@ impl Picker {
             .bg(surfaces.popup_field)
             .text_role(TextRole::Row)
             .child(start)
-            .child(div().flex_1().min_w_0().child(input))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .child(input)
+                    .children(self.rest(window, cx)),
+            )
             .children(waits)
             .children(clear)
     }
@@ -221,7 +248,7 @@ impl Picker {
         }
     }
 
-    /// The keys of the page, or why the chosen row cannot be.
+    /// The keys of the page, or why the chosen row cannot be. A small list has no room for keys.
     fn footer(&self, cx: &Context<Self>) -> Option<Div> {
         let sizes = self.sizes();
         let theme = Theme::get(cx);
@@ -244,17 +271,24 @@ impl Picker {
             let reason = div().flex_1().min_w_0().child(fading_text(reason.clone()));
             return Some(footer.gap(px(6.)).child(icon).child(reason));
         }
-        let hints = hints(self.current());
-        (!hints.is_empty()).then(|| {
-            footer.children(hints.into_iter().map(|(label, keys)| {
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(label)
-                    .child(keycap(keys, cx))
-            }))
+        let note = self.page().note.clone();
+        let mut hints = hints(self.current());
+        if self.kind == Kind::Popup {
+            hints.clear();
+        }
+        (note.is_some() || !hints.is_empty()).then(|| {
+            let note = note.map(|note| div().flex_1().min_w_0().child(fading_text(note)));
+            footer
+                .children(note)
+                .children(hints.into_iter().map(|(label, keys)| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(label)
+                        .child(keycap(keys, cx))
+                }))
         })
     }
 }

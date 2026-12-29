@@ -9,8 +9,11 @@ mod server;
 mod arrange;
 mod clipboard;
 mod drops;
+mod find_and_copy;
 mod held_keys;
+mod hints;
 mod keys;
+mod palette;
 mod remote;
 
 use crate::actions;
@@ -147,7 +150,16 @@ impl<'a> TestApp<'a> {
     /// Types a key, as `enter`.
     fn key(&mut self, window: Place, key: &str) {
         let window = self.windows[window];
-        self.cx.simulate_keystrokes(window, key);
+        for key in key.split(' ') {
+            self.cx.simulate_keystrokes(window, key);
+            let keystroke =
+                gpui::Keystroke::parse_with_os(key, gpui::OperatingSystem::Linux).unwrap();
+            // It fails when the key has closed the window.
+            let _ = window.update(self.cx, move |_, window, cx| {
+                let released = gpui::KeyUpEvent { keystroke };
+                window.dispatch_event(gpui::PlatformInput::KeyUp(released), cx);
+            });
+        }
     }
 
     fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) {
