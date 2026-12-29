@@ -267,3 +267,53 @@ fn a_remote_host_cannot_use_the_app(cx: &mut TestAppContext) {
     assert_eq!(app.cx.opened_url(), None, "the user decides");
     assert_eq!(app.notice(0).unwrap(), "Studio Wants to Open a Link");
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_settings_test_and_change_a_host(cx: &mut TestAppContext) {
+    let (here, far) = (Server::start(), Server::start());
+    session(&TestApp::other(&far), 1);
+    let mut app = TestApp::open(&here.socket(), vec![WindowMemory::default()], cx);
+    let first = app.add_host("Studio", &far.socket());
+    let second = app.add_host("Attic", &here.folder.join("nothing.sock"));
+    app.wait_host(&first, "the connection", HostStatus::is_connected);
+    app.key(0, "escape");
+    app.workspace(0, |workspace, window, cx| {
+        workspace.edit_host(Some(first.clone()), window, cx)
+    });
+    let page = app.workspace(0, |workspace, _, cx| {
+        workspace.settings().unwrap().read(cx).hosts().clone()
+    });
+    // A test does not disturb the host, which is connected.
+    app.cx
+        .update(|cx| page.update(cx, |page, cx| page.start_test(cx)));
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let result = app.cx.update(|cx| page.read(cx).test_result());
+        if let Some((works, text)) = result {
+            assert!(works, "{text}");
+            break;
+        }
+        assert!(Instant::now() < end);
+        app.settle();
+    }
+    assert!(app.status(&first).is_connected());
+
+    app.change_hosts(|hosts, cx| {
+        let address = far.socket().display().to_string();
+        hosts
+            .edit(&first, "Workshop", &address, "green", cx)
+            .unwrap();
+        let taken = hosts.edit(&second, "workshop", &address, "", cx);
+        assert!(taken.is_err(), "two hosts with one name");
+        hosts.move_to(&second, 0, cx);
+    });
+    app.rest();
+    // Another name does not cut the connection.
+    assert!(app.status(&first).is_connected());
+    let names = app.cx.update(|cx| {
+        let names = hosts::list(cx).iter().map(|host| host.name().to_string());
+        names.collect::<Vec<_>>()
+    });
+    assert_eq!(names[1..], ["Attic", "Workshop"]);
+}

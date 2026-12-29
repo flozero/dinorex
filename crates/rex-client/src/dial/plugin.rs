@@ -6,6 +6,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStderr, Command};
 use tokio::sync::Mutex;
@@ -63,11 +64,14 @@ impl Plugin {
 
     async fn start(&self, shared: &Arc<Shared>) -> Result<Relay> {
         let there = self.find(shared).await?;
+        let session = self.session(shared).await?;
         let folder = PrivateFolder::new()?;
         let socket = folder.path().join("rex");
         let mut command = self.command();
         command
-            .args(["forward", "new", "-L"])
+            .args(["forward", "new"])
+            .arg(format!("--session={session}"))
+            .arg("-L")
             .arg(format!("{}:{there}", socket.display()))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -90,9 +94,42 @@ impl Plugin {
 
     /// The socket of the server, on its computer.
     async fn find(&self, shared: &Arc<Shared>) -> Result<String> {
+        let args = ["--timeout", PATIENCE, "server", "status", "--json"];
+        let found = socket(&self.output(&args, shared).await?);
+        // The command would read the colon as the end of the path.
+        let found = found.filter(|path| !path.contains(':'));
+        found.ok_or(Error::Unreachable(
+            "this server has no socket to use".into(),
+        ))
+    }
+
+    /// The relay belongs to a session, and shows nothing in it. Any one will do.
+    async fn session(&self, shared: &Arc<Shared>) -> Result<String> {
+        #[derive(Deserialize)]
+        struct List {
+            sessions: Vec<Listed>,
+        }
+        #[derive(Deserialize)]
+        struct Listed {
+            session_id: String,
+        }
+        let list = self.output(&["session", "ls", "--json"], shared).await?;
+        let list = serde_json::from_str::<List>(&list);
+        let sessions = list.map(|list| list.sessions).unwrap_or_default();
+        match sessions.into_iter().next() {
+            Some(session) => Ok(session.session_id),
+            None => {
+                let made = self.output(&["session", "new"], shared).await?;
+                Ok(made.trim().to_owned())
+            }
+        }
+    }
+
+    /// Runs the command to its end, and shows the user what it says meanwhile.
+    async fn output(&self, args: &[&str], shared: &Shared) -> Result<String> {
         let mut command = self.command();
         command
-            .args(["--timeout", PATIENCE, "server", "status", "--json"])
+            .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut process = command
@@ -101,15 +138,10 @@ impl Plugin {
         let errors = process.stderr.take().ok_or(Error::Closed)?;
         let (said, output) = tokio::join!(listen(errors, shared), process.wait_with_output());
         let output = output?;
-        if !output.status.success() {
-            return Err(failure(said));
+        match output.status.success() {
+            true => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+            false => Err(failure(said)),
         }
-        let found = socket(&String::from_utf8_lossy(&output.stdout));
-        // The command would read the colon as the end of the path.
-        let found = found.filter(|path| !path.contains(':'));
-        found.ok_or(Error::Unreachable(
-            "this server has no socket to use".into(),
-        ))
     }
 
     fn command(&self) -> Command {

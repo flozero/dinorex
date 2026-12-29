@@ -152,6 +152,11 @@ impl Screen {
         }
     }
 
+    #[cfg(test)]
+    pub fn hosts(&self) -> &Entity<HostsPage> {
+        &self.hosts
+    }
+
     pub fn page(&self) -> Page {
         self.history.now().page
     }

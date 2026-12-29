@@ -11,6 +11,7 @@ mod folder;
 mod input;
 mod panes;
 mod peers;
+mod plugin;
 mod reconnect;
 mod server;
 mod sessions;

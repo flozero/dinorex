@@ -145,7 +145,7 @@ impl HostsPage {
         }
     }
 
-    fn start_test(&mut self, cx: &mut Context<Self>) {
+    pub fn start_test(&mut self, cx: &mut Context<Self>) {
         self.stop_test(cx);
         let Some((_, address, _)) = self.written(cx) else {
             return;
@@ -162,6 +162,11 @@ impl HostsPage {
             });
         }
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn test_result(&self) -> Option<(bool, String)> {
+        self.editor.as_ref()?.test.as_ref()?.result.clone()
     }
 
     fn follow_test(&mut self, core: &Entity<Core>, cx: &mut Context<Self>) {

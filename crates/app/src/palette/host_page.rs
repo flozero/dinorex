@@ -3,7 +3,6 @@
 
 use super::{Choice, Content, Then};
 use crate::hosts::{self, HostId, HostStatus};
-use crate::settings::Route;
 use crate::workspace::Workspace;
 use dinorex_ui::Icon;
 use dinorex_ui::picker::{Item, Mode, Page, Section};
@@ -146,8 +145,7 @@ impl Content for HostPage {
                 .clone()
                 .update(cx, |hosts, cx| hosts.disconnect(&host, cx)),
             EDIT => {
-                let route = Route::named("remote_hosts");
-                return Then::act(move |w, window, cx| w.open_settings(route, window, cx));
+                return Then::act(move |w, window, cx| w.edit_host(Some(host), window, cx));
             }
             INSTALL => {
                 return Then::act(move |w, window, cx| {

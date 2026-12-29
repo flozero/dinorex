@@ -1,5 +1,6 @@
 //! The button of the session, at the start of the bar. It opens the list of sessions.
 
+use crate::hosts;
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::{
     AnimationStyle, Icon, Metrics, Motion, TextRole, Theme, Tooltip, Typography, attention_dot,
@@ -53,10 +54,13 @@ pub fn session_button(
     let open = state.is_picking("sessions");
     let named = state.session_id().cloned().map(Named::Session);
     let opener = state.openers.sessions.clone();
-    let core = state.core().read(cx);
-    let mut others = core.state().sessions.iter();
-    let is_other = |session: &Session| Some(&session.id) != state.session_id();
-    let waits = others.any(|other| is_other(other) && core.session_wants_attention(other));
+    let waits = hosts::cores(cx).any(|core| {
+        let is_shown =
+            |session: &Session| core == state.core() && Some(&session.id) == state.session_id();
+        let core = core.read(cx);
+        let mut sessions = core.state().sessions.iter();
+        sessions.any(|session| !is_shown(session) && core.session_wants_attention(session))
+    });
     let asked = named.as_ref().and_then(|named| state.asked_about(named));
 
     let hovered = window.use_keyed_state("session-button-hover", cx, |_, _| false);
