@@ -20,7 +20,7 @@ To upgrade a crate later, import the new pristine tarball and replay only the `f
 | --- | --- | --- | ---: | --- |
 | `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 16 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
 | `gpui-pre-wgpu` | `vendor/gpui-pre-wgpu` | `0.3.14` | 6 | Updated `0.3.8 -> 0.3.14` |
-| `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 10 | Updated `0.3.8 -> 0.3.14` |
+| `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 11 | Updated `0.3.8 -> 0.3.14` |
 | `gpui-pre-apple` | `vendor/gpui-pre-apple` | `0.3.14` | 5 | Updated `0.3.8 -> 0.3.14` (A1 narrowed; A3 moved from `gpui-pre-macos`; A4 backports zed `#67486` `CADisplayLink`; A5 adds the activity check for M11) |
 | `gpui-pre-macos` | `vendor/gpui-pre-macos` | `0.3.14` | 9 | Updated `0.3.8 -> 0.3.14` (M1 dropped; M2 narrowed to macOS <= 13; M6 moved to A3; M8 added for Rust 1.95.0; M9 keeps `Selection` blur below macOS 26; M10 backports zed `#67486` `CADisplayLink`; M11 draws `CADisplayLink` ticks from the main queue) |
 | `gpui-pre-windows` | `vendor/gpui-pre-windows` | `0.3.14` | 6 | Updated `0.3.8 -> 0.3.14` (Win6 dropped; Win7 reshaped for depth buffer + translucent-only path) |
@@ -89,6 +89,7 @@ Pristine import commit: `chore(vendor): import gpui-pre-linux 0.3.14`
 | L8 | `fix(vendor): fall back to Wayland clipboard when primary selection is absent` *(orig `c19fda9` PR `#1383`)* | Falls back to regular clipboard in Wayland `read_from_primary` when the compositor does not advertise `primary_selection_manager`. | Makes middle-click paste work on WSLg and compositors without `zwp_primary_selection_device_manager_v1`. | **Missing** (`read_from_primary` unconditionally calls `clipboard.read_primary()`). | **Stage 2c (WSLg / Wayland without primary selection)**: copy text and middle-click paste into a terminal pane. | Upstream falls back when primary selection is unsupported, or Herdr handles fallback in `src/terminal.rs`. |
 | L9 | `fix(vendor): tell terminals which key was pressed` *(dinorex)* | Wayland side of G16: sets the raw key around presses, repeats and releases, and between a modifier key and its `Modifiers` event. Never set for text of an input method. | Paired with G16. | **Missing**. | As G16. | Delete with G16. |
 | L10 | `fix(vendor): report the end of touchpad scrolling` *(dinorex)* | `wl_pointer.axis_stop` of a finger becomes a scroll event with no delta and `TouchPhase::Ended`. | Without it a view cannot tell a throw from a pause, so it cannot go on scrolling. | **Missing**. | `dinorex-term-view` `scroll::tests`, for the view's side. | Upstream reports the end of a scroll. |
+| L11 | `fix(vendor): ignore keyboards without a keymap` *(dinorex)* | Skips `Modifiers` and `Key` events that come before any keymap, instead of a panic. | Virtual keyboards (`wtype`, dictation) come and go, and the compositor can then send modifiers without a keymap. | **Missing**. | Opening a window in the hidden compositor after `wtype` has run. | Upstream stops unwrapping `keymap_state`. |
 
 ---
 
