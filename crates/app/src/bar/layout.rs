@@ -86,9 +86,13 @@ pub fn shows_dots(width: Pixels) -> bool {
 }
 
 /// The room for the tabs in a bar of this width, next to its buttons.
-pub fn room_for_tabs(bar: Pixels, session_button: Pixels, metrics: &Metrics) -> Pixels {
-    const BUTTONS: f32 = 3.;
-    bar - metrics.bar_inset * 2. - session_button - SPACE * 2. - metrics.bar_button * BUTTONS
+pub fn room_for_tabs(
+    bar: Pixels,
+    session_button: Pixels,
+    buttons: f32,
+    metrics: &Metrics,
+) -> Pixels {
+    bar - metrics.bar_inset * 2. - session_button - SPACE * 2. - metrics.bar_button * buttons
 }
 
 #[cfg(test)]

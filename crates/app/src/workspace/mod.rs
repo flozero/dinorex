@@ -32,6 +32,7 @@ use crate::hints::Hints;
 use crate::keymap::{self, Keys};
 use crate::palette::{Openers, Palette};
 use crate::prompts;
+use crate::reveal::Reveal;
 use crate::settings::Panel;
 use crate::windows::{self, WindowMemory};
 use carry::Sent;
@@ -75,6 +76,9 @@ pub struct Workspace {
     pub(crate) palette: Option<Palette>,
     pub openers: Openers,
     pub(crate) panel: Panel,
+    pub toolbar: Reveal,
+    /// Of the focused pane.
+    pub pane_header: Reveal,
     /// What the question on screen is about, and where its button is.
     asked: Option<(Named, Target)>,
     /// Finds out whether a close needs a question.
@@ -164,6 +168,8 @@ impl Workspace {
             palette: None,
             openers: Openers::default(),
             panel: Panel::default(),
+            toolbar: Reveal::default(),
+            pane_header: Reveal::default(),
             asked: None,
             asking: None,
             notices: cx.new(|_| NoticeArea::new(shortcut)),
@@ -481,12 +487,18 @@ impl Workspace {
 
     /// Creates a session and shows it.
     pub fn new_session(&mut self, name: Option<String>, cx: &mut Context<Self>) {
-        self.create_session(name, &core::shell(), cx);
+        let shell = core::shell(cx);
+        let folder = Settings::get(cx).new_session_folder.trim();
+        let shell = match folder {
+            "" => shell,
+            folder => shell.in_folder(&in_home(folder)),
+        };
+        self.create_session(name, &shell, cx);
     }
 
     /// Opens a tab in this folder, in the session on screen or in a new one.
     pub fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
-        let shell = core::shell().in_folder(&folder.to_string_lossy());
+        let shell = core::shell(cx).in_folder(&folder.to_string_lossy());
         self.open_in_tab(shell, cx);
     }
 
@@ -579,5 +591,14 @@ impl Workspace {
             self.remembered = memory.clone();
             windows::set(self.id, memory, cx);
         }
+    }
+}
+/// The server wants whole paths.
+fn in_home(folder: &str) -> String {
+    match (folder.strip_prefix('~'), std::env::home_dir()) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
+            format!("{}{rest}", home.display())
+        }
+        _ => folder.to_owned(),
     }
 }

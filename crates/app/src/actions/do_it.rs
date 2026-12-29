@@ -11,8 +11,8 @@ use crate::remote;
 use crate::settings::{self, Route, theme_setting};
 use crate::workspace::{Named, Workspace, side};
 use dinorex_term_view::TerminalView;
-use dinorex_ui::settings::list;
-use dinorex_ui::{ColorScheme, Notice, NoticeKind, Theme, Themes, update_settings};
+use dinorex_ui::settings::{ShownWhen, list};
+use dinorex_ui::{ColorScheme, Notice, NoticeKind, Settings, Theme, Themes, update_settings};
 use gpui::{App, ClipboardItem, Context, Focusable, Window};
 use rex_client::{SessionId, Toward};
 use serde_json::json;
@@ -91,6 +91,17 @@ pub fn no_such_theme(args: &Args, _: &Workspace, cx: &App) -> WhyNot {
         .text("name")
         .is_some_and(|name| Themes::get(cx).find(name).is_none());
     is_wrong.then_some("There is no such theme.")
+}
+
+/// What is always on screen has nothing to reveal.
+pub fn no_hidden_toolbar(_: &Args, _: &Workspace, cx: &App) -> WhyNot {
+    let is_shown = Settings::get(cx).toolbar_shown == ShownWhen::Always;
+    is_shown.then_some("The toolbar is always shown.")
+}
+
+pub fn no_hidden_header(_: &Args, _: &Workspace, cx: &App) -> WhyNot {
+    let is_shown = Settings::get(cx).pane_headers == ShownWhen::Always;
+    is_shown.then_some("The pane headers are always shown.")
 }
 
 /// For light or for dark, as the window is now.

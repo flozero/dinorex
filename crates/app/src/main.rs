@@ -22,6 +22,7 @@ mod panes;
 mod prompts;
 mod remote;
 mod reorder;
+mod reveal;
 mod server_view;
 mod settings;
 mod shell;

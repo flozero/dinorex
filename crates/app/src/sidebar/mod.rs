@@ -8,12 +8,13 @@ mod row_view;
 mod rows;
 
 use crate::actions::{dispatch, shortcut};
-use crate::bar::palette_button;
+use crate::bar::{navigate_buttons, palette_button};
 use crate::drag::{drag, zone};
 use crate::reorder::Reorder;
+use crate::reveal::{calls_toolbar, toolbar_share};
 use crate::window_mover::moves_window;
 use crate::workspace::{Named, Workspace};
-use dinorex_ui::{Icon, Metrics, Motion, Settings, Tooltip, fading_edges, icon_button};
+use dinorex_ui::{Icon, IconButton, Metrics, Motion, Settings, Tooltip, fading_edges, icon_button};
 use gpui::{
     Context, Edges, Entity, Pixels, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
@@ -54,6 +55,7 @@ impl Sidebar {
                 dispatch(id, window, cx)
             }
         };
+        let navigate = navigate_buttons(&self.workspace, cx).into_iter();
         div()
             .flex()
             .size_full()
@@ -71,6 +73,7 @@ impl Sidebar {
                 div()
                     .flex()
                     .gap(px(2.))
+                    .children(navigate.map(IconButton::sidebar))
                     .child(
                         icon_button("activity", Icon::Activity)
                             .sidebar()
@@ -126,6 +129,7 @@ impl Render for Sidebar {
                     .pt(metrics.sidebar_list_top - metrics.sidebar_header)
                     .child(div().relative().h(height + px(4.)).children(rows)),
             );
+        let share = toolbar_share(&workspace, window, cx);
         let buttons_y = (metrics.sidebar_header + px(8.) - metrics.sidebar_button) / 2.;
         div()
             .relative()
@@ -133,12 +137,15 @@ impl Render for Sidebar {
             .flex_col()
             .size_full()
             .child(
-                moves_window("sidebar-header", window, cx)
+                calls_toolbar(moves_window("sidebar-header", window, cx), &workspace, cx)
                     .flex_none()
                     .h(metrics.sidebar_header)
                     .pt(buttons_y)
                     .px(metrics.sidebar_inset)
-                    .child(self.header(connected, cx)),
+                    .children((share > 0.).then(|| {
+                        let header = div().size_full().opacity(share);
+                        header.child(self.header(connected, cx))
+                    })),
             )
             .child(div().flex_1().min_h_0().child(fading_edges(list, fade)))
             .child(footer::footer(&workspace, width, window, cx))

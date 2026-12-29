@@ -182,6 +182,8 @@ pub const ACTIONS: &[Action] = &[
     action("pane.focus.down", "Focus Pane Down", Category::Pane, "go select below", |w, _, _, cx| w.focus_toward(Down, true, cx)).needs(&[Panes]).repeats(),
     action("pane.focus_next", "Focus Next Pane", Category::Pane, "cycle forward", |w, _, _, cx| w.step_pane(true, cx)).needs(&[Panes]).repeats(),
     action("pane.focus_previous", "Focus Previous Pane", Category::Pane, "cycle back", |w, _, _, cx| w.step_pane(false, cx)).needs(&[Panes]).repeats(),
+    action("client.toolbar.reveal", "Reveal Toolbar", Category::View, "show peek tab bar hidden", |w, _, _, cx| w.reveal_toolbar(cx)).only_if(no_hidden_toolbar),
+    action("client.pane_header.reveal", "Reveal Pane Header", Category::View, "show peek title hidden", |w, _, _, cx| w.reveal_pane_header(cx)).only_if(no_hidden_header),
     action("client.navigate.back", "Navigate Back", Category::Pane, "history before return", |w, _, _, cx| w.navigate(false, cx)).only_if(|_, w, cx| no_place(w, false, cx)).repeats(),
     action("client.navigate.forward", "Navigate Forward", Category::Pane, "history after", |w, _, _, cx| w.navigate(true, cx)).only_if(|_, w, cx| no_place(w, true, cx)).repeats(),
     action("pane.move", "Move Pane", Category::Pane, "place swap order", |w, args, _, cx| move_pane(w, args.direction(), cx)).takes(&[SIDE]).needs(&[Server, Panes]).repeats(),

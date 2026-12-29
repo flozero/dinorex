@@ -7,6 +7,7 @@ use crate::drag;
 use crate::hints;
 use crate::palette;
 use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
+use crate::reveal::floating_bar;
 use crate::server_view::{empty_view, lost_connection};
 use crate::settings;
 use crate::sidebar::Sidebar;
@@ -14,6 +15,7 @@ use crate::sound::signs;
 use crate::window_frame::{FLOATING_INSET, content_size, window_frame};
 use crate::windows::{self, WindowMemory};
 use crate::workspace::{Popup, Workspace};
+use dinorex_ui::settings::ShownWhen;
 use dinorex_ui::{
     Icon, Metrics, Motion, Notice, Settings, Theme, ToolbarPlacement, Tooltip,
     follow_system_appearance, icon_button,
@@ -377,8 +379,11 @@ impl Render for Shell {
         let placement = settings.toolbar_placement;
         let has_tabs = !workspace.is_for_one_tab();
         let folded = has_tabs && workspace.is_folded() && placement.is_sidebar();
+        // Over the panes, the bar takes no room.
+        let is_hidden = settings.toolbar_shown != ShownWhen::Always;
+        let floats = has_tabs && is_hidden && !placement.is_sidebar();
         // Where the tabs are.
-        let shown = (has_tabs && !folded).then_some(placement);
+        let shown = (has_tabs && !folded && !floats).then_some(placement);
         let shares = Shares::now(shown, window, cx);
 
         let panes = self.panes(full, &shares, &Shares::last(shown), folded, window, cx);
@@ -411,7 +416,14 @@ impl Render for Shell {
                     .child(self.sidebar.clone().cached(filled()))
             })
         };
-        let bar = bar(shares.above, true).or_else(|| bar(shares.below, false));
+        let docked = bar(shares.above, true).or_else(|| bar(shares.below, false));
+        let bar = match floats {
+            true => {
+                let bar = self.bar.clone().cached(filled());
+                Some(floating_bar(&self.workspace, bar, window, cx))
+            }
+            false => docked.map(IntoElement::into_any_element),
+        };
         let side = side(shares.left, true).or_else(|| side(shares.right, false));
         let popup = self.popup(window, cx);
         // Over the panes only.

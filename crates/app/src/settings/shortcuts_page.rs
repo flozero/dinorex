@@ -203,7 +203,7 @@ impl ShortcutsPage {
             let tries = press
                 .names
                 .iter()
-                .map(|key| [before, &[key.clone()]].concat());
+                .map(|key| [before, std::slice::from_ref(key)].concat());
             tries.into_iter().find(is_used)
         };
         let found = with(&before).or_else(|| with(&[]));
