@@ -16,7 +16,7 @@ use dinorex_term_view::TerminalView;
 use dinorex_ui::settings::{ShownWhen, list};
 use dinorex_ui::themes::{ThemeFile, has_ghostty_config};
 use dinorex_ui::{ColorScheme, Notice, NoticeKind, Settings, Theme, Themes, update_settings};
-use gpui::{App, ClipboardItem, Context, Focusable, Window};
+use gpui::{App, ClipboardItem, Context, Focusable, SharedString, Window};
 use rex_client::{BlockId, SessionId, Toward, WindowId};
 use serde_json::json;
 
@@ -30,6 +30,19 @@ pub fn toggle_palette(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) 
     w.toggle_page(Commands::default(), Some(button), window, cx);
 }
 
+/// The computer of the first server: another one than this one with `--remote`.
+fn its_computer(cx: &App) -> SharedString {
+    match hosts::here(cx).is_some_and(|here| here.read(cx).is_same_computer()) {
+        true => "this computer".into(),
+        false => hosts::name_of(&HERE, cx),
+    }
+}
+
+fn all_stops(cx: &App) -> String {
+    let computer = its_computer(cx);
+    format!("Every program running in the sessions of {computer} will stop.")
+}
+
 /// The one of this computer, whatever host the window shows.
 pub fn restart_server(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
     let core = hosts::here(cx).unwrap_or(w.core()).clone();
@@ -39,7 +52,7 @@ pub fn restart_server(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) 
     }
     let restart = move |_: &mut Window, cx: &mut App| core.update(cx, Core::restart_server);
     let notice = Notice::new(NoticeKind::Warning, "Restart the Rex Server?")
-        .detail("Every program running in the sessions of this computer will stop.")
+        .detail(all_stops(cx))
         .button("Restart", restart)
         .about("restart");
     w.notify(notice, cx);
@@ -50,7 +63,7 @@ pub fn stop_server(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
     let core = hosts::here(cx).unwrap_or(w.core()).clone();
     let stop = move |_: &mut Window, cx: &mut App| core.update(cx, Core::stop_server);
     let notice = Notice::new(NoticeKind::Warning, "Stop the Rex Server?")
-        .detail("Every program running in the sessions of this computer will stop.")
+        .detail(all_stops(cx))
         .button("Stop", stop)
         .about("restart");
     w.notify(notice, cx);
@@ -59,7 +72,7 @@ pub fn stop_server(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
 pub fn cannot_stop(_: &Args, _: &Workspace, cx: &App) -> WhyNot {
     let here = hosts::here(cx);
     let is_on = here.is_some_and(|here| here.read(cx).state().is_connected());
-    (!is_on).then_some("The Rex server of this computer is not connected.")
+    (!is_on).then_some("The Rex server that dinorex was started for is not connected.")
 }
 
 pub const DOCUMENTATION: &str = "https://www.superlogical.com/rex/docs";
