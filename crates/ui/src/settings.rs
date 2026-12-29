@@ -99,6 +99,9 @@ pub struct Settings {
     /// Closes a session with its last tab, instead of keeping it empty.
     pub close_empty_sessions: bool, // guess
 
+    /// Lets `rex do` and scripts run the actions of the app.
+    pub allow_remote_control: bool, // guess
+
     pub notice_position: NoticePosition,
     /// How long a notice stays. Errors stay until they are closed.
     pub notice_duration: Duration, // guess
@@ -142,6 +145,8 @@ impl Default for Settings {
             just_finished_limit: Duration::from_secs(60),
             undo_close_limit: Duration::from_secs(60),
             close_empty_sessions: true,
+
+            allow_remote_control: true,
 
             notice_position: NoticePosition::default(),
             notice_duration: Duration::from_secs(5),

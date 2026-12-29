@@ -53,6 +53,14 @@ impl NoticeArea {
         }
     }
 
+    /// The shortcut that closes the notice in front.
+    pub fn set_shortcut(&mut self, shortcut: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.shortcut != shortcut {
+            self.shortcut = shortcut;
+            cx.notify();
+        }
+    }
+
     /// The notice in front.
     pub fn front(&self) -> Option<&Notice> {
         Some(&self.queue.front()?.notice)
