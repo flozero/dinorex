@@ -19,11 +19,26 @@ impl Client {
     }
 
     pub fn with_revision(socket: &Path, api_revision: u32) -> Self {
-        let options = Options {
+        Self::with(Options {
             socket: socket.to_owned(),
-            name: "live test".into(),
             api_revision,
             ..Options::default()
+        })
+    }
+
+    /// As if the server ran on another computer: files are copied.
+    pub fn far(socket: &Path) -> Self {
+        Self::with(Options {
+            socket: socket.to_owned(),
+            same_computer: false,
+            ..Options::default()
+        })
+    }
+
+    fn with(options: Options) -> Self {
+        let options = Options {
+            name: "live test".into(),
+            ..options
         };
         let (rex, mut updates) = Rex::start(options).unwrap();
         let (sender, receiver) = channel();

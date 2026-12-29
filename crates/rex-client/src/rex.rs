@@ -30,6 +30,8 @@ pub struct Options {
     /// Shown to people in the server's list of clients.
     pub name: String,
     pub version: String,
+    /// The server runs on this computer. Then a dropped file is a path: nothing is copied.
+    pub same_computer: bool,
     /// The newest revision to use. Lower it only to test what an older server gives.
     pub api_revision: u32,
 }
@@ -40,6 +42,7 @@ impl Default for Options {
             socket: crate::socket::default_socket(),
             name: "dinorex".into(),
             version: env!("CARGO_PKG_VERSION").into(),
+            same_computer: true,
             api_revision: API_REVISION,
         }
     }
@@ -74,6 +77,7 @@ impl Rex {
         let shared = Arc::new(Shared::new(
             runtime.handle().clone(),
             options.socket.clone(),
+            options.same_computer,
             update_sender,
             outbox,
         ));
@@ -148,6 +152,7 @@ impl Client {
     fn close(&self) {
         // Lets the last actions leave first. A second call finds the channel closed, and returns
         // at once.
+        crate::helper::close_all(&self.shared);
         let _ = self.shared.outbox.send(Task::Close);
         let ended = crate::shared::lock(&self.ended);
         if ended.recv_timeout(CLOSE_TIMEOUT) == Err(RecvTimeoutError::Timeout) {

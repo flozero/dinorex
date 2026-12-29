@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 /// What can go wrong. No text here holds a ticket, a token or typed text.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum Error {
@@ -33,6 +35,17 @@ pub enum Error {
     Unknown(&'static str),
     #[error("the terminal stream failed: {0}")]
     Stream(String),
+    /// Text for people: why the server ended a copy, a tunnel or a sound.
+    #[error("the server stopped it: {0}")]
+    Stopped(String),
+    /// A file of this computer.
+    #[error("{}: {reason}", path.display())]
+    File { path: PathBuf, reason: String },
+    /// Something this computer cannot do, in words for people.
+    #[error("{0}")]
+    Unable(String),
+    #[error("cancelled")]
+    Cancelled,
     #[error("the client was closed")]
     Closed,
 }
@@ -40,6 +53,13 @@ pub enum Error {
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 impl Error {
+    pub(crate) fn file(path: &Path, error: &std::io::Error) -> Self {
+        Error::File {
+            path: path.to_owned(),
+            reason: error.kind().to_string(),
+        }
+    }
+
     /// The server's error code, such as `not_found`.
     pub fn code(&self) -> Option<&str> {
         match self {

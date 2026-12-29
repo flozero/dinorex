@@ -4,6 +4,8 @@
 
 mod carry;
 mod client;
+mod files;
+mod folder;
 mod input;
 mod panes;
 mod reconnect;

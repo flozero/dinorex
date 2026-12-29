@@ -77,10 +77,13 @@ mod chain;
 mod change;
 mod connection;
 mod control;
+mod data;
 mod edit;
 mod error;
 mod events;
+mod files;
 mod hello;
+mod helper;
 mod ids;
 mod input;
 mod json;
@@ -99,11 +102,13 @@ mod sync;
 mod terminal;
 #[cfg(test)]
 mod testing;
+mod transfer;
 mod view;
 
 pub use calls::{BlockDetails, CurrentSize, Reopened};
 pub use error::{Error, Result};
 pub use events::BlockEvent;
+pub use files::{Cell, Downloaded, DragItem, Dropped, Entry, Folder, FolderStatus, Uploaded};
 pub use ids::*;
 pub use input::{Input, Key, KeyAction, Mods, Mouse, MouseAction, MouseButton, Pixel, Wheel};
 pub use layout::{Anchor, Place, Toward};
@@ -118,6 +123,7 @@ pub use spec::{BlockSpec, NewSplit, TermSize, Theme};
 pub use state::{ConnectionState, Server, State};
 pub use status::{BlockStatus, Process, Processes, Program, ProgramState, Progress};
 pub use terminal::{StreamSize, StreamTheme, TerminalOutput, TerminalStream};
+pub use transfer::{CopyProgress, Transfer, TransferControl};
 pub use view::{
     Availability, Block, Content, Direction, Layer, Node, Rect, SHELL_FLAVOR, Session, Side, Split,
     TERMINAL_CREATOR, Window,

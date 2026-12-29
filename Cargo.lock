@@ -5244,6 +5244,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "tar",
  "thiserror 2.0.27",
  "tokio",
  "tokio-tungstenite",
