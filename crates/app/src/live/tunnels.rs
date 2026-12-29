@@ -108,3 +108,30 @@ fn the_same_computer_needs_no_tunnel(cx: &mut TestAppContext) {
     });
     assert!(why_not.is_some());
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_port_of_this_computer_is_shared_with_the_server(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    let port = greeter();
+    let type_port = |test: &mut Keyboard| {
+        test.perform(Call::from("dinorex.port.share"));
+        test.write(&port.to_string());
+        test.press("enter");
+    };
+    type_port(&mut test);
+    let title = format!("Port {port} Is Open on the Server");
+    let end = Instant::now() + PATIENCE;
+    while test.app.notice(0).as_ref() != Some(&title) {
+        assert!(Instant::now() < end, "it never opens");
+        test.app.rest();
+    }
+    let address = test.app.cx.update(|cx| crate::tunnels::shared_ports(cx));
+    let address = format!("http://{}", address[0].1);
+    assert_eq!(heard(&address), "hello");
+
+    // The same number closes it.
+    type_port(&mut test);
+    let left = test.app.cx.update(|cx| crate::tunnels::shared_ports(cx));
+    assert!(left.is_empty());
+}

@@ -1245,7 +1245,7 @@
  "block:com.superlogical.tunnel.listen": {
   "lot": 3,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "block:com.superlogical.viewer.file": {
   "lot": 3,
@@ -3285,9 +3285,10 @@
   "status": "done"
  },
  "log:mac:72333696ee": {
-  "lot": 3,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the server has no documented way to take compressed files"
  },
  "log:mac:72424a1a80": {
   "lot": 4,
@@ -3629,7 +3630,7 @@
   "lot": 1,
   "same_as": "log:mac:8e93c90d23",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:86619ef294": {
   "lot": 2,
@@ -4525,7 +4526,7 @@
   "lot": 1,
   "same_as": "log:mac:8e93c90d23",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:bbba6a51f5": {
   "lot": 1,
@@ -4628,7 +4629,7 @@
   "lot": 1,
   "same_as": "log:mac:3af44c0557",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:c2ee7f5f5d": {
   "lot": 4,

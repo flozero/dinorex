@@ -4,6 +4,11 @@
 mod address;
 mod hold;
 mod page;
+mod share;
+
+pub use share::share;
+#[cfg(test)]
+pub use share::shared_ports;
 
 use crate::actions::Args;
 use crate::failure;

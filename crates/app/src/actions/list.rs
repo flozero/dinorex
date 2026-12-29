@@ -220,6 +220,7 @@ pub const ACTIONS: &[Action] = &[
     action("pane.insert_file", "Insert File…", Category::Pane, "path choose attach upload", insert_file).needs(&[Terminal]),
     action("client.quick_look", "Quick Look", Category::Pane, "preview show file image link", look::toggle).needs(&[Terminal]).asks(),
     action("client.host.forward_port", "Forward Port…", Category::App, "tunnel localhost open web browser ssh", tunnels::forward).needs(&[Server, Pane]).only_if(tunnels::same_computer).opens_page(),
+    action("dinorex.port.share", "Share Port with Server…", Category::App, "tunnel reverse localhost listen ssh", tunnels::share).needs(&[Server, Pane]).only_if(tunnels::same_computer).opens_page(),
     action("client.host.close_port_forward", "Close Port Forward…", Category::App, "tunnel stop", tunnels::close).only_if(tunnels::none_open).opens_page(),
     action("dinorex.microphone.open", "Open Microphone…", Category::App, "sound audio record voice", sound::ask_microphone).needs(&[Server, Session]).only_if(sound::no_microphone),
     action("dinorex.microphone.close", "Close Microphone", Category::App, "sound audio mute stop", sound::close_microphone).only_if(sound::microphone_closed),
