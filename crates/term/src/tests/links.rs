@@ -54,7 +54,7 @@ fn files_need_a_folder_of_this_machine() {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let spot = screen.spot(Position { x: 6.0, y: 0.5 }).unwrap().unwrap();
     assert_eq!(spot.link(None), None);
-    let link = spot.link(Some(folder)).unwrap();
+    let link = spot.link(Some(&Files::here(folder))).unwrap();
     let file = |path: std::path::PathBuf, line| Target::File {
         path,
         line,
@@ -65,7 +65,7 @@ fn files_need_a_folder_of_this_machine() {
     let spot = screen.spot(Position { x: 1.0, y: 1.5 }).unwrap().unwrap();
     assert_eq!(spot.link(None), None);
     assert_eq!(
-        spot.link(Some(folder)).unwrap().target,
+        spot.link(Some(&Files::here(folder))).unwrap().target,
         file("/tmp".into(), None)
     );
     screen.write(b"\r\n");
@@ -81,7 +81,7 @@ fn wide_characters_keep_the_columns_right() {
 /// The link on the first cell, for a shell in `/`.
 fn first_link(text: &str) -> Option<Link> {
     let spot = screen(text).spot(Position { x: 0.5, y: 0.5 }).unwrap()?;
-    spot.link(Some(std::path::Path::new("/")))
+    spot.link(Some(&Files::here(std::path::Path::new("/"))))
 }
 
 fn marked(address: &str) -> String {
@@ -134,4 +134,51 @@ fn only_addresses_that_are_safe_to_open_are_links() {
             assert_eq!(first_link(&text), None, "{text:?}");
         }
     }
+}
+
+#[test]
+fn every_link_on_screen_is_found_once() {
+    let link = marked("https://a.b/two").replace("here", "tw\r\no");
+    let screen = screen(&format!(
+        "1 https://a.b/long/address.html\r\n{link} notes.md, gone.md"
+    ));
+    let files = Files {
+        folder: std::path::Path::new("/there"),
+        home: None,
+        host: "there".into(),
+        exists: &|path| path == std::path::Path::new("/there/notes.md"),
+    };
+    let mut found = Vec::new();
+    for spot in screen.spots().unwrap() {
+        for link in spot.links(Some(&files)) {
+            found.push(link.target);
+        }
+    }
+    let address = |address: &str| Target::Address(address.into());
+    let expected = [
+        address("https://a.b/long/address.html"),
+        address("https://a.b/two"),
+        Target::File {
+            path: "/there/notes.md".into(),
+            line: None,
+            column: None,
+        },
+    ];
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn a_file_address_can_be_of_another_machine() {
+    let files = Files {
+        folder: std::path::Path::new("/"),
+        home: None,
+        host: "there".into(),
+        exists: &|_| false,
+    };
+    let screen = screen(&marked("file://there/tmp"));
+    let spot = screen.spot(Position { x: 0.5, y: 0.5 }).unwrap().unwrap();
+    let link = spot.link(Some(&files)).unwrap();
+    assert!(
+        matches!(link.target, Target::File { path, .. } if path == std::path::Path::new("/tmp"))
+    );
 }

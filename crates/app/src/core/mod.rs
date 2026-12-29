@@ -7,6 +7,7 @@
 mod balance;
 mod closing;
 mod emptied;
+pub mod kinds;
 mod known_programs;
 mod link;
 mod programs;
@@ -39,6 +40,7 @@ const LATE_UNDO: Duration = Duration::from_secs(10);
 pub struct Core {
     rex: Rex,
     socket: PathBuf,
+    same_computer: bool,
     state: Arc<State>,
     home: String,
     shell_titles: titles::ShellTitles,
@@ -97,11 +99,13 @@ pub fn shell() -> BlockSpec {
 impl Core {
     pub fn start(options: Options, cx: &mut App) -> Result<Entity<Self>> {
         let socket = options.socket.clone();
+        let same_computer = options.same_computer;
         let (rex, mut updates) = Rex::start(options)?;
         let core = cx.new(|_| Self {
             state: rex.state(),
             rex,
             socket,
+            same_computer,
             home: std::env::var("HOME").unwrap_or_default(),
             shell_titles: Default::default(),
             results: Default::default(),
@@ -251,11 +255,20 @@ impl Core {
 
     /// A shell in the folder of this pane.
     pub fn shell_beside(&self, block: Option<&BlockId>) -> BlockSpec {
-        let status = block.and_then(|block| self.state.blocks.get(block));
-        match status.and_then(|status| titles::folder(status)) {
+        match block.and_then(|block| self.folder(block)) {
             Some(folder) => shell().in_folder(&folder),
             None => shell(),
         }
+    }
+
+    /// Where a pane is.
+    /// Whether the server is on this computer.
+    pub fn is_same_computer(&self) -> bool {
+        self.same_computer
+    }
+
+    pub fn folder(&self, block: &BlockId) -> Option<String> {
+        titles::folder(self.state.blocks.get(block)?)
     }
 
     /// The panes of this window are on screen: their results are no longer news.

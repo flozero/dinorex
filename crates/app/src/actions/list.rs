@@ -5,8 +5,14 @@ use super::copy_mode::names as motions;
 use super::do_it::*;
 use super::needs::Need::{self, *};
 use super::{Action, Category, Refuse, Run};
-use crate::palette::{ActionList, GoTo, InsertPath};
+use crate::blocks::{self, NewBlock};
+use crate::files;
+use crate::look;
+use crate::palette::{ActionList, BlockActions, GoTo, InsertPath};
 use crate::settings::{Route, copy_debug_info};
+use crate::sound;
+use crate::tunnels;
+use crate::welcome;
 use crate::workspace::Workspace;
 use dinorex_term_view::{self as term, TerminalView};
 use rex_client::Toward::{Down, Left, Right, Up};
@@ -111,6 +117,7 @@ pub const ACTIONS: &[Action] = &[
     action("client.palette.toggle", "Command Palette", Category::App, "commands actions", toggle_palette).keys_only(),
     action("client.notice.dismiss", "Dismiss Notice", Category::App, "hide close message alert", |w, _, _, cx| w.notices().update(cx, |notices, cx| notices.dismiss(cx))).needs(&[Notice]),
     action("client.server.restart", "Restart Server…", Category::App, "stop start daemon reboot", restart_server),
+    action("client.onboarding", "Open Onboarding Session…", Category::App, "welcome start help theme tour", welcome::open).needs(&[Server, AllTabs]).only_if(welcome::cannot_open),
     action("client.url.open", "Open URL", Category::App, "link web browser address", open_url).takes(&[needs("url", Kind::Text)]).only_if(no_address),
     action("client.version.copy", "Copy Version Info", Category::App, "about build number release", copy_version),
 
@@ -165,6 +172,9 @@ pub const ACTIONS: &[Action] = &[
     action("pane.split.left", "Split Pane Left", Category::Pane, "divide new terminal beside", |w, _, _, cx| split(w, Some(Left), cx)).needs(&[Server, Pane]),
     action("pane.split.up", "Split Pane Up", Category::Pane, "divide new terminal above", |w, _, _, cx| split(w, Some(Up), cx)).needs(&[Server, Pane]),
     action("pane.split.auto", "Split Pane Best Fit", Category::Pane, "divide new terminal automatic", |w, _, _, cx| split(w, None, cx)).needs(&[Server, Pane]),
+    action("dinorex.block.new", "New Block…", Category::Pane, "file browser files viewer plugin create add open type", |w, _, window, cx| w.toggle_page(NewBlock, None, window, cx)).needs(&[Server, AllTabs]).opens_page(),
+    action("dinorex.block.open", "Open Block", Category::Pane, "file browser files viewer plugin create add type", blocks::open).takes(&[needs("type", Kind::Text), may_have("where", Kind::OneOf(blocks::Place::NAMES)), may_have("options", Kind::Table)]).needs(&[Server]).only_if(blocks::cannot_open).keys_only(),
+    action("dinorex.block.actions", "Block Actions…", Category::Pane, "file browser viewer plugin", |w, _, window, cx| w.open_page(BlockActions, window, cx)).needs(&[Server, Pane]).only_if(blocks::no_actions).opens_page(),
     action("pane.focus", "Focus Pane", Category::Pane, "go select", |w, args, _, cx| focus(w, args, cx)).takes(&[SIDE, may_have("wrap", Kind::Yes)]).needs(&[Panes]).only_if(no_way_to_go).repeats(),
     action("pane.focus.left", "Focus Pane Left", Category::Pane, "go select", |w, _, _, cx| w.focus_toward(Left, true, cx)).needs(&[Panes]).repeats(),
     action("pane.focus.right", "Focus Pane Right", Category::Pane, "go select", |w, _, _, cx| w.focus_toward(Right, true, cx)).needs(&[Panes]).repeats(),
@@ -186,6 +196,17 @@ pub const ACTIONS: &[Action] = &[
     action("pane.go_to_directory", "Go to Directory…", Category::Pane, "cd folder new tab open path", go_to_directory).needs(&[Server, Pane]).opens_page(),
     action("pane.insert_path", "Insert Path…", Category::Pane, "file folder name write", InsertPath::open).needs(&[Server, Terminal]).opens_page(),
     action("pane.insert_file", "Insert File…", Category::Pane, "path choose attach upload", insert_file).needs(&[Terminal]),
+    action("client.quick_look", "Quick Look", Category::Pane, "preview show file image link", look::toggle).needs(&[Terminal]).asks(),
+    action("client.host.forward_port", "Forward Port…", Category::App, "tunnel localhost open web browser ssh", tunnels::forward).needs(&[Server, Pane]).only_if(tunnels::same_computer).opens_page(),
+    action("client.host.close_port_forward", "Close Port Forward…", Category::App, "tunnel stop", tunnels::close).only_if(tunnels::none_open).opens_page(),
+    action("dinorex.microphone.open", "Open Microphone…", Category::App, "sound audio record voice", sound::ask_microphone).needs(&[Server, Session]).only_if(sound::no_microphone),
+    action("dinorex.microphone.close", "Close Microphone", Category::App, "sound audio mute stop", sound::close_microphone).only_if(sound::microphone_closed),
+    action("dinorex.speaker.open", "Open Speaker", Category::App, "sound audio play listen", sound::open_speaker).needs(&[Server, Session]).only_if(sound::no_speaker),
+    action("dinorex.speaker.close", "Close Speaker", Category::App, "sound audio mute stop", sound::close_speaker).only_if(sound::speaker_closed),
+    action("dinorex.file.open", "Open File…", Category::Pane, "folder viewer browser path show", files::open).needs(&[Server, Pane]).opens_page(),
+    action("dinorex.file.download", "Download File…", Category::Pane, "copy save folder", files::download).needs(&[Server, Pane]).only_if(files::same_computer).opens_page(),
+    action("dinorex.file.upload", "Upload Files…", Category::Pane, "copy send folder", files::upload).needs(&[Server, Pane]).only_if(files::same_computer),
+    action("dinorex.transfers.show", "Transfers…", Category::Pane, "copy upload download progress cancel stop", |w, _, window, cx| files::show_transfers(w, window, cx)).only_if(files::nothing_moves).opens_page(),
     action("pane.resize", "Resize Pane", Category::Pane, "divider larger smaller wider taller", resize).takes(&[SIDE, may_have("amount", Kind::Size)]).needs(&[Server, Panes, NoZoom]).only_if(no_divider).repeats(),
     action("pane.balance", "Balance Splits", Category::Pane, "even equal size", |w, _, _, cx| w.balance(cx)).needs(&[Server, Panes, NoZoom]),
     action("pane.zoom", "Zoom Pane", Category::Pane, "maximize fill restore", |w, _, _, cx| w.with_pane(cx, Workspace::toggle_zoom)).needs(&[Server, Panes]),
@@ -207,6 +228,9 @@ pub const ACTIONS: &[Action] = &[
     action("client.scroll.bottom", "Scroll to Bottom", Category::Pane, "history end last newest", |w, _, window, cx| to_terminal(w, &term::ScrollToBottom, window, cx)).needs(&[Terminal]),
     // About the link of the menu over the text.
     action("dinorex.link.open", "Open Link", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::OpenLink, window, cx)).needs(&[Terminal]).menu_only(),
+    action("dinorex.link.look", "Quick Look", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::PreviewLink, window, cx)).needs(&[Terminal]).menu_only(),
+    action("dinorex.link.open_in_pane", "Open in Pane", Category::Pane, "", |w, _, _, cx| files::link_in_pane(w, cx)).needs(&[Terminal]).menu_only(),
+    action("dinorex.link.download", "Download", Category::Pane, "", |w, _, _, cx| files::download_link(w, cx)).needs(&[Terminal]).only_if(files::same_computer).menu_only(),
     action("dinorex.link.copy", "Copy Link", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::CopyLink, window, cx)).needs(&[Terminal]).menu_only(),
     action("dinorex.link.reveal", "Show in File Manager", Category::Pane, "", |w, _, window, cx| to_terminal(w, &term::RevealLink, window, cx)).needs(&[Terminal]).menu_only(),
 

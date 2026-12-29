@@ -1,26 +1,15 @@
 //! Links under the pointer.
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use dinorex_term::{Frame, Link, Position, Target};
-use gpui::{AppContext, ClipboardItem, Context};
+use dinorex_term::{Files, Frame, Link, Position, Target};
+use gpui::{AppContext, ClipboardItem, Context, Window};
 
 use crate::drawing::LinkCells;
 use crate::prompt::Prompt;
 use crate::runnable::could_run;
 use crate::view::{TerminalEvent, TerminalView};
-
-/// Programs that show the files of another machine.
-const ELSEWHERE: [&str; 7] = [
-    "ssh",
-    "mosh-client",
-    "telnet",
-    "docker",
-    "podman",
-    "kubectl",
-    "nc",
-];
 
 #[derive(Default)]
 pub struct Links {
@@ -111,14 +100,20 @@ impl Links {
 impl TerminalView {
     /// Looks for a link without blocking the window.
     pub(crate) fn find_link(
-        &self,
+        &mut self,
         at: Position,
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Self, Option<Link>, &mut Context<Self>) + 'static,
     ) {
         let spot = self.terminal.spot(at);
-        let folder = self.folder();
-        let search = cx.background_spawn(async move { spot.await?.link(folder.as_deref()) });
+        let files = self.files();
+        let search = cx.background_spawn(async move {
+            let spot = spot.await?;
+            match files {
+                Some(files) => files.look(|files| spot.link(Some(files))),
+                None => spot.link(None),
+            }
+        });
         cx.spawn(async move |view, cx| {
             let link = search.await;
             let _ = view.update(cx, |view, cx| done(view, link, cx));
@@ -126,24 +121,31 @@ impl TerminalView {
         .detach();
     }
 
-    /// Where the names of files start. `None` when they are not on this machine.
-    fn folder(&self) -> Option<Arc<Path>> {
-        let state = self.rex.state();
-        let status = state.blocks.get(&self.block);
-        let process = status.and_then(|status| status.process.as_ref());
-        if process.is_some_and(|process| ELSEWHERE.contains(&process.name.as_str())) {
-            return None;
-        }
-        // Not every shell says its folder, but the server knows the one of the program.
-        let of_process = || process.and_then(|process| process.cwd.as_deref());
-        self.frame
-            .folder
-            .clone()
-            .or_else(|| of_process().map(|folder| Path::new(folder).into()))
+    /// Finds every link on screen, for [`TerminalEvent::Preview`]. The first one to show is the
+    /// one under the pointer.
+    pub fn preview_links(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let (spots, files) = (self.terminal.spots(), self.files());
+        let search = cx.background_spawn(async move {
+            let spots = spots.await;
+            let links = |files: Option<&Files>| {
+                let links = spots.iter().map(|spot| spot.links(files));
+                links.flatten().collect::<Vec<_>>()
+            };
+            match files {
+                Some(files) => files.look(|files| links(Some(files))),
+                None => links(None),
+            }
+        });
+        let at = self.position(window.mouse_position());
+        cx.spawn(async move |view, cx| {
+            let links = search.await;
+            let _ = view.update(cx, |_, cx| cx.emit(preview(links, at)));
+        })
+        .detach();
     }
 
     /// Shows the link here once it is found.
-    pub(crate) fn look_for_link(&self, at: Position, cx: &mut Context<Self>) {
+    pub(crate) fn look_for_link(&mut self, at: Position, cx: &mut Context<Self>) {
         let seen = self.links.seen.clone();
         self.find_link(at, cx, move |view, link, cx| {
             view.links.found(at, &seen, link);
@@ -152,18 +154,29 @@ impl TerminalView {
     }
 
     /// Opens the link that was pressed, if it is the one under the pointer now.
-    pub(crate) fn release_link(&mut self, at: Position, cx: &mut Context<Self>) {
+    pub(crate) fn release_link(&mut self, at: Position, preview: bool, cx: &mut Context<Self>) {
         let Some(pressed) = self.links.pressed.take() else {
             return;
         };
         self.find_link(at, cx, move |view, link, cx| {
-            if let Some(link) = link.filter(|link| link.target == pressed.target) {
-                view.follow_link(link, cx);
+            match link.filter(|link| link.target == pressed.target) {
+                Some(link) if preview => cx.emit(TerminalEvent::Preview(vec![link.target], 0)),
+                Some(link) => view.follow_link(link, cx),
+                None => {}
             }
         });
     }
 
     fn follow_link(&mut self, link: Link, cx: &mut Context<Self>) {
+        match &link.target {
+            Target::File { path, .. } if self.is_elsewhere() => {
+                cx.emit(TerminalEvent::OpenElsewhere(path.clone()))
+            }
+            _ => self.follow_local(link, cx),
+        }
+    }
+
+    fn follow_local(&mut self, link: Link, cx: &mut Context<Self>) {
         let Target::File { path, .. } = &link.target else {
             return self.open_or_ask(link, false, cx);
         };
@@ -190,6 +203,32 @@ impl TerminalView {
         }
     }
 
+    /// Opens a file of this computer, after a question if it could run.
+    pub fn open_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let link = Link {
+            text: path.to_string_lossy().into_owned(),
+            target: Target::File {
+                path,
+                line: None,
+                column: None,
+            },
+            spans: Vec::new(),
+        };
+        self.follow_local(link, cx);
+    }
+
+    /// Previews the link of the last [`TerminalEvent::Menu`].
+    pub fn preview_link(&mut self, cx: &mut Context<Self>) {
+        if let Some(link) = &self.links.menu {
+            cx.emit(TerminalEvent::Preview(vec![link.target.clone()], 0));
+        }
+    }
+
+    /// The link of the last [`TerminalEvent::Menu`].
+    pub fn menu_link(&self) -> Option<&Target> {
+        Some(&self.links.menu.as_ref()?.target)
+    }
+
     /// Copies the link of the last [`TerminalEvent::Menu`].
     pub fn copy_link(&mut self, cx: &mut Context<Self>) {
         if let Some(link) = &self.links.menu {
@@ -211,6 +250,30 @@ impl TerminalView {
             self.follow_link(link, cx);
         }
     }
+}
+
+fn preview(links: Vec<Link>, at: Option<Position>) -> TerminalEvent {
+    let is_under = |link: &Link| {
+        let mut spans = link.spans.iter();
+        at.map(cell).is_some_and(|(column, row)| {
+            spans.any(|span| {
+                let columns = i64::from(span.columns.start)..i64::from(span.columns.end);
+                i64::from(span.row) == row && columns.contains(&column)
+            })
+        })
+    };
+    let wanted = links.iter().find(|link| is_under(link));
+    let wanted = wanted.map(|link| link.target.clone());
+    let mut targets: Vec<Target> = Vec::new();
+    for link in links {
+        if !targets.contains(&link.target) {
+            targets.push(link.target);
+        }
+    }
+    let first = targets
+        .iter()
+        .position(|target| Some(target) == wanted.as_ref());
+    TerminalEvent::Preview(targets, first.unwrap_or(0))
 }
 
 pub fn target_text(target: &Target) -> String {

@@ -124,7 +124,7 @@ impl Workspace {
     }
 
     pub fn hint(&self, cx: &App) -> Option<Hint> {
-        let keymap = keymap::get(cx).keymap();
+        let keymap = &self.keymap_here(false, cx);
         let keys = self.keys();
         let pressed = keys.pending();
         if self.hints.sequence != Shown::Nothing {

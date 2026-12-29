@@ -170,9 +170,9 @@ impl Workspace {
         }));
     }
 
-    /// Whether a question before closing is on screen, or may come in a moment.
+    /// Whether a question that only the user answers is on screen, or may come in a moment.
     pub fn is_asking(&self) -> bool {
-        self.asking.is_some() || self.close_card().is_some()
+        self.asking.is_some() || self.close_card().is_some() || self.is_asking_microphone()
     }
 
     /// The questions of scripts have waited for the one before closing.
@@ -186,7 +186,7 @@ impl Workspace {
         if self.asking.take().is_some() {
             self.show_questions(cx);
         }
-        if self.close_card().is_some() {
+        if self.close_card().is_some() || self.is_asking_microphone() || self.is_looking() {
             let target = self.target.take();
             self.close_popup(window, cx);
             self.target = target;

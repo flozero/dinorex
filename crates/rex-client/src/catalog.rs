@@ -274,8 +274,13 @@ impl Creator {
                 let keys = self.api.keys.iter();
                 let keys = keys.filter(|key| key.action == method && key.args == action.args);
                 let name = action.name.as_ref().unwrap_or(&method);
+                let name = format!("{}.{name}", self.name);
+                // The server can write the one of the method in both places.
+                if catalog.actions.iter().any(|other| other.name == name) {
+                    continue;
+                }
                 catalog.actions.push(BlockAction {
-                    name: format!("{}.{name}", self.name),
+                    name,
                     creator: self.name.clone(),
                     keys: keys.map(|key| key.key.clone()).collect(),
                     title: action.title,
@@ -313,7 +318,7 @@ mod tests {
                 "methods": {
                     "read": {"description": "For programs"},
                     "down": {"action": {"title": "Down", "repeats": true},
-                             "actions": [{"name": "far", "title": "Far", "args": {"by": 9}}]}},
+                             "actions": [{"name": "down", "title": "Down"}, {"name": "far", "title": "Far", "args": {"by": 9}}]}},
                 "keys": [{"key": "j", "action": "down", "title": ""},
                          {"key": "J", "action": "down", "args": {"by": 9}, "title": ""}]}}]}));
         let notes = catalog.block_type("com.example.notes.list").unwrap();

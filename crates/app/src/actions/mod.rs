@@ -297,8 +297,14 @@ pub struct RunCall(pub Call);
 
 /// The main shortcut of an action, as people read it.
 pub fn shortcut(call: impl Into<Call>, cx: &App) -> Option<SharedString> {
-    let keys = keymap::get(cx).keymap().shortcut(&call.into())?;
-    Some(keys.into())
+    let (call, shortcuts) = (call.into(), keymap::get(cx));
+    if let Some(keys) = shortcuts.keymap().shortcut(&call) {
+        return Some(keys.into());
+    }
+    let action = shortcuts.server_action(&call.name)?;
+    let key = action.block_keys().next()?;
+    let is_plain = call.args.is_empty();
+    is_plain.then(|| keymap::readable_keys(&[key]).into())
 }
 
 /// What the server knows of our actions.

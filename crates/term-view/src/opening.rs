@@ -126,13 +126,16 @@ impl TerminalView {
     }
 
     pub(crate) fn has_failed(&self) -> bool {
-        matches!(self.opening.cover(), Cover::Error { .. }) && !self.is_closing()
+        matches!(self.opening.cover(), Cover::Error { .. }) && !self.cannot_open()
     }
 
-    /// The block is gone, and the pane goes with it.
-    fn is_closing(&self) -> bool {
+    /// The block is gone and the pane goes with it, or the server says why it does not run and
+    /// the pane shows that.
+    fn cannot_open(&self) -> bool {
         let state = self.rex.state();
-        state.is_connected() && state.session_of(&self.block).is_none()
+        let session = state.session_of(&self.block);
+        let block = session.and_then(|session| session.block(&self.block));
+        state.is_connected() && block.is_none_or(|block| block.availability.is_some())
     }
 
     pub(crate) fn render_opening(
@@ -143,7 +146,7 @@ impl TerminalView {
         let theme = Theme::get(cx);
         let content = match self.opening.cover() {
             Cover::Nothing => return None,
-            Cover::Error { .. } if self.is_closing() => return None,
+            _ if self.cannot_open() => return None,
             Cover::Quiet => {
                 let color = theme.palette.content_secondary;
                 div()
@@ -153,7 +156,7 @@ impl TerminalView {
                     .text_role(TextRole::Row)
                     .text_color(color)
                     .child(working("opening", None, color))
-                    .child("Opening terminal…")
+                    .child("Opening…")
                     .into_any_element()
             }
             Cover::Error { title, reason } => {

@@ -61,7 +61,7 @@ impl Core {
             title,
             tiles: blocks
                 .iter()
-                .map(|block| titles::tile(block, status(block)))
+                .map(|block| titles::tile(block, status(block), &self.state.catalog))
                 .collect(),
             badge: None,
             activity: Activity::None,
@@ -87,13 +87,14 @@ impl Core {
     pub fn block_title(&self, block: &Block) -> Title {
         let empty = BlockStatus::default();
         let status = self.state.blocks.get(&block.id).map_or(&empty, |s| &**s);
-        titles::title(block, status, &self.shell_titles, &self.home)
+        let catalog = &self.state.catalog;
+        titles::title(block, status, catalog, &self.shell_titles, &self.home)
     }
 
     pub fn block_tile(&self, block: &Block) -> Tile {
         let empty = BlockStatus::default();
         let status = self.state.blocks.get(&block.id).map_or(&empty, |s| &**s);
-        titles::tile(block, status)
+        titles::tile(block, status, &self.state.catalog)
     }
 }
 

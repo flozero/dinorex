@@ -1,4 +1,5 @@
-//! What a pane shows under its header: the terminal of its block.
+//! What a pane shows under its header: the terminal of its block, or a screen of ours for the
+//! blocks that need one.
 //!
 //! - [`PaneContent`] is made once in the life of a pane. It stays while the pane moves, is zoomed,
 //!   or closes, and while another tab is on screen.
@@ -9,15 +10,18 @@
 //! - [`PaneState`] says the rest.
 //! - The press that gives the focus to a pane never arrives here, but the release after it does.
 
-use crate::core::Core;
+use crate::core::{Core, kinds};
+use crate::files::{self, Place};
+use crate::server_view::message;
+use crate::welcome::Welcome;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::{Target, TerminalEvent, TerminalView};
-use dinorex_ui::{Notice, NoticeKind};
+use dinorex_ui::{Icon, Notice, NoticeKind};
 use gpui::{
-    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Subscription, Window, div,
-    prelude::*,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Pixels, Point, Subscription,
+    Window, div, prelude::*,
 };
-use rex_client::{BlockId, SessionId, Update};
+use rex_client::{BlockId, Needs, SessionId, Update};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneState {
@@ -35,9 +39,17 @@ pub struct PaneState {
 pub struct PaneContent {
     workspace: Entity<Workspace>,
     state: PaneState,
-    /// `None` only when the connection is closed for good.
-    terminal: Option<Entity<TerminalView>>,
-    _terminal_events: Option<Subscription>,
+    shown: Shown,
+}
+
+enum Shown {
+    Terminal {
+        view: Entity<TerminalView>,
+        _events: Subscription,
+    },
+    Welcome(Entity<Welcome>),
+    /// Why there is nothing to see.
+    Nothing(&'static str),
 }
 
 impl PaneContent {
@@ -52,8 +64,7 @@ impl PaneContent {
         let mut this = Self {
             workspace,
             state,
-            terminal: None,
-            _terminal_events: None,
+            shown: Shown::Nothing(""),
         };
         this.open(window, cx);
         this
@@ -78,33 +89,87 @@ impl PaneContent {
 
     /// Where the keys go when the pane has the focus.
     pub fn focus_handle(&self, cx: &App) -> Option<FocusHandle> {
-        Some(self.terminal.as_ref()?.focus_handle(cx))
+        match &self.shown {
+            Shown::Terminal { view, .. } => Some(view.focus_handle(cx)),
+            Shown::Welcome(welcome) => Some(welcome.focus_handle(cx)),
+            Shown::Nothing(_) => None,
+        }
+    }
+
+    fn terminal(&self) -> Option<&Entity<TerminalView>> {
+        match &self.shown {
+            Shown::Terminal { view, .. } => Some(view),
+            Shown::Welcome(_) | Shown::Nothing(_) => None,
+        }
     }
 
     /// The mouse is doing something else now.
     pub fn let_go(&self, cx: &mut Context<Self>) {
-        if let Some(terminal) = &self.terminal {
+        if let Some(terminal) = self.terminal() {
             terminal.update(cx, |terminal, _| terminal.let_go());
         }
     }
 
-    /// Another program has dropped this on the pane.
-    pub fn drop_item(&self, item: ClipboardItem, cx: &mut Context<Self>) {
-        if let Some(terminal) = &self.terminal {
-            terminal.update(cx, |terminal, cx| terminal.drop_item(item, cx));
+    /// This was dropped on the pane, there in the window.
+    pub fn drop_item(&self, item: ClipboardItem, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(terminal) = self.terminal() else {
+            return;
+        };
+        let item = self.workspace.read(cx).item_for(&self.place(), item, cx);
+        terminal.update(cx, |terminal, cx| terminal.drop_item(item, Some(at), cx));
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            session: self.state.session.clone(),
+            block: self.state.block.clone(),
+        }
+    }
+
+    fn is_welcome(&self, cx: &App) -> bool {
+        let state = self.workspace.read(cx).core().read(cx).state();
+        let session = state.session(&self.state.session);
+        let block = session.and_then(|session| session.block(&self.state.block));
+        block.is_some_and(|block| kinds::needs(block, &state.catalog) == Needs::Welcome)
+    }
+
+    /// Why this block has nothing to show in a pane.
+    fn no_window(&self, cx: &App) -> Option<&'static str> {
+        let state = self.workspace.read(cx).core().read(cx).state();
+        let session = state.session(&self.state.session)?;
+        let block = session.block(&self.state.block)?;
+        match kinds::needs(block, &state.catalog) {
+            Needs::Terminal | Needs::Welcome => None,
+            Needs::Unknown => Some("dinorex cannot show this type of block yet."),
+            Needs::Files => Some("This block copies files. It has nothing to show."),
+            Needs::Tunnel => Some("This block forwards a port. It has nothing to show."),
+            Needs::Microphone | Needs::Speaker => {
+                Some("This block carries sound. It has nothing to show.")
+            }
         }
     }
 
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(why) = self.no_window(cx) {
+            self.shown = Shown::Nothing(why);
+            return;
+        }
+        if self.is_welcome(cx) {
+            let (workspace, place) = (self.workspace.clone(), self.place());
+            self.shown = Shown::Welcome(cx.new(|cx| Welcome::new(workspace, place, cx)));
+            return;
+        }
         let rex = self.workspace.read(cx).core().read(cx).rex().clone();
         let PaneState { session, block, .. } = &self.state;
         match TerminalView::open(&rex, session, block, window, cx) {
             Ok(terminal) => {
                 let events = cx.subscribe_in(&terminal, window, Self::terminal_event);
-                self._terminal_events = Some(events);
                 self.workspace
                     .update(cx, |workspace, cx| workspace.add_terminal(&terminal, cx));
-                self.terminal = Some(terminal);
+                self.shown = Shown::Terminal {
+                    view: terminal,
+                    _events: events,
+                };
                 self.tell_terminal(window, cx);
             }
             Err(error) => crate::failure::tell(&error, cx),
@@ -112,7 +177,7 @@ impl PaneContent {
     }
 
     fn tell_terminal(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(terminal) = &self.terminal else {
+        let Some(terminal) = self.terminal() else {
             return;
         };
         terminal.update(cx, |terminal, cx| {
@@ -124,10 +189,18 @@ impl PaneContent {
     }
 
     fn receive(&mut self, _: Entity<Core>, update: &Update, cx: &mut Context<Self>) {
-        if let (Update::Block { block, event, .. }, Some(terminal)) = (update, &self.terminal)
-            && *block == self.state.block
-        {
-            terminal.update(cx, |terminal, cx| terminal.block_event(event, cx));
+        let Update::Block { block, event, .. } = update else {
+            return;
+        };
+        if *block != self.state.block {
+            return;
+        }
+        match &self.shown {
+            Shown::Terminal { view, .. } => view.update(cx, |view, cx| view.block_event(event, cx)),
+            Shown::Welcome(welcome) => {
+                welcome.update(cx, |welcome, cx| welcome.block_event(event, cx))
+            }
+            Shown::Nothing(_) => {}
         }
     }
 
@@ -139,8 +212,35 @@ impl PaneContent {
         cx: &mut Context<Self>,
     ) {
         match event {
-            TerminalEvent::Open(Target::Address(address)) => cx.open_url(address),
+            TerminalEvent::Open(Target::Address(address)) => {
+                let place = self.place();
+                self.workspace.update(cx, |workspace, cx| {
+                    workspace.open_address(&place, address, cx)
+                });
+            }
             TerminalEvent::Open(Target::File { path, .. }) => cx.open_with_system(path),
+            TerminalEvent::OpenElsewhere(path) => {
+                let place = self.place();
+                self.workspace
+                    .update(cx, |workspace, cx| workspace.open_in_app(&place, path, cx));
+            }
+            TerminalEvent::Preview(links, first) => {
+                let (place, links) = (self.place(), links.clone());
+                self.workspace.update(cx, |workspace, cx| {
+                    workspace.look(place, links, *first, window, cx)
+                });
+            }
+            TerminalEvent::Sending(sending) => {
+                let title = files::title("Sending", sending.count, sending.first.as_deref());
+                let (block, control) = (self.state.block.clone(), sending.control.clone());
+                files::follow(title, Some(block), control, cx);
+            }
+            TerminalEvent::DragOut(items) => {
+                let (place, items) = (self.place(), items.clone());
+                self.workspace.update(cx, |workspace, cx| {
+                    workspace.drag_out(place, items, window, cx)
+                });
+            }
             TerminalEvent::Menu { position, link } => {
                 let named = Named::Pane(self.state.session.clone(), self.state.block.clone());
                 self.workspace.update(cx, |workspace, cx| {
@@ -167,7 +267,9 @@ impl PaneContent {
                     workspace.copy_mode_character(*character, window, cx)
                 });
             }
-            TerminalEvent::PasteFailed(error) => crate::failure::tell(error, cx),
+            TerminalEvent::PasteFailed(error) => {
+                crate::failure::tell_copy("Nothing Arrived", error, cx)
+            }
             // Titles, bells and ends of programs are in the state of the core.
             _ => {}
         }
@@ -175,7 +277,15 @@ impl PaneContent {
 }
 
 impl Render for PaneContent {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().children(self.terminal.clone())
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let place = div().size_full();
+        match &self.shown {
+            Shown::Terminal { view, .. } => place.child(view.clone()),
+            Shown::Welcome(welcome) => place.child(welcome.clone()),
+            Shown::Nothing("") => place,
+            Shown::Nothing(why) => {
+                place.child(message(Icon::Package, "Nothing to Show", (*why).into(), cx))
+            }
+        }
     }
 }

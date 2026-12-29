@@ -201,8 +201,10 @@ struct Example {
 
 impl Example {
     fn new(view: Entity<TerminalView>, stats: bool, cx: &mut Context<Self>) -> Self {
-        cx.subscribe(&view, |_, _, event: &TerminalEvent, _| {
-            eprintln!("{event:?}")
+        cx.subscribe(&view, |_, _, event: &TerminalEvent, _| match event {
+            TerminalEvent::Open(target) => eprintln!("open {target:?}"),
+            TerminalEvent::PasteFailed(error) => eprintln!("nothing pasted: {error}"),
+            _ => {}
         })
         .detach();
         Example {

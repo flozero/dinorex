@@ -46,6 +46,11 @@ impl NoticeQueue {
         self.stack.last()
     }
 
+    pub fn has_topic(&self, topic: &str) -> bool {
+        let mut waiting = self.stack.iter();
+        waiting.any(|waiting| waiting.notice.topic == Some(topic))
+    }
+
     /// Puts a notice in front. One about the same topic changes where it is, and comes in front
     /// too unless it only tells how far a work is.
     pub fn push(&mut self, notice: Notice, duration: Option<Duration>, now: Instant) {

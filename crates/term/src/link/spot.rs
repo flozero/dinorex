@@ -1,13 +1,12 @@
 //! Reads the text around a cell.
 
 use std::ops::Range;
-use std::path::Path;
 
 use ghostty_vt::screen::{CellWide, GridRef};
 use ghostty_vt::terminal::{Point, PointCoordinate, PointSpace};
 use ghostty_vt::{Error, Terminal};
 
-use super::{Link, Span, Target, file, web};
+use super::{Files, Link, Span, Target, file, web};
 use crate::Result;
 use crate::selection::{Position, cell_at};
 
@@ -43,28 +42,95 @@ struct Marked {
 }
 
 impl Spot {
-    /// The link here, if any. `folder` is where the names of files start: the folder of the shell.
-    /// Give `None` when the program shows the files of another machine or a container: then only
-    /// addresses are links.
-    pub fn link(&self, folder: Option<&Path>) -> Option<Link> {
+    /// The link here, if any. Give `None` when the program shows the files of a machine that
+    /// cannot be asked, or of a container: then only addresses are links.
+    pub fn link(&self, files: Option<&Files>) -> Option<Link> {
         if let Some(marked) = &self.marked {
             return Some(Link {
-                target: Target::of_address(&marked.address, folder)?,
+                target: Target::of_address(&marked.address, files)?,
                 text: marked.text.clone(),
                 spans: marked.spans.clone(),
             });
         }
         if let Some(range) = web::find(&self.text, self.at) {
             let address: String = self.text[range.clone()].iter().collect();
-            return Some(self.build(range, Target::of_address(&address, folder)?));
+            return Some(self.build(range, Target::of_address(&address, files)?));
         }
-        let found = file::find(&self.text, self.at, folder?)?;
+        let found = file::find(&self.text, self.at, files?)?;
         Some(self.build(found.range, found.target))
+    }
+
+    /// The links in the whole line, from left to right.
+    pub fn links(&self, files: Option<&Files>) -> Vec<Link> {
+        if self.marked.is_some() {
+            return self.link(files).into_iter().collect();
+        }
+        let mut spot = self.clone();
+        let mut links = Vec::new();
+        spot.at = 0;
+        while spot.at < spot.text.len() {
+            // The start of each word is enough: a link has no space before its first character.
+            let starts = spot.at == 0 || !is_part_of_word(spot.text[spot.at - 1]);
+            if !starts || !is_part_of_word(spot.text[spot.at]) {
+                spot.at += 1;
+                continue;
+            }
+            match spot.link(files) {
+                Some(link) => {
+                    let last = link.spans.last().map(|span| (span.row, span.columns.end));
+                    spot.at += 1;
+                    while spot.at < spot.cells.len()
+                        && last > Some((spot.cells[spot.at].row, spot.cells[spot.at].column))
+                    {
+                        spot.at += 1;
+                    }
+                    links.push(link);
+                }
+                None => spot.at += 1,
+            }
+        }
+        links
     }
 
     /// The cells of the address here, of any kind.
     pub(crate) fn address_spans(&self) -> Option<Vec<Span>> {
         Some(self.spans(web::find(&self.text, self.at)?))
+    }
+
+    /// One spot for each line on screen, and one for each link that a program put there.
+    pub(crate) fn read_all(terminal: &Terminal) -> Result<Vec<Self>> {
+        let mut spots: Vec<Spot> = Vec::new();
+        let grid = Grid::new(terminal)?;
+        let mut knows_line = false;
+        for row in 0..grid.rows {
+            knows_line &= grid.at(row, 0)?.row()?.is_wrap_continuation()?;
+            let mut last_address = None;
+            for column in 0..grid.columns {
+                let address = address_of(&grid.at(row, column)?)?;
+                let is_new = match address {
+                    Some(_) => address != last_address,
+                    None => !std::mem::replace(&mut knows_line, true),
+                };
+                last_address = address;
+                if !is_new {
+                    continue;
+                }
+                let at = Position {
+                    x: f64::from(column) + 0.5,
+                    y: f64::from(row) + 0.5,
+                };
+                let Some(spot) = Self::read(terminal, at, 0.0)? else {
+                    continue;
+                };
+                // A link over several rows was met on its first one.
+                let is_known =
+                    spot.marked.is_some() && spots.iter().any(|other| other.marked == spot.marked);
+                if !is_known {
+                    spots.push(spot);
+                }
+            }
+        }
+        Ok(spots)
     }
 
     fn build(&self, range: Range<usize>, target: Target) -> Link {
@@ -241,6 +307,10 @@ impl<'a> Grid<'a> {
         }
         Ok(spans)
     }
+}
+
+fn is_part_of_word(character: char) -> bool {
+    character.is_alphanumeric() || "/~._-".contains(character)
 }
 
 /// The address that the program put on a cell.

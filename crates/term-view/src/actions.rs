@@ -21,6 +21,8 @@ actions!(
         CopyLink,
         /// Shows its file in the file manager.
         RevealLink,
+        /// Shows it without opening it.
+        PreviewLink,
         ScrollPageUp,
         ScrollPageDown,
         ScrollToTop,

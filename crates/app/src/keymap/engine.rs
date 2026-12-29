@@ -251,6 +251,8 @@ impl Keys {
             Found::Run(binding) if binding.action == SHOW_HINTS => {
                 return Some(Step::Run(Box::new(binding.clone())));
             }
+            // The block knows its keys, and what they do when it has a field open.
+            Found::Run(binding) if self.pending.is_empty() && binding.is_for_block() => Step::Pass,
             Found::Run(binding) => Step::Run(Box::new(binding.clone())),
             Found::Busy => Step::Ignore,
         };
@@ -471,6 +473,21 @@ mod tests {
             test.all("alt+w ctrl+b x x"),
             ["ignore", "wait", "ignore", "pass"]
         );
+    }
+
+    #[test]
+    fn a_block_gets_the_keys_of_its_actions() {
+        let mut test = with(&[("n", "x.y"), ("ctrl+x>h", "x.z"), ("n", "a")]);
+        for binding in &mut test.keymap.bindings[..2] {
+            binding.block_type = Some("x".to_owned());
+        }
+        assert_eq!(test.press("n"), "pass");
+        // It only knows single keys.
+        assert_eq!(test.all("ctrl+x h"), ["wait", "x.z"]);
+        let in_shell = test.keymap.for_pane(Some("shell")).unwrap();
+        assert_eq!(in_shell.bindings.len(), 1);
+        test.keymap = in_shell;
+        assert_eq!(test.press("n"), "a");
     }
 
     #[test]

@@ -3,10 +3,11 @@
 use crate::actions::shortcut;
 use crate::core::Title;
 use crate::drag::{Carried, drag};
+use crate::files::{copies, show_transfers};
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::{
     Icon, IconButton, Metrics, Motion, Settings, TextRole, Theme, Tile, Tooltip, Typography,
-    fading_text, icon_button,
+    fading_text, icon_button, working,
 };
 use gpui::{
     AnyElement, App, Context, Entity, MouseButton, MouseDownEvent, Pixels, SharedString, Window,
@@ -17,6 +18,7 @@ use rex_client::{BlockId, SessionId, Toward};
 
 const TITLE_HEIGHT: Pixels = px(22.);
 const ICON: Pixels = px(14.);
+const BUTTON: Pixels = px(22.);
 
 /// What the header shows. It draws again only when this changes.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,7 +43,16 @@ pub struct PaneHeader {
 }
 
 impl PaneHeader {
-    pub fn new(workspace: Entity<Workspace>, look: Look) -> Self {
+    pub fn new(workspace: Entity<Workspace>, look: Look, cx: &mut Context<Self>) -> Self {
+        let mut shown = None;
+        cx.observe(&copies(cx).clone(), move |this: &mut Self, copies, cx| {
+            let percent = copies.read(cx).percent_for(&this.look.block);
+            if percent != shown {
+                shown = percent;
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             workspace,
             look,
@@ -144,6 +155,27 @@ impl PaneHeader {
         ]
     }
 
+    /// How far the files of this pane are. A click shows them all.
+    fn copies(&self, cx: &App) -> Option<AnyElement> {
+        let percent = copies(cx).read(cx).percent_for(&self.look.block)?;
+        let workspace = self.workspace.clone();
+        let color = Theme::get(cx).palette.content_secondary;
+        let button = div()
+            .id("copies")
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(BUTTON)
+            .mr(px(2.))
+            .child(working("progress", Some(percent), color))
+            .tooltip(Tooltip::new("Transfers").build())
+            .on_click(move |_, window, cx| {
+                workspace.update(cx, |workspace, cx| show_transfers(workspace, window, cx))
+            });
+        Some(button.into_any_element())
+    }
+
     /// The icon and the title, on a pill while the pointer is over them.
     fn title(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let palette = Theme::get(cx).palette.clone();
@@ -222,6 +254,7 @@ impl Render for PaneHeader {
             .text_color(Theme::get(cx).palette.content)
             .child(self.title(window, cx))
             .child(div().flex_1())
+            .children(self.copies(cx))
             .child(
                 div()
                     .flex()
@@ -232,7 +265,7 @@ impl Render for PaneHeader {
                     .children(self.buttons(cx))
                     // The button that closes is the last one.
                     .children(asked.map(|target| {
-                        let place = div().absolute().right_0().size(px(22.));
+                        let place = div().absolute().right_0().size(BUTTON);
                         place.child(target.mark())
                     })),
             )

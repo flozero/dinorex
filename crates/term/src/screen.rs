@@ -325,6 +325,11 @@ impl Screen {
         Spot::read(&self.terminal, at, self.shift())
     }
 
+    /// The text of each line on screen, to look for all its links.
+    pub fn spots(&self) -> Result<Vec<Spot>> {
+        Spot::read_all(&self.terminal)
+    }
+
     /// Two presses on a web address select all of it, not a word of it.
     fn select_address(&mut self, at: Position) -> Result<()> {
         let Some(spans) = self.spot(at)?.and_then(|spot| spot.address_spans()) else {

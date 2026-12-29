@@ -2,9 +2,11 @@
 
 use super::{ActionKeys, Choice, Content, SettingPage, Then, arguments, go_to};
 use crate::actions::{self, Action, Call};
+use crate::core::kinds;
 use crate::keymap::{self, ServerAction};
+use crate::remote;
 use crate::workspace::Workspace;
-use dinorex_ui::picker::{Item, Page, Section};
+use dinorex_ui::picker::{Heading, Item, Page, Section};
 use dinorex_ui::settings::list::{Control, Setting, section_of};
 use dinorex_ui::{Icon, Settings};
 use gpui::{App, Context, SharedString};
@@ -44,12 +46,15 @@ impl Content for Commands {
             .map(|action| ours_item(action, workspace, cx))
             .collect();
         let theirs = keymap::get(cx).server_actions().iter();
-        // Those without title are for scripts.
-        let theirs = theirs.filter(|action| !action.title.is_empty());
+        // Those without title are for scripts. The ones of blocks are apart, for this pane only.
+        let is_lua =
+            |action: &&ServerAction| !action.title.is_empty() && action.block_type().is_none();
+        let theirs = theirs.filter(is_lua);
         commands.extend(theirs.map(|action| server_item(action, workspace, cx)));
 
         let sections = vec![
             Section::after_line(commands),
+            block_section(workspace, cx),
             Section::titled("Sessions", sessions(workspace, cx)),
             Section::titled("Tabs", go_to::tabs(workspace, cx)),
         ];
@@ -83,6 +88,45 @@ impl Content for Commands {
             },
             Choice::Items(_) | Choice::Text(_) => Then::Stay,
         }
+    }
+}
+
+/// What the block of the pane can do.
+fn block_section(workspace: &Workspace, cx: &App) -> Section {
+    let catalog = &workspace.core().read(cx).state().catalog;
+    let title = match workspace.current_block(cx) {
+        Some(block) => kinds::title(&block, catalog),
+        None => SharedString::default(),
+    };
+    let actions = remote::block_actions(workspace, cx);
+    let items = actions
+        .into_iter()
+        .map(|action| server_item(action, workspace, cx));
+    Section::titled(title, items.collect())
+}
+
+/// The actions of the block alone, for its menu.
+pub struct BlockActions;
+
+impl Content for BlockActions {
+    fn page(&self, workspace: &Workspace, cx: &App) -> Page {
+        let section = block_section(workspace, cx);
+        let title = match &section.heading {
+            Heading::Text(title) => title.clone(),
+            _ => SharedString::default(),
+        };
+        Page::new(
+            "block-actions",
+            "Search actions…",
+            vec![Section::new(section.items)],
+        )
+        .titled(title)
+        .action("keys", "Change Shortcut", "ctrl-enter")
+        .enter("Run")
+    }
+
+    fn choose(&mut self, choice: Choice, w: &mut Workspace, cx: &mut Context<Workspace>) -> Then {
+        Commands.choose(choice, w, cx)
     }
 }
 

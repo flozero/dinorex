@@ -234,7 +234,8 @@ fn centered() -> Div {
         .text_center()
 }
 
-fn message(icon: Icon, title: &'static str, text: SharedString, cx: &App) -> Div {
+/// Fills a pane that has nothing else to show.
+pub fn message(icon: Icon, title: &'static str, text: SharedString, cx: &App) -> Div {
     let palette = &Theme::get(cx).palette;
     centered()
         .child(icon.view(px(28.)).text_color(palette.content_tertiary))

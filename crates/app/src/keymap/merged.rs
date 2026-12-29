@@ -37,6 +37,14 @@ impl Binding {
         }
     }
 
+    /// Whether the key goes to the block, that runs its action by itself.
+    pub fn is_for_block(&self) -> bool {
+        self.block_type.is_some()
+            && self.mode.is_none()
+            && self.written.is_none()
+            && self.keys.len() == 1
+    }
+
     /// The keys that the server knows for it.
     pub fn server_keys(&self) -> &[Key] {
         self.written.as_ref().unwrap_or(&self.keys)
@@ -102,6 +110,21 @@ impl Keymap {
     /// The defaults alone.
     pub fn defaults() -> Self {
         Merged::without_server(&Own::default()).into()
+    }
+
+    /// Without the shortcuts for other types of blocks than the one of the pane. `None` when it is
+    /// the same.
+    pub fn for_pane(&self, block_type: Option<&str>) -> Option<Self> {
+        let is_here = |binding: &Binding| {
+            let wanted = binding.block_type.as_deref();
+            wanted.is_none() || wanted == block_type
+        };
+        if self.bindings.iter().all(is_here) {
+            return None;
+        }
+        let mut here = self.clone();
+        here.bindings.retain(is_here);
+        Some(here)
     }
 
     pub fn mode(&self, name: &str) -> Option<&Mode> {
