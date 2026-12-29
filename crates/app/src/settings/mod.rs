@@ -15,7 +15,9 @@
 //! is above or below them in `Screen::before` and `Screen::after`.
 
 mod agents_page;
+mod compatibility;
 mod controls;
+mod diagnostics_page;
 mod files;
 mod mistakes;
 mod nav;

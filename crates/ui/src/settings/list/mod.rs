@@ -18,6 +18,8 @@ use serde_json::Value;
 pub enum Page {
     /// About the server. It has no settings.
     Server,
+    /// Opened from Server. It has no settings.
+    Diagnostics,
     General,
     RemoteHosts,
     Interface,
@@ -40,7 +42,7 @@ pub enum Page {
 impl Page {
     /// In the order of the Mac app, with the groups of its list.
     pub const GROUPS: [&[Self]; 5] = [
-        &[Self::Server],
+        &[Self::Server, Self::Diagnostics],
         &[Self::General, Self::RemoteHosts],
         &[Self::Interface, Self::Tabs, Self::Panes, Self::Themes],
         &[
@@ -61,6 +63,7 @@ impl Page {
     /// The page that opens this one. `None` for the ones of the list.
     pub fn parent(self) -> Option<Self> {
         match self {
+            Self::Diagnostics => Some(Self::Server),
             Self::Tabs | Self::Panes => Some(Self::Interface),
             Self::Fonts => Some(Self::Terminal),
             _ => None,
@@ -69,14 +72,18 @@ impl Page {
 
     /// Whether there is something on it now.
     pub fn is_ready(self) -> bool {
-        matches!(self, Self::Server | Self::Shortcuts | Self::Integrations)
-            || settings_of(self).next().is_some()
+        let has_no_settings = matches!(
+            self,
+            Self::Server | Self::Diagnostics | Self::Shortcuts | Self::Integrations
+        );
+        has_no_settings || settings_of(self).next().is_some()
     }
 
     /// For links and scripts.
     pub fn name(self) -> &'static str {
         match self {
             Self::Server => "server",
+            Self::Diagnostics => "diagnostics",
             Self::General => "general",
             Self::RemoteHosts => "remote_hosts",
             Self::Interface => "interface",
@@ -96,6 +103,7 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Self::Server => "Server",
+            Self::Diagnostics => "Diagnostics",
             Self::General => "General",
             Self::RemoteHosts => "Remote Hosts",
             Self::Interface => "Interface",

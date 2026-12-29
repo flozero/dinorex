@@ -121,6 +121,9 @@ impl Screen {
         if page == Page::Server {
             cards.push(self.server.clone().into_any_element());
         }
+        if page == Page::Diagnostics {
+            cards.push(self.diagnostics.clone().into_any_element());
+        }
         if page == Page::Integrations {
             cards.extend(self.agents(cx));
         }
@@ -175,9 +178,11 @@ impl Screen {
         let core = self.core.clone();
         let version = setting_row("Version")
             .about(format!("dinorex {}", env!("CARGO_PKG_VERSION")))
-            .control(row_button("debug-info", "Copy Debug Info", move |_, cx| {
-                files::copy_debug_info(&core, cx)
-            }));
+            .control(row_button(
+                "debug-info",
+                "Copy Debug Info",
+                move |window, cx| files::copy_debug_info(&core, window, cx),
+            ));
         let changed = list::settings().filter(|setting| setting.is_ready());
         let changed = changed.filter(|setting| can_reset(setting, cx));
         let count = changed.count();

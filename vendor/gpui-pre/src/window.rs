@@ -1305,6 +1305,8 @@ pub struct Window {
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
     pub(crate) button_layout_observers: SingleSubscriberSet<AnyObserver>,
     active: Rc<Cell<bool>>,
+    // DINOREX: see `Window::frames`.
+    frames: Cell<u64>,
     visibility: WindowVisibility,
     pub(crate) visibility_observers:
         SingleSubscriberSet<Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool>>,
@@ -2508,6 +2510,7 @@ impl Window {
             appearance_observers: SingleSubscriberSet::new(),
             button_layout_observers: SingleSubscriberSet::new(),
             active,
+            frames: Cell::new(0),
             visibility,
             visibility_observers: SingleSubscriberSet::new(),
             hovered,
@@ -4158,6 +4161,7 @@ impl Window {
         let _foreground_turn = profiler::journal::foreground_turn();
         #[cfg(feature = "profiler")]
         let present_start = Instant::now();
+        self.frames.set(self.frames.get() + 1);
         self.platform_window.draw(&self.rendered_frame.scene);
         #[cfg(feature = "profiler")]
         self.window_profiler.record_present(
@@ -7822,6 +7826,12 @@ impl Window {
                 .dispatch_tree
                 .on_action(action_type, Rc::new(listener));
         }
+    }
+
+    // DINOREX
+    /// How many frames this window has shown since it opened.
+    pub fn frames(&self) -> u64 {
+        self.frames.get()
     }
 
     /// Read information about the GPU backing this window.

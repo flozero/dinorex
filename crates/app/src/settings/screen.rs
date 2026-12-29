@@ -1,6 +1,7 @@
 //! The panel: the list of pages, and the page.
 
 use super::controls::Fields;
+use super::diagnostics_page::DiagnosticsPage;
 use super::nav::beside;
 use super::route::{History, Route};
 use super::server_page::ServerPage;
@@ -79,6 +80,7 @@ pub struct Screen {
     question: Option<Question>,
     question_focus: FocusHandle,
     pub(super) server: Entity<ServerPage>,
+    pub(super) diagnostics: Entity<DiagnosticsPage>,
     pub(super) shortcuts: Entity<ShortcutsPage>,
     pub(super) editor: Option<Entity<ThemeEditor>>,
     /// Why an import or a file did not work.
@@ -125,6 +127,7 @@ impl Screen {
         cx.observe(&shortcuts, |_, _, cx| cx.notify()).detach();
         Self {
             server: cx.new(|cx| ServerPage::new(workspace.clone(), core.clone(), cx)),
+            diagnostics: cx.new(|_| DiagnosticsPage::new(core.clone())),
             shortcuts,
             workspace,
             core,

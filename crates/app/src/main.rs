@@ -8,6 +8,7 @@ mod blocks;
 mod calm;
 mod close_card;
 mod core;
+mod diagnostics;
 mod drag;
 mod failure;
 mod files;
