@@ -135,7 +135,7 @@ impl Reader {
         self.search = text;
         match &mut self.copy {
             Some(copy) => copy.search(&self.search),
-            None => self.live.start_search(&self.search, Start::AtNewest),
+            None => self.live.search_from_selection(&self.search),
         }
     }
 

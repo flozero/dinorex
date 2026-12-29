@@ -357,6 +357,20 @@ impl Screen {
         painter.search.set_text(&self.terminal, text, start)
     }
 
+    /// Goes to the newest match. If the text is the selected one, its match is chosen instead.
+    pub(crate) fn search_from_selection(&mut self, text: &Arc<str>) -> Result<()> {
+        self.start_search(text, Start::AtNewest)?;
+        let selected = self.selected_text()?.unwrap_or_default();
+        if !text.is_empty()
+            && selected.eq_ignore_ascii_case(text)
+            && let Some(selection) = self.terminal.selection()?
+        {
+            let mut painter = self.painter.borrow_mut();
+            painter.search.choose(&self.terminal, &selection)?;
+        }
+        Ok(())
+    }
+
     /// Goes to the next match, from a place or from the last one. It happens in
     /// [`Screen::search_more`].
     pub(crate) fn go_to_match(&self, from: Option<Place>, toward: Toward) {

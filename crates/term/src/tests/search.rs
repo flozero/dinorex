@@ -205,3 +205,20 @@ fn an_empty_text_ends_the_search() {
     assert_eq!(marks(&mut screen)[0], "");
     assert_eq!(screen.search_due(), None);
 }
+
+#[test]
+fn starts_from_the_selected_text() {
+    let mut screen = screen(&count(1, 30));
+    screen.scroll(ScrollTo::Row(5.0)).unwrap();
+    // The 7, in the second row of the view.
+    let at = |x| crate::Position { x, y: 1.5 };
+    screen
+        .press(at(0.1), Default::default(), Duration::ZERO)
+        .unwrap();
+    screen.drag(at(0.9), false).unwrap();
+    screen.search_from_selection(&"7".into()).unwrap();
+    finish(&mut screen);
+    assert_eq!(found(&mut screen), (3, Some(3)));
+    assert_eq!(marks(&mut screen)[1], "[0-1]");
+    assert_eq!(screen.frame().unwrap().scroll.top, 5.0);
+}

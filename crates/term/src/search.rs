@@ -133,6 +133,16 @@ impl Searcher {
         Ok(())
     }
 
+    /// Makes this match the current one, before the first count.
+    pub fn choose(&mut self, terminal: &Terminal, found: &Selection) -> Result<()> {
+        let ends = Place::of(terminal, &found.start())?.zip(Place::of(terminal, &found.end())?);
+        if let Some((start, end)) = ends {
+            let ends = (start.min(end), start.max(end));
+            self.current = Some(Current::new(terminal, ends)?);
+        }
+        Ok(())
+    }
+
     /// The text of the terminal changed.
     pub fn output_came(&mut self) {
         self.is_old = true;
