@@ -39,7 +39,7 @@ pub struct ServerPage {
     installed: Option<Version>,
     /// The connection that `status` is from.
     instance: Option<String>,
-    asking: Option<Task<()>>,
+    asking: Vec<Task<()>>,
 }
 
 impl ServerPage {
@@ -63,7 +63,7 @@ impl ServerPage {
             version: Version::default(),
             installed: None,
             instance: None,
-            asking: None,
+            asking: Vec::new(),
         }
     }
 
@@ -81,18 +81,28 @@ impl ServerPage {
         let is_here = core.is_same_computer();
         let installed =
             cx.background_spawn(async move { is_here.then(Version::installed).flatten() });
-        self.asking = Some(cx.spawn(async move |this, cx| {
-            let status = answer(status).await;
-            let version = answer(version).await;
-            let installed = installed.await;
+        // Each one shows as soon as it is there: the command can take long.
+        self.asking = vec![
+            self.show(answer(status), |this, status| this.status = status, cx),
+            self.show(answer(version), |this, version| this.version = version, cx),
+            self.show(installed, |this, installed| this.installed = installed, cx),
+        ];
+    }
+
+    fn show<T: 'static>(
+        &self,
+        answer: impl Future<Output = T> + 'static,
+        put: fn(&mut Self, T),
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
             // It fails when the window has closed.
             let _ = this.update(cx, |this, cx| {
-                this.status = status;
-                this.version = version;
-                this.installed = installed;
+                put(this, answer);
                 cx.notify();
             });
-        }));
+        })
     }
 
     fn state(&self, cx: &mut Context<Self>) -> AnyElement {

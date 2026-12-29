@@ -1,7 +1,11 @@
 //! Whether dinorex and the server understand each other, in words.
 
+use crate::command;
 use serde::Deserialize;
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::Duration;
+
+const LIMIT: Duration = Duration::from_secs(10);
 
 /// What a Rex says of itself. An older one can leave some of it out.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -18,8 +22,8 @@ impl Version {
     pub fn installed() -> Option<Self> {
         let mut command = Command::new("rex");
         command.args(["--autostart=false", "version", "--json"]);
-        let output = command.stdin(Stdio::null()).output().ok()?;
-        serde_json::from_slice(&output.stdout).ok()
+        let said = command::run(&mut command, LIMIT).ok()?;
+        serde_json::from_slice(&said.output).ok()
     }
 
     fn is_newer_than(&self, other: &Self) -> bool {
