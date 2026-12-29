@@ -469,6 +469,12 @@ impl PaneArea {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut layers = Vec::new();
+        // Under the window that is carried, over everything else.
+        let afloat = self.afloat.as_ref();
+        let afloat = afloat.and_then(|afloat| target.float_of(&afloat.block));
+        let level = afloat.map_or(u16::MAX, |float| target.level_of_layer(&float.id));
+        let preview = self.drop_preview(target, window, cx);
+        layers.extend(preview.map(|preview| (level, preview)));
         for frame in &frames.surfaces {
             layers.push((frame.level, self.surface(frame, tab, window, cx)));
         }
@@ -616,7 +622,6 @@ impl Render for PaneArea {
         let margin = Metrics::get(cx).pane_margin;
         area.children(layers)
             .children(self.follow_hold(cx))
-            .children(self.drop_preview(window, cx))
             .child(zone(&cx.entity()).absolute().inset(-margin))
     }
 }

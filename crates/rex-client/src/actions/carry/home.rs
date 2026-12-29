@@ -10,6 +10,7 @@ pub struct Origin {
     pub window: WindowId,
     pub next: Option<WindowId>,
     pub home: Home,
+    floats: bool,
 }
 
 pub enum Home {
@@ -30,11 +31,13 @@ impl Origin {
             window: window.id.clone(),
             next: next_window(session, &window.id),
             home: home(window, block)?,
+            floats: window.floats(block),
         })
     }
 
+    /// Whether its window has nothing else, and needs no change to be only for it.
     pub fn is_alone(&self) -> bool {
-        matches!(self.home, Home::Alone)
+        matches!(self.home, Home::Alone) && !self.floats
     }
 }
 

@@ -4,6 +4,7 @@ use super::PaneArea;
 use super::content::PaneContent;
 use super::floating::{docks, dropped_at};
 use super::layers::{place, share};
+use super::motion::Target as Placed;
 use super::surface::FloatPlace;
 use crate::drag::{self, Carried, PaneSpot, Target, Zone, drop_area, pane_spot};
 use dinorex_ui::{Metrics, Motion, Settings, Theme};
@@ -59,8 +60,7 @@ impl PaneArea {
     }
 
     /// The place that a spot of `drop_places` takes.
-    fn place_of_spot(&self, spot: &PaneSpot, gap: Pixels) -> Option<Bounds<Pixels>> {
-        let target = self.shown_tab()?.motion.as_ref()?.target();
+    fn place_of_spot(target: &Placed, spot: &PaneSpot, gap: Pixels) -> Option<Bounds<Pixels>> {
         let whole = Bounds::new(Point::default(), target.area);
         let pane = match spot {
             PaneSpot::Swap(block) | PaneSpot::Beside(block, _) => block,
@@ -120,6 +120,7 @@ impl PaneArea {
     /// The part of the area that a release would fill. It glides from one place to the next.
     pub(super) fn drop_preview(
         &self,
+        places: &Placed,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -127,7 +128,7 @@ impl PaneArea {
         let count = state.count();
         let metrics = Metrics::get(cx);
         let bounds = match state.target_in(window.window_handle().window_id())? {
-            Target::Panes(spot) => self.place_of_spot(spot, metrics.pane_gap)?,
+            Target::Panes(spot) => Self::place_of_spot(places, spot, metrics.pane_gap)?,
             Target::Float(bounds) => place(*bounds, self.room.area, metrics.pane_min),
             _ => return None,
         };

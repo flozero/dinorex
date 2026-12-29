@@ -38,7 +38,7 @@ impl FloatDrag {
 
 /// A floating pane that the global drag carries, and where its window was.
 pub struct Afloat {
-    block: BlockId,
+    pub block: BlockId,
     start: Bounds<Pixels>,
 }
 

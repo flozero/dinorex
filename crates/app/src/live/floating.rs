@@ -1,0 +1,291 @@
+//! Floating windows: what the actions do, and what another client changes.
+
+use super::*;
+
+const PLACE: Rect = Rect {
+    x: 0.2,
+    y: 0.2,
+    w: 0.5,
+    h: 0.5,
+};
+
+/// The tab as the server has it, for a session with one tab.
+fn view(rex: &Rex, session: &SessionId) -> rex_client::Window {
+    let session = serde_json::json!({ "session_id": session });
+    let view = rex.call("session.view", session).wait().unwrap();
+    let view: Session = serde_json::from_value(view).unwrap();
+    view.windows.into_iter().next().expect("a tab")
+}
+
+fn tiled(tab: &rex_client::Window) -> Vec<BlockId> {
+    let layout = tab.tiled().and_then(|layer| layer.layout.as_ref());
+    let blocks = layout.map(Node::blocks).unwrap_or_default();
+    blocks.into_iter().cloned().collect()
+}
+
+/// The pane in front last.
+fn floating(tab: &rex_client::Window) -> Vec<BlockId> {
+    let blocks = tab.floating().flat_map(|layer| &layer.blocks);
+    blocks.map(|block| block.id.clone()).collect()
+}
+
+fn minimized(tab: &rex_client::Window) -> usize {
+    let floating = tab.floating();
+    floating.filter(|layer| layer.is_minimized()).count()
+}
+
+struct Lab {
+    server: Server,
+    rex: Rex,
+    session: SessionId,
+}
+
+/// A session with one tab of two panes. The right one has the focus.
+fn lab() -> Lab {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (session, _) = session(&rex, 1);
+    let first = tiled(&view(&rex, &session)).remove(0);
+    let split = NewSplit {
+        anchor: Anchor::Block(first),
+        direction: Direction::Horizontal,
+        side: Side::After,
+        ratio: 0.5,
+        block: cat(),
+        focus: true,
+    };
+    rex.split(&session, &split).unwrap();
+    Lab {
+        server,
+        rex,
+        session,
+    }
+}
+
+impl Lab {
+    fn open<'a>(&self, cx: &'a mut TestAppContext) -> TestApp<'a> {
+        let mut app = TestApp::open(&self.server.socket(), vec![showing(&self.session)], cx);
+        app.rest();
+        app
+    }
+
+    fn view(&self) -> rex_client::Window {
+        view(&self.rex, &self.session)
+    }
+
+    /// Closes the pane without the question about its program.
+    fn close(&self, app: &mut TestApp, pane: &BlockId) {
+        let closing = Closing::Panes(self.session.clone(), vec![pane.clone()]);
+        app.workspace(0, |workspace, _, cx| workspace.close(closing, cx));
+        app.rest();
+    }
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_pane_floats_and_comes_back_to_its_place(cx: &mut TestAppContext) {
+    let lab = lab();
+    let mut app = lab.open(cx);
+    let before = lab.view();
+    let panes = tiled(&before);
+
+    app.run(0, "pane.float");
+    app.rest();
+    let tab = lab.view();
+    assert_eq!(tiled(&tab), panes[..1]);
+    assert_eq!(floating(&tab), panes[1..]);
+    assert_eq!(tab.focused_block.as_ref(), Some(&panes[1]));
+
+    // The last pane of the layout stays there.
+    lab.rex.focus_block(&lab.session, &panes[0]).unwrap();
+    app.rest();
+    app.run(0, "pane.float");
+    app.rest();
+    assert_eq!(tiled(&lab.view()), panes[..1]);
+
+    lab.rex.focus_block(&lab.session, &panes[1]).unwrap();
+    app.rest();
+    app.run(0, "pane.float");
+    app.rest();
+    assert_eq!(tiled(&lab.view()), panes, "on the same side as before");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_floating_pane_takes_the_place_of_the_last_one(cx: &mut TestAppContext) {
+    let lab = lab();
+    let mut app = lab.open(cx);
+    app.run(0, "pane.float");
+    app.rest();
+    let tab = lab.view();
+    let (last, float) = (tiled(&tab).remove(0), floating(&tab).remove(0));
+
+    lab.close(&mut app, &last);
+    let tab = lab.view();
+    assert_eq!(tiled(&tab), [float]);
+    assert_eq!(floating(&tab), []);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_pane_docks_when_the_layout_is_empty(cx: &mut TestAppContext) {
+    let lab = lab();
+    let mut app = lab.open(cx);
+    app.run(0, "pane.float");
+    app.rest();
+    let tab = lab.view();
+    let (last, float) = (tiled(&tab).remove(0), floating(&tab).remove(0));
+    // As when its program ends.
+    lab.rex
+        .close_block(&lab.session, &last, Duration::ZERO)
+        .unwrap();
+    app.rest();
+    assert_eq!(floating(&lab.view()), [float.clone()]);
+
+    app.run(0, "pane.float");
+    app.rest();
+    let tab = lab.view();
+    assert_eq!(tiled(&tab), [float]);
+    assert_eq!(
+        TestApp::server_tabs(&lab.rex, &lab.session).unwrap().len(),
+        1
+    );
+    assert_eq!(app.tab(0), Some(tab.id));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_same_key_minimizes_and_brings_back(cx: &mut TestAppContext) {
+    let lab = lab();
+    let mut app = lab.open(cx);
+    app.run(0, "pane.new_floating");
+    app.rest();
+    app.run(0, "pane.new_floating");
+    app.rest();
+    let tab = lab.view();
+    let floats = floating(&tab);
+    assert_eq!(floats.len(), 2);
+    let places: Vec<_> = tab.floating().map(|layer| layer.bounds.x).collect();
+    assert!(places[0] < places[1], "one does not hide the other");
+
+    app.run(0, "pane.minimize_floating");
+    app.rest();
+    let tab = lab.view();
+    assert_eq!(minimized(&tab), 1);
+    assert_ne!(tab.focused_block.as_ref(), Some(&floats[1]));
+    app.run(0, "pane.minimize_floating");
+    app.rest();
+    let tab = lab.view();
+    assert_eq!(minimized(&tab), 0);
+    assert_eq!(tab.focused_block.as_ref(), Some(&floats[1]));
+
+    app.run(0, "pane.minimize_all_floating");
+    app.rest();
+    assert_eq!(minimized(&lab.view()), 2);
+    app.run(0, "pane.minimize_all_floating");
+    app.rest();
+    let tab = lab.view();
+    assert_eq!(minimized(&tab), 0);
+    assert_eq!(floating(&tab), floats, "in the same order");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn another_client_moves_and_raises_a_window(cx: &mut TestAppContext) {
+    let lab = lab();
+    let mut app = lab.open(cx);
+    app.run(0, "pane.new_floating");
+    app.rest();
+    app.run(0, "pane.new_floating");
+    app.rest();
+    let layers: Vec<_> = lab
+        .view()
+        .floating()
+        .map(|layer| layer.id.clone())
+        .collect();
+
+    lab.rex
+        .resize_layer(&lab.session, &layers[0], PLACE)
+        .unwrap();
+    lab.rex.raise_layer(&lab.session, &layers[0]).unwrap();
+    app.rest();
+    let session = app.state().session(&lab.session).unwrap().clone();
+    let seen: Vec<_> = session.windows[0].floating().collect();
+    assert_eq!(seen[1].id, layers[0]);
+    assert!((seen[1].bounds.w - PLACE.w).abs() < 1e-6);
+
+    lab.rex.minimize_layer(&lab.session, &layers[0]).unwrap();
+    app.rest();
+    let session = app.state().session(&lab.session).unwrap().clone();
+    assert_eq!(minimized(&session.windows[0]), 1);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_zoom_stays_under_a_floating_window(cx: &mut TestAppContext) {
+    let lab = lab();
+    let mut app = lab.open(cx);
+    app.run(0, "pane.zoom");
+    app.rest();
+    let zoomed = lab.view().tiled_zoomed_block;
+    assert!(zoomed.is_some());
+    app.run(0, "pane.new_floating");
+    app.rest();
+    let tab = lab.view();
+    assert_eq!(tab.tiled_zoomed_block, zoomed);
+    let float = floating(&tab).remove(0);
+    assert_eq!(tab.focused_block.as_ref(), Some(&float));
+
+    app.run(0, "pane.zoom");
+    app.rest();
+    let tab = lab.view();
+    assert!(tab.is_zoomed(&float));
+    assert!(!tab.is_visible(&zoomed.clone().unwrap()));
+    app.run(0, "pane.zoom");
+    app.rest();
+    let tab = lab.view();
+    assert!(!tab.is_zoomed(&float));
+    assert_eq!(tab.tiled_zoomed_block, zoomed);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_window_of_the_focused_pane_comes_to_the_front(cx: &mut TestAppContext) {
+    let lab = lab();
+    let mut app = lab.open(cx);
+    app.run(0, "pane.new_floating");
+    app.rest();
+    app.run(0, "pane.new_floating");
+    app.rest();
+    let floats = floating(&lab.view());
+    for _ in 0..4 {
+        app.run(0, "pane.focus_previous");
+        app.rest();
+        let tab = lab.view();
+        let focused = tab.focused_block.clone().unwrap();
+        if floats.contains(&focused) {
+            assert_eq!(floating(&tab).last(), Some(&focused));
+        }
+    }
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_arrows_move_and_resize_a_window(cx: &mut TestAppContext) {
+    let lab = lab();
+    let mut app = lab.open(cx);
+    app.run(0, "pane.new_floating");
+    app.rest();
+    let place = |lab: &Lab| lab.view().floating().next().unwrap().bounds;
+    let before = place(&lab);
+    app.run(0, "pane.move.left");
+    app.rest();
+    let after = place(&lab);
+    assert!(after.x < before.x && (after.w - before.w).abs() < 1e-6);
+    // Inside the window, a split has a divider to move.
+    app.run(0, "pane.split.right");
+    app.rest();
+    let tab = lab.view();
+    assert_eq!(floating(&tab).len(), 2);
+    assert_eq!(tab.floating().count(), 1);
+}
