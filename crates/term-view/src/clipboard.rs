@@ -61,9 +61,19 @@ impl TerminalView {
 
     pub(crate) fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_copy_mode(window, cx);
-        let read = cx.read_from_clipboard_async();
-        let read = cx.background_spawn(async move { read.await.ok().flatten() });
-        self.paste_from(read, shortcut_key(window), cx);
+        self.paste_from(read_clipboard(cx), shortcut_key(window), cx);
+    }
+
+    /// A paste that the user did not ask for. The names of files are text here: a script of a
+    /// server must not make this computer send a file.
+    pub fn paste_for_script(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_copy_mode(window, cx);
+        let read = read_clipboard(cx);
+        let read = cx.background_spawn(async move {
+            let text = paste::text(&read.await?)?;
+            Some(ClipboardItem::new_string(text))
+        });
+        self.paste_from(read, None, cx);
     }
 
     pub(crate) fn paste_primary(&mut self, cx: &mut Context<Self>) {
@@ -243,6 +253,11 @@ impl TerminalView {
             });
         }));
     }
+}
+
+fn read_clipboard(cx: &Context<TerminalView>) -> Task<Option<ClipboardItem>> {
+    let read = cx.read_from_clipboard_async();
+    cx.background_spawn(async move { read.await.ok().flatten() })
 }
 
 /// What the user did since a paste that is not finished, in order.

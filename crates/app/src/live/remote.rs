@@ -9,7 +9,7 @@ use rex_client::{Error, Prompt, PromptKind, Window as Tab};
 use serde_json::{Value, json};
 
 /// Asks as `rex do` does, while the app works. `block`: about this pane of the first session.
-fn ask(
+pub fn ask(
     test: &mut Keyboard,
     action: &str,
     args: Value,

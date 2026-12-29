@@ -47,16 +47,13 @@ pub fn files(item: &ClipboardItem) -> Option<Vec<Dropped>> {
     }
 }
 
+/// Text is never files, whatever it says: any program can write it.
 fn read(item: &ClipboardItem) -> Option<Pasted<'_>> {
     let mut image = None;
     for entry in item.entries() {
         match entry {
             ClipboardEntry::String(text) if !text.text().is_empty() => {
-                let text = text.text();
-                return Some(match file_paths(text) {
-                    Some(paths) => Pasted::Paths(paths),
-                    None => Pasted::Text(text.clone()),
-                });
+                return Some(Pasted::Text(text.text().clone()));
             }
             ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => {
                 return Some(Pasted::Paths(paths.paths().to_vec()));
@@ -66,43 +63,6 @@ fn read(item: &ClipboardItem) -> Option<Pasted<'_>> {
         }
     }
     image.map(Pasted::Image)
-}
-
-/// The paths of a list of `file://` addresses. `None` for any other text.
-fn file_paths(text: &str) -> Option<Vec<PathBuf>> {
-    let mut paths = Vec::new();
-    for line in text.lines().filter(|line| !line.is_empty()) {
-        paths.push(file_path(line)?);
-    }
-    (!paths.is_empty()).then_some(paths)
-}
-
-fn file_path(address: &str) -> Option<PathBuf> {
-    let rest = address.strip_prefix("file://")?;
-    // A computer can come first. Only this one makes sense.
-    let path = rest.strip_prefix("localhost").unwrap_or(rest);
-    if !path.starts_with('/') {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    let mut left = path.as_bytes();
-    while let [first, rest @ ..] = left {
-        let code = rest
-            .get(..2)
-            .and_then(|code| std::str::from_utf8(code).ok());
-        let decoded = code.and_then(|code| u8::from_str_radix(code, 16).ok());
-        match decoded.filter(|_| *first == b'%') {
-            Some(byte) => {
-                bytes.push(byte);
-                left = &rest[2..];
-            }
-            None => {
-                bytes.push(*first);
-                left = rest;
-            }
-        }
-    }
-    String::from_utf8(bytes).ok().map(PathBuf::from)
 }
 
 fn join(paths: &[PathBuf]) -> String {
@@ -162,6 +122,7 @@ fn save_image(image: &Image) -> std::io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::ExternalPaths;
     use std::os::unix::fs::PermissionsExt;
 
     fn text(text: &str) -> Option<String> {
@@ -177,18 +138,21 @@ mod tests {
     }
 
     #[test]
-    fn file_addresses_become_quoted_paths() {
-        let copied = "file:///tmp/a.txt\r\nfile:///tmp/l%27%C3%A9t%C3%A9%202.txt\r\n";
-        assert_eq!(
-            text(copied).as_deref(),
-            Some(r"/tmp/a.txt '/tmp/l'\''été 2.txt'")
-        );
-        assert_eq!(text("file://localhost/etc").as_deref(), Some("/etc"));
-        assert_eq!(text("file:///100%").as_deref(), Some("/100%"));
-        assert_eq!(
-            text("file://server/etc").as_deref(),
-            Some("file://server/etc")
-        );
+    fn only_a_list_of_files_gives_files() {
+        let addresses = "file:///tmp/a.txt\nfile:///tmp/b.txt";
+        let item = ClipboardItem::new_string(addresses.into());
+        assert_eq!(files(&item), None);
+        assert_eq!(text(addresses).as_deref(), Some(addresses));
+
+        // What a file manager copies has a text too.
+        let paths = vec!["/tmp/a.txt".into(), "/tmp/l'été 2.txt".into()];
+        let paths = ClipboardEntry::ExternalPaths(ExternalPaths(paths.into()));
+        let item = ClipboardItem {
+            entries: vec![paths, ClipboardEntry::from(addresses.to_owned())],
+        };
+        assert_eq!(files(&item).map(|files| files.len()), Some(2));
+        let quoted = r"/tmp/a.txt '/tmp/l'\''été 2.txt'";
+        assert_eq!(super::text(&item).as_deref(), Some(quoted));
     }
 
     #[test]

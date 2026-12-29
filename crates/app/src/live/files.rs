@@ -1,6 +1,7 @@
 //! Files between this computer and the server, which is told to be on another one.
 
 use super::keys::Keyboard;
+use super::remote::ask;
 use super::*;
 use crate::actions::Call;
 use crate::core::kinds::{BROWSER, VIEWER};
@@ -146,6 +147,30 @@ fn files_dropped_on_a_shell_go_to_its_folder(cx: &mut TestAppContext) {
     test.press("space e n d");
     let text = test.text();
     assert!(text.contains("one.txt") && text.ends_with(" end"), "{text}");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn only_the_user_pastes_a_file(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    let file = test.ours("private.txt", "private");
+    let copy = PathBuf::from(test.home()).join("private.txt");
+    let write = |test: &mut Keyboard, item| test.app.cx.update(|cx| cx.write_to_clipboard(item));
+
+    // A program of the server can write this.
+    let address = format!("file://{}", file.display());
+    write(&mut test, gpui::ClipboardItem::new_string(address.clone()));
+    test.press("ctrl-shift-v");
+    assert_eq!(test.text().replace('\n', ""), address);
+    assert!(!copy.exists());
+
+    // And this is a copy in a file manager.
+    write(&mut test, crate::files::as_item(vec![file]));
+    ask(&mut test, "pane.paste", json!({}), None).unwrap();
+    test.app.rest();
+    assert!(!copy.exists());
+    test.press("ctrl-shift-v");
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "private");
 }
 
 #[gpui::test]

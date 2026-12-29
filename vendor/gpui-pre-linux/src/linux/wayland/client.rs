@@ -21,7 +21,6 @@ use calloop_wayland_source::WaylandSource;
 use collections::HashMap;
 use gpui_util::ResultExt as _;
 use http_client::Url;
-use smallvec::SmallVec;
 use wayland_backend::client::ObjectId;
 use wayland_backend::protocol::WEnum;
 use wayland_client::event_created_child;
@@ -92,7 +91,9 @@ use crate::linux::{
     keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
     open_uri_internal, raw_key_from_xkb, read_fd_with_timeout, reveal_path_internal,
     wayland::{
-        clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, Reading, TEXT_MIME_TYPES},
+        clipboard::{
+            Clipboard, DataOffer, FILE_LIST_MIME_TYPE, Reading, TEXT_MIME_TYPES, listed_files,
+        },
         cursor::Cursor,
         serial::{ActivationContext, Serial, SerialKind, SerialTracker},
         to_shape,
@@ -554,17 +555,15 @@ pub(crate) struct ExternalDrag {
     window: WaylandWindowStatePtr,
 }
 
-/// HERDR (dinorex): links and other addresses that are not files are text.
-fn dragged_files(list: String) -> Dragged {
-    let lines = list.lines().filter(|line| !line.starts_with('#'));
-    let urls = lines.filter_map(|line| Url::parse(line).log_err());
-    let paths: SmallVec<[_; 2]> = urls.filter_map(|url| url.to_file_path().ok()).collect();
-    if paths.is_empty() {
-        let text = list.trim().replace("\r\n", "\n");
-        let item = gpui::ClipboardItem::new_string(text);
-        return Dragged::Item(gpui::ExternalItem(item));
+/// HERDR (dinorex): links and other addresses that are not files are text, and so is all that a
+/// web page gives.
+fn dragged_list(list: String, are_files: bool) -> Dragged {
+    if let Some(paths) = listed_files(&list).filter(|_| are_files) {
+        return Dragged::Paths(paths);
     }
-    Dragged::Paths(gpui::ExternalPaths(paths))
+    let text = list.trim().replace("\r\n", "\n");
+    let item = gpui::ClipboardItem::new_string(text);
+    Dragged::Item(gpui::ExternalItem(item))
 }
 
 fn file_uri_list(paths: &FileDragPaths) -> String {
@@ -3013,16 +3012,17 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     state.drag.position = Point::new(x.into(), y.into());
                     // HERDR (dinorex): without files, the drag gives its text or its image.
                     let known = known.unwrap_or_else(|| DataOffer::new(data_offer.clone()));
-                    let has_files = known.has_mime_type(FILE_LIST_MIME_TYPE);
+                    let has_list = known.has_mime_type(FILE_LIST_MIME_TYPE);
+                    let are_files = known.gives_files();
 
                     const ACTIONS: DndAction = DndAction::Copy;
                     data_offer.set_actions(ACTIONS, ACTIONS);
 
-                    let read: Box<dyn FnOnce() -> anyhow::Result<Dragged> + Send> = if has_files {
+                    let read: Box<dyn FnOnce() -> anyhow::Result<Dragged> + Send> = if has_list {
                         let fd = known.request(connection, FILE_LIST_MIME_TYPE);
                         Box::new(move || {
                             let buffer = read_fd_with_timeout(fd, PIPE_READ_TIMEOUT)?;
-                            Ok(dragged_files(String::from_utf8(buffer)?))
+                            Ok(dragged_list(String::from_utf8(buffer)?, are_files))
                         })
                     } else {
                         let read = known.start_reading(connection);
@@ -3342,6 +3342,7 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+    use smallvec::SmallVec;
 
     #[test]
     fn rejects_required_globals_below_supported_versions() {
@@ -3513,6 +3514,16 @@ mod tests {
         fn commit_ime_state(&self) {
             self.commit_count.set(self.commit_count.get() + 1);
         }
+    }
+
+    #[test]
+    fn a_web_page_drags_no_file() {
+        let drag = |are_files| dragged_list("file:///tmp/a\r\n".to_owned(), are_files);
+        assert!(matches!(drag(true), Dragged::Paths(_)));
+        let Dragged::Item(item) = drag(false) else {
+            panic!("the files of a web page");
+        };
+        assert_eq!(item.0.text().as_deref(), Some("file:///tmp/a"));
     }
 
     #[test]

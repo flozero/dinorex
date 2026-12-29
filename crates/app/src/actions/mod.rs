@@ -259,6 +259,9 @@ pub fn perform_from(
         workspace.cancel_question(window, cx);
     }
     match action {
+        Some(action) if origin == rex_client::Origin::Api && action.name == "pane.paste" => {
+            do_it::paste_for_script(workspace, window, cx)
+        }
         Some(action) => (action.run)(workspace, &call.args, window, cx),
         None => remote::run(workspace, call, origin, window, cx),
     }
