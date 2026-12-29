@@ -111,6 +111,8 @@ pub struct Settings {
 
     /// Ctrl+J and Ctrl+K move in the lists that have a search field.
     pub vim_motions_in_lists: bool, // guess
+    /// Insert Path offers the paths inserted last.
+    pub recent_paths: bool, // guess
 
     pub terminal_font: SharedString,
     pub terminal_font_size: Pixels,
@@ -157,6 +159,7 @@ impl Default for Settings {
             connection_grace: Duration::from_millis(700),
 
             vim_motions_in_lists: true,
+            recent_paths: true,
 
             terminal_font: "JetBrains Mono".into(),
             terminal_font_size: px(13.),

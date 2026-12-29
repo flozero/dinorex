@@ -6,7 +6,8 @@ use super::sizes::{BOTTOM_MARGIN, SIDE_MARGIN};
 use super::state::{PageState, Reveal};
 use super::{Kind, Mode, Picker, Sizes, keys};
 use crate::{
-    Elevation, Icon, TextRole, Theme, Typography, fading_text, keycap, popup, text_field, text_width, working,
+    Elevation, Icon, TextRole, Theme, Typography, fading_text, keycap, popup, text_field,
+    text_width, working,
 };
 use gpui::{
     Context, Div, IntoElement, MouseButton, MouseMoveEvent, Pixels, Render, SharedString, Size,

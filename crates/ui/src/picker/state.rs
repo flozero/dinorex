@@ -83,9 +83,10 @@ impl PageState {
         self.reveal = Some(Reveal::Nearest);
     }
 
-    pub fn update(&mut self, page: Page) {
-        let sections = page.sections.clone();
-        self.page = page;
+    pub fn update(&mut self, mut page: Page) {
+        // The rows are still about the old items.
+        std::mem::swap(&mut page.sections, &mut self.page.sections);
+        let sections = std::mem::replace(&mut self.page, page).sections;
         self.set_sections(sections);
     }
 

@@ -170,8 +170,9 @@ impl Picker {
         let placeholder = page.placeholder.clone();
         self.change(&id, cx, |state| state.update(page));
         if self.page().id == id {
-            self.field
-                .update(cx, |field, cx| field.set_placeholder(placeholder, window, cx));
+            self.field.update(cx, |field, cx| {
+                field.set_placeholder(placeholder, window, cx)
+            });
         }
     }
 

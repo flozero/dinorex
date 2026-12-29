@@ -35,6 +35,16 @@ fn new_items_keep_the_selection() {
 }
 
 #[test]
+fn a_page_can_lose_items() {
+    let mut state = open(page(&["a", "b", "c"]));
+    state.move_by(Move::Last, px(100.));
+    state.update(page(&["a"]));
+    assert_eq!(selected(&state), "a");
+    state.update(page(&[]));
+    assert_eq!(state.selected, None);
+}
+
+#[test]
 fn the_best_match_stays_selected_until_the_user_moves() {
     let mut state = open(page(&["Unsplit"]));
     state.type_text("split".into());
