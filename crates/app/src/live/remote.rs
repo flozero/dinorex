@@ -156,11 +156,7 @@ fn a_named_pane_is_the_one_that_acts(cx: &mut TestAppContext) {
     }
 
     // What needs the screen says so. A terminal is there once its tab was on screen.
-    for (action, args) in [
-        ("pane.paste", json!({})),
-        ("client.find.open", json!({})),
-        ("pane.rename", json!({})),
-    ] {
+    for (action, args) in [("pane.paste", json!({})), ("client.find.open", json!({}))] {
         let why = ask(&mut test, action, args, Some(&hidden)).unwrap_err();
         assert!(why.contains("not on screen"), "{action}: {why}");
     }
@@ -245,7 +241,8 @@ fn an_action_goes_on_with_the_pane_it_started_from(cx: &mut TestAppContext) {
     let closing = Closing::Panes(test.session.clone(), vec![started]);
     test.app
         .workspace(0, |workspace, _, cx| workspace.close(closing, cx));
-    test.press("alt-d");
+    // The question has the keyboard, so not with a shortcut.
+    ask(&mut test, "pane.split.right", json!({}), None).unwrap();
     answer(&mut test, Answer::Text("b".into()));
     let tab = tab(&mut test, 0);
     assert_eq!((tab.blocks().count(), tab.zoomed_block), (2, None));

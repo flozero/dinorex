@@ -6,7 +6,8 @@ use super::sizes::{BOTTOM_MARGIN, SIDE_MARGIN};
 use super::state::{PageState, Reveal};
 use super::{Kind, Mode, Picker, Sizes, keys};
 use crate::{
-    Elevation, Icon, TextRole, Theme, Typography, fading_text, keycap, popup, text_field, working,
+    Elevation, Icon, TextRole, Theme, Typography, fading_text, keycap, popup, text_field,
+    text_width, working,
 };
 use gpui::{
     Context, Div, IntoElement, MouseButton, MouseMoveEvent, Pixels, Render, SharedString, Size,
@@ -21,7 +22,7 @@ impl Render for Picker {
         let footer_height = footer.as_ref().map_or(px(0.), |_| sizes.footer);
         let viewport = self.place_list(room, footer_height);
         let list = self.list(viewport, window, cx);
-        let field = self.field(cx);
+        let field = self.field(window, cx);
 
         let (least, most) = sizes.width;
         let widest = most.min(room.width - SIDE_MARGIN * 2.);
@@ -40,7 +41,6 @@ impl Render for Picker {
             .child(div().flex_none().h(sizes.list_gap))
             .child(list)
             .children(footer)
-            .on_key_up(cx.listener(|this, _, _, _| this.release_key()))
             // The field keeps the focus.
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
@@ -103,7 +103,22 @@ impl Picker {
         widths.fold(px(0.), Pixels::max) + self.sizes().inset * 2.
     }
 
-    fn field(&self, cx: &mut Context<Self>) -> Div {
+    /// The end of the best answer, after the typed text while there is room.
+    fn rest(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
+        let rest = self.completed_by()?;
+        let typed = text_width(&self.current().typed, TextRole::Row, window);
+        let rest = div()
+            .absolute()
+            .top_0()
+            .left(typed)
+            .right_0()
+            .overflow_hidden()
+            .text_color(Theme::get(cx).surfaces.placeholder)
+            .child(fading_text(rest));
+        Some(rest)
+    }
+
+    fn field(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let sizes = self.sizes();
         let state = self.current();
         let input = text_field(&self.field, cx);
@@ -143,7 +158,14 @@ impl Picker {
             .bg(surfaces.popup_field)
             .text_role(TextRole::Row)
             .child(start)
-            .child(div().flex_1().min_w_0().child(input))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .child(input)
+                    .children(self.rest(window, cx)),
+            )
             .children(waits)
             .children(clear)
     }
@@ -221,7 +243,7 @@ impl Picker {
         }
     }
 
-    /// The keys of the page, or why the chosen row cannot be.
+    /// The keys of the page, or why the chosen row cannot be. A small list has no room for keys.
     fn footer(&self, cx: &Context<Self>) -> Option<Div> {
         let sizes = self.sizes();
         let theme = Theme::get(cx);
@@ -245,7 +267,7 @@ impl Picker {
             return Some(footer.gap(px(6.)).child(icon).child(reason));
         }
         let hints = hints(self.current());
-        (!hints.is_empty()).then(|| {
+        (!hints.is_empty() && self.kind != Kind::Popup).then(|| {
             footer.children(hints.into_iter().map(|(label, keys)| {
                 div()
                     .flex()

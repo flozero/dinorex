@@ -28,6 +28,9 @@ pub struct Item {
     pub opens_page: bool,
     /// Why it cannot be chosen now.
     pub disabled: Option<SharedString>,
+    /// What Tab writes in the field. When it starts with the typed text, the rest is shown after
+    /// it.
+    pub completion: Option<SharedString>,
 }
 
 impl Item {
@@ -43,6 +46,7 @@ impl Item {
             checked: false,
             opens_page: false,
             disabled: None,
+            completion: None,
         }
     }
 
@@ -88,6 +92,11 @@ impl Item {
 
     pub fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
         self.disabled = Some(reason.into());
+        self
+    }
+
+    pub fn completion(mut self, text: impl Into<SharedString>) -> Self {
+        self.completion = Some(text.into());
         self
     }
 }
@@ -176,8 +185,6 @@ pub struct Page {
     pub previews: bool,
     /// Ctrl+1 to 9 choose an item. Those without a shortcut of their own show it.
     pub numbered: bool,
-    /// Tab sends `Completed` instead of moving down.
-    pub completes: bool,
     /// What Enter does, for the footer.
     pub enter: Option<SharedString>,
     pub actions: Vec<Action>,

@@ -41,6 +41,8 @@ impl Sidebar {
             && event.click_count == 1
             && !several
         {
+            self.workspace
+                .update(cx, |workspace, _| workspace.note_click(tab));
             let workspace = self.workspace.read(cx);
             // Several tabs only change places when released, and the list is not in its own
             // order while it is filtered.
@@ -62,13 +64,14 @@ impl Sidebar {
         };
         self.workspace
             .update(cx, |workspace, cx| match (&named, event.click_count) {
-                (_, 2) if !several => {
+                (Named::Session(session), 2) if !several => {
                     // The first click has folded the session.
-                    if let Named::Session(session) = &named {
-                        let collapsed = workspace.is_collapsed(session);
-                        workspace.set_collapsed(session, !collapsed, cx);
-                    }
+                    let collapsed = workspace.is_collapsed(session);
+                    workspace.set_collapsed(session, !collapsed, cx);
                     workspace.start_rename(named.clone(), window, cx);
+                }
+                (Named::Tab(session, tab), 2) if !several => {
+                    workspace.double_click_tab(session.clone(), tab.clone(), window, cx);
                 }
                 (Named::Tab(session, tab), _) => {
                     workspace.click_tab(session, tab, event.modifiers, cx);

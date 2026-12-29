@@ -93,6 +93,8 @@ pub enum PromptKind {
     Pick {
         title: String,
         placeholder: Option<String>,
+        /// What the field has at first.
+        value: Option<String>,
         confirm: Option<String>,
         #[serde(default, deserialize_with = "or_default")]
         multiple: bool,

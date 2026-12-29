@@ -1,0 +1,148 @@
+//! The first page of the palette: every action, then the sessions and the tabs.
+
+use super::{ActionKeys, Choice, Content, Then, arguments, go_to};
+use crate::actions::{self, Action, Call};
+use crate::keymap::{self, ServerAction};
+use crate::workspace::Workspace;
+use dinorex_ui::Icon;
+use dinorex_ui::picker::{Item, Page, Section};
+use gpui::{App, Context, SharedString};
+use rex_client::SessionId;
+
+pub const ID: &str = "commands";
+
+/// What people look for most, in the order of the Mac app. The others follow in the order of the
+/// list of actions.
+const FIRST: [&str; 13] = [
+    "session.switch",
+    "session.rename",
+    "client.tab.rename",
+    "session.new",
+    "client.tab.new",
+    "pane.go_to_directory",
+    "client.window.new",
+    "client.tab.previous",
+    "client.tab.next",
+    "client.tab.move.backward",
+    "client.tab.move.forward",
+    "client.tab.move_to_new_window",
+    "pane.go_to",
+];
+
+const ACTION: &str = "action:";
+const SESSION: &str = "session:";
+
+pub struct Commands;
+
+impl Content for Commands {
+    fn page(&self, workspace: &Workspace, cx: &App) -> Page {
+        let first = FIRST.iter().filter_map(|name| actions::find(name));
+        let others = actions::for_palette().filter(|action| !FIRST.contains(&action.name));
+        let ours = first.chain(others);
+        let mut commands: Vec<_> = ours
+            .map(|action| ours_item(action, workspace, cx))
+            .collect();
+        let theirs = keymap::get(cx).server_actions().iter();
+        // Those without title are for scripts.
+        let theirs = theirs.filter(|action| !action.title.is_empty());
+        commands.extend(theirs.map(|action| server_item(action, workspace, cx)));
+
+        let sections = vec![
+            Section::after_line(commands),
+            Section::titled("Sessions", sessions(workspace, cx)),
+            Section::titled("Tabs", go_to::tabs(workspace, cx)),
+        ];
+        Page::new(ID, "Search commands, sessions, and tabs…", sections)
+            .action("keys", "Change Shortcut", "ctrl-enter")
+            .enter("Run")
+    }
+
+    fn choose(&mut self, choice: Choice, w: &mut Workspace, cx: &mut Context<Workspace>) -> Then {
+        match choice {
+            Choice::Item(item) => match item.strip_prefix(ACTION) {
+                Some(name) => {
+                    let call = call(name);
+                    match arguments::Arguments::of(&call, cx) {
+                        Some(page) => Then::Open(Box::new(page)),
+                        None => Then::Run(call),
+                    }
+                }
+                None => match item.strip_prefix(SESSION).map(SessionId::new) {
+                    Some(session) => Then::act(move |w, _, cx| w.show_session(&session, cx)),
+                    None => go_to::go(&item, w, cx),
+                },
+            },
+            Choice::Action { item, .. } => match item.strip_prefix(ACTION) {
+                Some(name) => Then::Open(Box::new(ActionKeys::new(call(name)))),
+                None => Then::Stay,
+            },
+            Choice::Items(_) | Choice::Text(_) => Then::Stay,
+        }
+    }
+}
+
+fn call(name: &str) -> Call {
+    Call {
+        name: name.to_owned().into(),
+        args: Default::default(),
+    }
+}
+
+fn ours_item(action: &'static Action, workspace: &Workspace, cx: &App) -> Item {
+    let call = Call::from(action.name);
+    let item = Item::new(format!("{ACTION}{}", action.name), action.title)
+        .keywords(format!("{} {}", action.keywords, action.name));
+    let item = match actions::shortcut(call, cx) {
+        Some(keys) => item.shortcut(keys),
+        None => item,
+    };
+    let item = match action.opens_page || action.needs_arguments() {
+        true => item.opens_page(),
+        false => item,
+    };
+    match actions::missing(action.name, workspace, cx) {
+        Some(why) => item.disabled(why),
+        None => item,
+    }
+}
+
+fn server_item(action: &ServerAction, workspace: &Workspace, cx: &App) -> Item {
+    let ServerAction {
+        name,
+        title,
+        description,
+        category,
+        keywords,
+        ..
+    } = action;
+    let item = Item::new(format!("{ACTION}{name}"), title.clone())
+        .keywords(format!("{keywords} {category} {description} {name}"));
+    let call = call(name);
+    let item = match actions::shortcut(call.clone(), cx) {
+        Some(keys) => item.shortcut(keys),
+        None => item,
+    };
+    let item = match arguments::Arguments::of(&call, cx) {
+        Some(_) => item.opens_page(),
+        None => item,
+    };
+    match actions::missing(name, workspace, cx) {
+        Some(why) => item.disabled(why),
+        None => item,
+    }
+}
+
+fn sessions(workspace: &Workspace, cx: &App) -> Vec<Item> {
+    if workspace.is_for_one_tab() {
+        return Vec::new();
+    }
+    let sessions = &workspace.core().read(cx).state().sessions;
+    let item = |session: &std::sync::Arc<rex_client::Session>| {
+        let name: SharedString = session.label.clone().into();
+        Item::new(format!("{SESSION}{}", session.id), name)
+            .icon(Icon::Session)
+            .keywords(format!("session {}", session.id))
+            .checked(workspace.session_id() == Some(&session.id))
+    };
+    sessions.iter().map(item).collect()
+}

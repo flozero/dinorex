@@ -223,9 +223,7 @@ impl EntityInputHandler for TerminalView {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let (grid, cursor) = (self.grid.as_ref()?, self.frame.cursor?);
-        let columns = cursor.column..cursor.column + 1;
-        Some(grid.cells(&columns, cursor.row.into()))
+        self.cursor_bounds()
     }
 
     fn character_index_for_point(

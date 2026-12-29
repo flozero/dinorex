@@ -82,9 +82,8 @@ fn main() {
             "key" => run("wtype", &key_arguments(&args.next().expect("keys"))),
             "hold" => {
                 // Two seconds, while the next steps click.
-                let name = args.next().expect("a modifier");
-                let hold = ["-M", &name, "-s", "2000", "-m", &name].map(str::to_owned);
-                std::thread::spawn(move || run("wtype", &hold));
+                let names = args.next().expect("modifiers");
+                std::thread::spawn(move || run("wtype", &hold_arguments(&names)));
             }
             "type" => run("wtype", &[args.next().expect("a word")]),
             "shot" => run("grim", &[args.next().expect("a file")]),
@@ -119,6 +118,13 @@ fn key_arguments(keys: &str) -> Vec<String> {
     let press = modifiers.iter().flat_map(|name| ["-M", name]);
     let release = modifiers.iter().rev().flat_map(|name| ["-m", name]);
     let arguments = press.chain(["-k", key]).chain(release);
+    arguments.map(str::to_owned).collect()
+}
+
+fn hold_arguments(names: &str) -> Vec<String> {
+    let press = names.split('+').flat_map(|name| ["-M", name]);
+    let release = names.split('+').flat_map(|name| ["-m", name]);
+    let arguments = press.chain(["-s", "2000"]).chain(release);
     arguments.map(str::to_owned).collect()
 }
 

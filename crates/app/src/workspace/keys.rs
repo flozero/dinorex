@@ -5,10 +5,9 @@
 
 use super::{Named, Popup, Workspace};
 use crate::actions::{self, Call, NotDone};
-use crate::keymap::{self, Binding, Keymap, Keys, Name, Press, Situation, Step};
+use crate::keymap::{self, Binding, Keymap, Keys, Press, Situation, Step};
 use crate::remote;
-use crate::session_popup;
-use dinorex_term_view::TerminalView;
+use dinorex_term_view::{FindShortcuts, TerminalView};
 use gpui::{App, Context, Entity, KeyDownEvent, Window};
 use gpui_base::input;
 use rex_client::{KeyAction, Origin};
@@ -40,6 +39,10 @@ impl Situation for Now<'_> {
     fn is_copying(&self) -> bool {
         self.workspace.is_copying(self.cx)
     }
+
+    fn list_mode(&self) -> Option<&str> {
+        self.workspace.list_mode()
+    }
 }
 
 impl Workspace {
@@ -51,7 +54,7 @@ impl Workspace {
     pub fn change_keys(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Keys)) {
         change(&mut self.keys);
         self.tell_mode(cx);
-        cx.notify();
+        self.follow_hints(true, cx);
     }
 
     /// The terminal of the current pane.
@@ -69,6 +72,12 @@ impl Workspace {
     pub fn is_copying(&self, cx: &App) -> bool {
         let terminal = self.terminal(cx);
         terminal.is_some_and(|terminal| terminal.read(cx).is_copying())
+    }
+
+    /// Whether the find bar of the current pane is open.
+    pub fn is_finding(&self, cx: &App) -> bool {
+        let terminal = self.terminal(cx);
+        terminal.is_some_and(|terminal| terminal.read(cx).is_finding())
     }
 
     pub(super) fn terminals(&self) -> Vec<Entity<TerminalView>> {
@@ -106,6 +115,11 @@ impl Workspace {
         let keymap = keymap::get(cx).keymap().clone();
         self.send_kept(true, cx);
         self.change_keys(cx, |keys| keys.follow(&keymap));
+        let find = FindShortcuts {
+            next: actions::shortcut("client.find.next", cx),
+            previous: actions::shortcut("client.find.previous", cx),
+        };
+        cx.set_global(find);
         let shortcut = actions::shortcut("client.notice.dismiss", cx);
         let has_errors = keymap::get(cx).has_errors();
         self.notices.update(cx, |notices, cx| {
@@ -120,6 +134,7 @@ impl Workspace {
     pub fn stop_sequence(&mut self, cx: &mut Context<Self>) {
         self.send_kept(true, cx);
         self.keys.stop_sequence();
+        self.follow_hints(false, cx);
     }
 
     /// The terminals keep the keys of a sequence that may be text. Now they send it or forget it.
@@ -159,10 +174,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.sessions_are_open()
-            && let Some(place) = digit_with_control(press)
-        {
-            session_popup::choose(self, place, window, cx);
+        if self.record(press, window, cx) {
             return true;
         }
         let keymap = keymap::get(cx).keymap().clone();
@@ -209,8 +221,8 @@ impl Workspace {
         self.keys = keys;
         if mode_changed {
             self.tell_mode(cx);
-            cx.notify();
         }
+        self.follow_hints(mode_changed, cx);
         step
     }
 
@@ -234,7 +246,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.popup_lets(&binding.action) {
+        if self.new_typed_session(&binding.action, window, cx) || !self.popup_lets(&binding.action)
+        {
             return;
         }
         if self.is_in_field(window, cx)
@@ -271,31 +284,19 @@ impl Workspace {
         }
     }
 
-    /// A menu and the list of sessions wait for a choice. Only the shortcut that opens the list
-    /// works there: it closes it.
+    /// A menu waits for a choice. In the palette, only the shortcuts of lists, of text and of
+    /// other pages work.
     fn popup_lets(&self, action: &str) -> bool {
-        match self.popup().filter(|open| !open.closing) {
-            Some(open) => match open.popup {
-                Popup::Menu(_) => false,
-                Popup::Sessions(_) => action == "session.switch",
-                Popup::Close(_) => true,
-            },
-            None => true,
+        if self.picker().is_some() {
+            return action == "client.palette.toggle"
+                || action.starts_with("client.list.")
+                || action == "client.key_hints.show"
+                || actions::opens_page(action)
+                || edit_in_field(action).is_some();
         }
+        let popup = self.popup().filter(|open| !open.closing);
+        !popup.is_some_and(|open| matches!(open.popup, Popup::Menu(_)))
     }
-}
-
-/// Ctrl+1 to 9 choose in the list of sessions while it is open.
-fn digit_with_control(press: &Press) -> Option<usize> {
-    let mods = press.names[0].mods;
-    if !mods.ctrl || mods.alt || mods.cmd {
-        return None;
-    }
-    let digit = press.names.iter().find_map(|key| match &key.name {
-        Name::Place(place) => place.strip_prefix("digit_")?.parse().ok(),
-        _ => None,
-    });
-    digit.filter(|digit| *digit > 0)
 }
 
 /// The shortcuts that edit text do it in the field that has the focus.

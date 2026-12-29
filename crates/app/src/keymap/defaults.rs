@@ -112,6 +112,7 @@ const LINES: &[Line] = &[
     both("shift+cmd+.", "ctrl+shift+.", "client.notice.dismiss"),
 
     both("cmd+n", "alt+n", "session.new"),
+    both("shift+cmd+p", "ctrl+shift+p", "client.palette.toggle"),
     both("cmd+k", "alt+k", "session.switch"),
     both("shift+cmd+t", "ctrl+shift+t", "session.undo_close"),
     both("cmd+r", "alt+r", "session.refresh"),
@@ -165,6 +166,10 @@ const LINES: &[Line] = &[
     both("cmd+f", "ctrl+shift+f", "client.find.open"),
     both("cmd+g", "alt+g", "client.find.next"),
     both("shift+cmd+g", "ctrl+shift+g", "client.find.previous"),
+    // Under Find Previous, which has the same key while the find bar is open.
+    both("shift+cmd+g", "ctrl+shift+g", "pane.go_to_directory"),
+    both("cmd+p", "alt+p", "pane.go_to"),
+    both("ctrl+cmd+i", "ctrl+alt+i", "pane.insert_path"),
     both("cmd+up", "ctrl+shift+up", "client.prompt.previous"),
     both("cmd+down", "ctrl+shift+down", "client.prompt.next"),
     both("shift+cmd+c", "ctrl+shift+m", "pane.copy_mode.enter"),
@@ -207,9 +212,11 @@ mod tests {
 
     #[test]
     fn a_key_has_one_default_shortcut() {
+        // They leave their key to another one when they cannot act.
+        const SHARED: [&str; 2] = ["client.close", "client.find.previous"];
         let mut keys = HashSet::new();
         for row in DEFAULTS.iter() {
-            if row.call.name != "client.close" {
+            if !SHARED.contains(&&*row.call.name) {
                 let is_new = keys.insert((row.mode, &row.keys));
                 assert!(is_new, "{} is there twice", row.keys);
             }

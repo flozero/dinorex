@@ -26,7 +26,7 @@ impl Workspace {
     }
 
     /// The current tab with the ones picked with it. The tab of a named pane is alone.
-    pub(super) fn current_tabs(&self, cx: &App) -> Option<(SessionId, Vec<WindowId>)> {
+    pub fn current_tabs(&self, cx: &App) -> Option<(SessionId, Vec<WindowId>)> {
         let (session, tab) = self.current_tab(cx)?;
         if !matches!(self.target, None | Some(Named::Tab(..))) {
             return Some((session, vec![tab]));
@@ -43,7 +43,7 @@ impl Workspace {
     }
 
     /// Every tab in the order of the screen. A sidebar shows the tabs of all the sessions.
-    fn tabs_on_screen(&self, cx: &App) -> Vec<(SessionId, WindowId)> {
+    pub fn tabs_on_screen(&self, cx: &App) -> Vec<(SessionId, WindowId)> {
         let sidebar = Settings::get(cx).toolbar_placement.is_sidebar();
         let state = self.core.read(cx).state();
         let current = self.current_session();
@@ -151,7 +151,7 @@ impl Workspace {
 
     /// Sends the current tabs to the next session, or to the one before, and follows them.
     pub fn send_tabs(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some((from, _)) = self.current_tabs(cx) else {
+        let Some((from, tabs)) = self.current_tabs(cx) else {
             return;
         };
         let sessions = self.core.read(cx).state().sessions.clone();
@@ -159,7 +159,7 @@ impl Workspace {
             return;
         };
         let to = sessions[step(place, sessions.len(), forward)].id.clone();
-        self.send_tabs_to(&to, cx);
+        self.send_tabs_to(from, tabs, &to, cx);
     }
 
     /// Collapses every session but this one in the sidebar, or opens them all.

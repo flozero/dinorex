@@ -3,11 +3,13 @@
 use super::Sidebar;
 use super::mouse::Dragged;
 use crate::core::Tab;
-use crate::tab_parts::{Ink, activity, close_button, deck, deck_extra, part, title_or_message};
+use crate::tab_parts::{
+    Ink, activity, close_button, deck, deck_extra, part, shown_shortcut, title_or_message,
+};
 use crate::workspace::Named;
 use dinorex_ui::{
     AnimationStyle, Icon, Metrics, Motion, Settings, TextRole, Theme, Tooltip, Typography,
-    fading_text, text_field, text_width, ui_font_size,
+    fading_text, text_width, ui_font_size,
 };
 use gpui::{
     AnyElement, App, BoxShadow, Context, Hsla, MouseButton, MouseDownEvent, Pixels, SharedString,
@@ -25,6 +27,8 @@ pub struct RowState {
     pub picked: bool,
     pub hovered: bool,
     pub width: Pixels,
+    /// The key that goes to it, while the modifiers before it are held.
+    pub shortcut: Option<SharedString>,
 }
 
 fn hover_share(key: &SharedString, hovered: bool, window: &mut Window, cx: &mut App) -> f32 {
@@ -50,8 +54,6 @@ impl Sidebar {
         let metrics = Metrics::get(cx);
         let hover = hover_share(&tab.key, state.hovered && !state.selected, window, cx);
         let named = Named::Tab(session.clone(), tab.id.clone());
-        let field = self.workspace.read(cx).rename_field(&named).cloned();
-        let renaming = field.is_some();
 
         let surfaces = &Theme::get(cx).surfaces;
         let ink = Ink::of_tab(state.selected || state.picked, cx);
@@ -76,22 +78,20 @@ impl Sidebar {
         let icon = metrics.sidebar_icon;
         let text_x = metrics.sidebar_title_x + deck_extra(tab, icon, cx);
         let asked = self.workspace.read(cx).asked_about(&named);
-        let show_close = (state.hovered || asked.is_some()) && !renaming;
-        let working = if show_close || renaming {
+        let shortcut = shown_shortcut(part(&tab.key, "shortcut"), state.shortcut, window, cx);
+        let has_shortcut = shortcut.is_some();
+        let show_close = (state.hovered || asked.is_some()) && !has_shortcut;
+        let working = if show_close || has_shortcut {
             None
         } else {
             activity(tab, ink.text)
         };
-        let text_end = match show_close || working.is_some() {
+        let text_end = match show_close || working.is_some() || has_shortcut {
             true => CLOSE + px(8.),
             false => px(10.),
         };
-        let text = match field {
-            Some(input) => {
-                crate::rename_field::rename_field(&self.workspace, text_field(&input, cx))
-            }
-            None => title_or_message(tab, ink, (state.width - text_x - text_end).max(px(0.)), cx),
-        };
+        let room = (state.width - text_x - text_end).max(px(0.));
+        let text = title_or_message(tab, ink, room, cx);
         let end = div()
             .absolute()
             .right(px(5.))
@@ -130,13 +130,8 @@ impl Sidebar {
                     .text_color(ink.text)
                     .child(text),
             )
-            .child(end)
+            .child(end.children(shortcut))
             .on_hover(self.follow_hover(&tab.key, cx));
-        if renaming {
-            return row
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .into_any_element();
-        }
         let (press, menu) = (named.clone(), named.clone());
         row.on_mouse_down(
             MouseButton::Left,
@@ -185,14 +180,6 @@ impl Sidebar {
         );
         let named = Named::Session(session.id.clone());
         let asked = self.workspace.read(cx).asked_about(&named);
-        let field = self.workspace.read(cx).rename_field(&named).cloned();
-        let renaming = field.is_some();
-        let name = match field {
-            Some(input) => {
-                crate::rename_field::rename_field(&self.workspace, text_field(&input, cx))
-            }
-            None => fading_text(session.label.clone()).into_any_element(),
-        };
 
         let surfaces = Theme::get(cx).surfaces.clone();
         let color = surfaces.text.opacity(0.5 + 0.2 * hover);
@@ -214,8 +201,7 @@ impl Sidebar {
                     .flex_shrink_1()
                     .min_w_0()
                     .relative()
-                    .when(renaming, |name| name.flex_1())
-                    .child(name)
+                    .child(fading_text(session.label.clone()))
                     .children(asked.map(|target| target.mark())),
             )
             .child(
@@ -225,9 +211,6 @@ impl Sidebar {
                     .with_transformation(turn),
             )
             .on_hover(self.follow_hover(&key, cx));
-        if renaming {
-            return heading.into_any_element();
-        }
         let room = Settings::get(cx).sidebar_width - Metrics::get(cx).sidebar_inset * 2.;
         let full_name: SharedString = session.label.clone().into();
         let is_cut = text_width(&full_name, TextRole::Heading, window) > room - AROUND_NAME;

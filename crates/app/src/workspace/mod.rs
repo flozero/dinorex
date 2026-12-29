@@ -28,7 +28,10 @@ pub use rename::Named;
 
 use crate::core::{self, Core};
 use crate::failure;
+use crate::hints::Hints;
 use crate::keymap::{self, Keys};
+use crate::palette::{Openers, Palette};
+use crate::prompts;
 use crate::windows::{self, WindowMemory};
 use carry::Sent;
 use dinorex_term_view::TerminalView;
@@ -38,7 +41,7 @@ use gpui::{
     Window,
 };
 use held_key::HeldKey;
-use rename::{Rename, known_tab};
+use rename::known_tab;
 use rex_client::{BlockId, BlockSpec, Made, Server, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
 use std::collections::BTreeSet;
@@ -62,11 +65,14 @@ pub struct Workspace {
     /// The sessions shown before, the last one at the end.
     recent: Vec<SessionId>,
     selection: Selection,
+    /// Whether the tab clicked last was on screen before the click.
+    clicked_shown: bool,
     /// What the open menu is about, or what a script has named. Actions prefer it to what is on
     /// screen.
     target: Option<Named>,
-    rename: Option<Rename>,
     popup: Option<OpenPopup>,
+    pub(crate) palette: Option<Palette>,
+    pub openers: Openers,
     /// What the question on screen is about, and where its button is.
     asked: Option<(Named, Target)>,
     /// Finds out whether a close needs a question.
@@ -92,9 +98,10 @@ pub struct Workspace {
     terminals: Vec<WeakEntity<TerminalView>>,
     /// The mode of the shortcuts keeps the input methods out of the terminals.
     ignores_text: bool,
+    pub(crate) hints: Hints,
     places: places::Places,
     /// The window it is in.
-    id: gpui::WindowId,
+    pub(crate) id: gpui::WindowId,
     fullscreen: bool,
     remembered: WindowMemory,
 }
@@ -111,6 +118,7 @@ impl Workspace {
             .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             this.stop_sequence(cx);
+            this.forget_tab_keys(cx);
             if window.is_window_active() {
                 this.come_back(cx);
             }
@@ -122,10 +130,18 @@ impl Workspace {
             this.remember(cx);
         })
         .detach();
-        cx.observe(&keymap::shared(cx).clone(), |this, _, cx| {
-            this.follow_shortcuts(cx)
+        let shortcuts = keymap::shared(cx).clone();
+        cx.observe_in(&shortcuts, window, |this, _, window, cx| {
+            this.follow_shortcuts(cx);
+            this.follow_palette(window, cx);
         })
         .detach();
+        let questions = prompts::shared(cx).clone();
+        cx.observe_in(&questions, window, |this, _, window, cx| {
+            this.follow_questions(window, cx)
+        })
+        .detach();
+        cx.on_release(|this, cx| this.leave_questions(cx)).detach();
         let shortcut = crate::actions::shortcut("client.notice.dismiss", cx);
         let id = window.window_handle().window_id();
         windows::set(id, remembered.clone(), cx);
@@ -140,9 +156,11 @@ impl Workspace {
             server: None,
             recent: Vec::new(),
             selection: Selection::default(),
+            clicked_shown: false,
             target: None,
-            rename: None,
             popup: None,
+            palette: None,
+            openers: Openers::default(),
             asked: None,
             asking: None,
             notices: cx.new(|_| NoticeArea::new(shortcut)),
@@ -165,6 +183,7 @@ impl Workspace {
             held_key: None,
             terminals: Vec::new(),
             ignores_text: false,
+            hints: Hints::default(),
             places: places::Places::default(),
             id,
             fullscreen: remembered.fullscreen,
@@ -342,6 +361,8 @@ impl Workspace {
         window.set_window_title(&title);
         self.remember(cx);
         self.note_place(cx);
+        self.follow_questions(window, cx);
+        self.follow_palette(window, cx);
         cx.notify();
     }
 
@@ -352,9 +373,6 @@ impl Workspace {
         self.selection.rename(|tab| known_tab(rex, tab));
         self.target = self.target.take().map(|named| named.known(rex));
         self.places.know(rex);
-        if let Some(rename) = &mut self.rename {
-            rename.what = rename.what.clone().known(rex);
-        }
         if let Some((asked, _)) = &mut self.asked {
             *asked = asked.clone().known(rex);
         }
@@ -497,6 +515,24 @@ impl Workspace {
         let beside = tab.and_then(|tab| tab.focused_block.clone());
         self.core
             .update(cx, |core, cx| core.new_tab(session, beside.as_ref(), cx));
+    }
+
+    /// The first click on a tab. Only on the tab on screen does a second one change the name: the
+    /// two clicks can also be to go there quickly.
+    pub fn note_click(&mut self, tab: &WindowId) {
+        self.clicked_shown = self.tab.as_ref() == Some(tab);
+    }
+
+    pub fn double_click_tab(
+        &mut self,
+        session: SessionId,
+        tab: WindowId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.clicked_shown {
+            self.start_rename(Named::Tab(session, tab), window, cx);
+        }
     }
 
     /// A click on a tab: alone it shows the tab, with Ctrl or Shift it picks several.

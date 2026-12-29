@@ -19,13 +19,13 @@
 //! actions::perform(workspace, &call, window, cx)?;    // in the workspace: says why it does not run
 //! actions::why_not(&call, workspace, cx);             // `None`: it can act now
 //! actions::shortcut("client.tab.new", cx);            // for a tooltip: `Alt+T`
-//! for action in actions::for_people() { … }           // for the palette
+//! for action in actions::for_palette() { … }          // for a list of what can be run
 //! ```
 //!
 //! The actions of `init.lua` and of blocks go through the same functions, by their name. The
 //! ones to show are in [`crate::keymap::Shortcuts::server_actions`].
 
-mod args;
+pub mod args;
 pub mod copy_mode;
 mod do_it;
 mod list;
@@ -72,6 +72,10 @@ pub struct Action {
     asks: bool,
     /// It only makes sense in a menu.
     menu_only: bool,
+    /// It only makes sense as a shortcut: the palette does not list it.
+    keys_only: bool,
+    /// It opens a page of the palette.
+    pub opens_page: bool,
     needs: &'static [Need],
     refuse: Option<Refuse>,
     run: Run,
@@ -116,7 +120,6 @@ impl Action {
     }
 
     /// Whether it needs an argument: the palette cannot run it alone.
-    #[allow(dead_code, reason = "the palette and the hints come later")]
     pub fn needs_arguments(&self) -> bool {
         self.params.iter().any(|param| param.required)
     }
@@ -126,11 +129,14 @@ impl Action {
     }
 
     fn why_not(&self, args: &Args, workspace: &Workspace, cx: &App) -> Option<&'static str> {
-        let missing = self
-            .needs
-            .iter()
-            .find_map(|need| need.missing(workspace, cx));
+        let missing = self.missing(workspace, cx);
         missing.or_else(|| self.refuse?(args, workspace, cx))
+    }
+
+    /// Why it cannot run now, whatever its arguments.
+    fn missing(&self, workspace: &Workspace, cx: &App) -> Option<&'static str> {
+        let mut needs = self.needs.iter();
+        needs.find_map(|need| need.missing(workspace, cx))
     }
 }
 
@@ -142,6 +148,54 @@ pub fn find(name: &str) -> Option<&'static Action> {
 /// The actions that can be found and bound to keys.
 pub fn for_people() -> impl Iterator<Item = &'static Action> {
     ACTIONS.iter().filter(|action| !action.menu_only)
+}
+
+/// The ones to run from a list. One for each side takes the place of the one that asks which side.
+pub fn for_palette() -> impl Iterator<Item = &'static Action> {
+    let has_sides = |action: &Action| {
+        let is_side = |other: &Action| {
+            let end = other.name.strip_prefix(action.name);
+            end.is_some_and(|end| end.starts_with('.'))
+        };
+        action.needs_arguments() && ACTIONS.iter().any(is_side)
+    };
+    for_people().filter(move |action| !action.keys_only && !has_sides(action))
+}
+
+/// Why this cannot run now, before its arguments are known.
+pub fn missing(name: &str, workspace: &Workspace, cx: &App) -> Option<&'static str> {
+    match find(name) {
+        Some(action) if action.needs_arguments() => action.missing(workspace, cx),
+        Some(action) => action.why_not(&Args::default(), workspace, cx),
+        None => remote::why_not(name, workspace, cx),
+    }
+}
+
+pub fn opens_page(name: &str) -> bool {
+    find(name).is_some_and(|action| action.opens_page)
+}
+
+/// What people read for an action with its arguments: `Split Pane · Right`.
+pub fn title(call: &Call, cx: &App) -> SharedString {
+    let title: SharedString = match find(&call.name) {
+        Some(action) => action.title.into(),
+        None => {
+            let action = keymap::get(cx).server_action(&call.name);
+            let title = action.map(|action| &action.title);
+            let title = title.filter(|title| !title.is_empty());
+            title.map_or(call.name.clone(), |title| title.clone().into())
+        }
+    };
+    let values = call.args.0.values().filter_map(|value| match value {
+        Value::String(text) => Some(args::readable(text)),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    });
+    let values: Vec<_> = values.collect();
+    match values.is_empty() {
+        true => title,
+        false => format!("{title} · {}", values.join(", ")).into(),
+    }
 }
 
 /// Says why this cannot run now. `None`: it can.

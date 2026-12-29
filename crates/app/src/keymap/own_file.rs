@@ -135,6 +135,14 @@ impl Own {
             .retain(|removed| removed.action.as_deref() != Some(action));
     }
 
+    /// Whether the user has changed something for this action.
+    pub fn changes(&self, action: &str) -> bool {
+        let mut shortcuts = self.shortcuts.iter();
+        let mut removed = self.removed.iter();
+        shortcuts.any(|shortcut| shortcut.action == action)
+            || removed.any(|removed| removed.action.as_deref() == Some(action))
+    }
+
     /// For the server.
     pub fn layer(&self) -> Value {
         let binding = |shortcut: &Shortcut| {

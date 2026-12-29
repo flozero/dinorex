@@ -111,6 +111,16 @@ pub struct Settings {
 
     /// Ctrl+J and Ctrl+K move in the lists that have a search field.
     pub vim_motions_in_lists: bool, // guess
+    /// After the first key of a sequence, shows what can come next.
+    pub sequence_hints: bool, // guess
+    pub sequence_hint_delay: Duration, // guess
+    /// Shows the mode that is on, and its keys.
+    pub mode_hint: bool,
+    /// Shows the shortcut of each tab while its modifiers are held.
+    pub tab_shortcut_hints: bool, // guess
+    pub tab_shortcut_delay: Duration,
+    /// Insert Path offers the paths inserted last.
+    pub recent_paths: bool, // guess
 
     pub terminal_font: SharedString,
     pub terminal_font_size: Pixels,
@@ -157,6 +167,12 @@ impl Default for Settings {
             connection_grace: Duration::from_millis(700),
 
             vim_motions_in_lists: true,
+            sequence_hints: true,
+            sequence_hint_delay: Duration::from_millis(500),
+            mode_hint: true,
+            tab_shortcut_hints: true,
+            tab_shortcut_delay: Duration::from_millis(500),
+            recent_paths: true,
 
             terminal_font: "JetBrains Mono".into(),
             terminal_font_size: px(13.),

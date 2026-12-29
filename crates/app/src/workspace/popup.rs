@@ -1,10 +1,9 @@
-//! The popup of the window: the list of sessions, a menu, or the question before closing.
+//! The popup of the window: a menu, or the question before closing.
 
 use super::{Named, Workspace};
 use crate::actions::{self, Call, NotDone};
 use crate::close_card::CloseCard;
 use crate::menu::{Item, Menu};
-use crate::session_popup::SessionPopup;
 use dinorex_term_view::Target;
 use gpui::{AppContext, Context, Entity, Pixels, Point, Window};
 use rex_client::Origin;
@@ -17,7 +16,6 @@ pub struct OpenPopup {
 
 #[derive(Clone)]
 pub enum Popup {
-    Sessions(Entity<SessionPopup>),
     Menu(Entity<Menu>),
     Close(Entity<CloseCard>),
 }
@@ -33,26 +31,6 @@ impl Workspace {
             closing: false,
         });
         cx.notify();
-    }
-
-    /// Opens the list of sessions under its button, or closes it.
-    pub fn toggle_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sessions_are_open() {
-            return self.close_popup(window, cx);
-        }
-        let workspace = cx.entity();
-        let popup = cx.new(|cx| SessionPopup::new(workspace, window, cx));
-        self.open_popup(Popup::Sessions(popup), cx);
-    }
-
-    pub fn sessions_are_open(&self) -> bool {
-        matches!(
-            &self.popup,
-            Some(OpenPopup {
-                popup: Popup::Sessions(_),
-                closing: false
-            })
-        )
     }
 
     /// The question on screen.
@@ -157,7 +135,8 @@ impl Workspace {
         }
         open.closing = true;
         self.asked = None;
-        if self.rename.is_none() {
+        // The action of a menu can open a page.
+        if self.picker().is_none() {
             self.take_focus(window, cx);
         }
         cx.notify();

@@ -1,8 +1,8 @@
-//! Changing the name of a tab, a session or a pane where it is written.
+//! What an action is about, and its name.
 
 use super::Workspace;
-use gpui::{App, AppContext, Context, Entity, Subscription, Window};
-use gpui_base::input::{InputEvent, InputState};
+use crate::palette::Rename;
+use gpui::{App, Context, Window};
 use rex_client::{BlockId, Made, Rex, SessionId, WindowId};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -43,42 +43,11 @@ pub fn known_pane(rex: &Rex, pane: BlockId) -> BlockId {
     }
 }
 
-pub struct Rename {
-    pub what: Named,
-    pub input: Entity<InputState>,
-    _events: Subscription,
-}
-
 impl Workspace {
-    /// The field to draw in place of this name, while it is being changed.
-    pub fn rename_field(&self, what: &Named) -> Option<&Entity<InputState>> {
-        let rename = self.rename.as_ref()?;
-        (rename.what == *what).then_some(&rename.input)
-    }
-
     pub fn start_rename(&mut self, what: Named, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.name_of(&what, cx) else {
-            return;
-        };
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
-        input.update(cx, |input, cx| {
-            input.focus(window, cx);
-            input.select_all(window, cx);
-        });
-        let events = cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
-            InputEvent::PressEnter { .. } => {
-                this.finish_rename(cx);
-                this.take_focus(window, cx);
-            }
-            InputEvent::Blur => this.finish_rename(cx),
-            _ => {}
-        });
-        self.rename = Some(Rename {
-            what,
-            input,
-            _events: events,
-        });
-        cx.notify();
+        if let Some(page) = Rename::new(what, self, cx) {
+            self.open_page(page, window, cx);
+        }
     }
 
     /// Why nothing can be done about this: it is not there any more.
@@ -94,9 +63,10 @@ impl Workspace {
         (!is_there).then_some(why)
     }
 
-    fn name_of(&self, what: &Named, cx: &Context<Self>) -> Option<String> {
+    pub fn name_of(&self, what: &Named, cx: &App) -> Option<String> {
         let core = self.core.read(cx);
-        match what {
+        let what = what.clone().known(core.rex());
+        match &what {
             Named::Session(id) => Some(core.state().session(id)?.label.clone()),
             Named::Tab(session, id) => {
                 let window = core.state().session(session)?.window(id)?;
@@ -110,27 +80,16 @@ impl Workspace {
     }
 
     /// An empty name brings the default one back.
-    fn finish_rename(&mut self, cx: &mut Context<Self>) {
-        let Some(rename) = self.rename.take() else {
-            return;
-        };
-        cx.notify();
-        let name = rename.input.read(cx).value().trim().to_owned();
+    pub fn rename(&mut self, what: &Named, name: &str, cx: &mut Context<Self>) {
+        let what = what.clone().known(self.core.read(cx).rex());
         // A title that nobody changed must go on following the program.
-        if self.name_of(&rename.what, cx).is_none_or(|old| old == name) {
+        if self.name_of(&what, cx).is_none_or(|old| old == name) {
             return;
         }
-        self.core.update(cx, |core, cx| match &rename.what {
-            Named::Session(id) => core.act(cx, |rex| rex.label_session(id, &name)),
-            Named::Tab(session, id) => core.act(cx, |rex| rex.label_window(session, id, &name)),
-            Named::Pane(session, id) => core.act(cx, |rex| rex.label_block(session, id, &name)),
+        self.core.update(cx, |core, cx| match &what {
+            Named::Session(id) => core.act(cx, |rex| rex.label_session(id, name)),
+            Named::Tab(session, id) => core.act(cx, |rex| rex.label_window(session, id, name)),
+            Named::Pane(session, id) => core.act(cx, |rex| rex.label_block(session, id, name)),
         });
-    }
-
-    pub fn cancel_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.rename.take().is_some() {
-            self.take_focus(window, cx);
-            cx.notify();
-        }
     }
 }

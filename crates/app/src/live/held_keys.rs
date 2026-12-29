@@ -2,9 +2,11 @@
 
 use super::keys::Keyboard;
 use super::*;
+use dinorex_ui::picker::Page;
 use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, RawKey};
 
 const ENTER: (&str, u32) = ("enter", 28);
+const BACKSPACE: (&str, u32) = ("backspace", 14);
 const X: (&str, u32) = ("x", 45);
 const NEXT_PANE: (&str, u32) = ("alt-]", 27);
 
@@ -62,10 +64,21 @@ fn rename_tab(test: &mut Keyboard) {
     assert!(is_renaming(test));
 }
 
+/// Presses Enter, and keeps it down for what opens.
+fn enter_held(test: &mut Keyboard) {
+    key(test, ENTER, &[Move::Down, Move::Repeat, Move::Repeat]);
+}
+
+fn page(test: &mut Keyboard) -> Option<Page> {
+    test.app.workspace(0, |workspace, _, cx| {
+        let (picker, _) = workspace.picker()?;
+        Some(picker.read(cx).page().clone())
+    })
+}
+
 fn is_renaming(test: &mut Keyboard) -> bool {
-    let tab = crate::workspace::Named::Tab(test.session.clone(), test.tabs[0].clone());
     test.app
-        .workspace(0, |workspace, _, _| workspace.rename_field(&tab).is_some())
+        .workspace(0, |workspace, _, _| workspace.is_picking("rename"))
 }
 
 #[gpui::test]
@@ -126,4 +139,110 @@ fn the_key_that_ends_a_search_does_not_leave_copy_mode(cx: &mut TestAppContext) 
         .app
         .workspace(0, |workspace, _, cx| copying(workspace, cx));
     assert!(copying);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_key_held_since_before_a_page_does_nothing_in_it(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 2, cx);
+    test.press("alt-d");
+    test.rex
+        .create_session(Some("other"), &cat())
+        .wait()
+        .unwrap();
+    let pages = [
+        ("client.palette.toggle", "commands"),
+        ("session.switch", "sessions"),
+        ("session.rename", "rename"),
+        ("client.tab.rename", "rename"),
+        ("pane.rename", "rename"),
+        ("pane.go_to", "go-to"),
+        ("pane.go_to_directory", "folder"),
+        ("pane.insert_path", "insert-path"),
+        ("pane.move_to_tab", "pane-to-tab"),
+        ("dinorex.tab.move_to_session", "tab-to-session"),
+        ("client.shortcuts.edit", "shortcuts"),
+    ];
+    for (action, id) in pages {
+        for held in [ENTER, BACKSPACE, X] {
+            // From the terminal.
+            key(&mut test, held, &[Move::Down]);
+            test.app.run(0, action);
+            let before = page(&mut test).expect(action);
+            assert_eq!(before.id, id, "{action}");
+            key(&mut test, held, &[Move::Repeat, Move::Repeat]);
+            assert_eq!(page(&mut test).unwrap().id, id, "{action} {held:?}");
+            assert_eq!(page(&mut test).unwrap().text, before.text, "{action}");
+            key(&mut test, held, &[Move::Up]);
+            test.press("escape");
+            assert!(page(&mut test).is_none(), "{action}");
+        }
+    }
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn enter_held_in_the_palette_does_nothing_in_the_next_page(cx: &mut TestAppContext) {
+    let init = r#"
+        rex.action{ name = "one", title = "Ask one", run = function(ctx, args)
+            local name = rex.ui.input({ title = "Name", value = "ada" })
+            if name then rex.session.set_label{ label = name } end
+        end }
+        rex.action{ name = "two", title = "Ask two", run = function(ctx, args)
+            local name = rex.ui.pick({ title = "Which", items = { "a", "b" } })
+            if name then rex.session.set_label{ label = name } end
+        end }"#;
+    let mut test = Keyboard::start(init, 2, cx);
+    let name = |test: &mut Keyboard| {
+        let session = test.session.clone();
+        test.app.state().session(&session).unwrap().label.clone()
+    };
+    let before = name(&mut test);
+    test.rex
+        .create_session(Some("other"), &cat())
+        .wait()
+        .unwrap();
+    let titles = [
+        "change session",
+        "rename session",
+        "rename tab",
+        "go to anything",
+        "go to directory",
+        "insert path",
+        "move tab to session",
+        "go to tab",
+        "ask one",
+        "ask two",
+    ];
+    for title in titles {
+        test.press("ctrl-shift-p");
+        test.write(title);
+        enter_held(&mut test);
+        let shown = page(&mut test).expect(title).id;
+        assert_ne!(shown, "commands", "{title}");
+        key(&mut test, BACKSPACE, &[Move::Repeat]);
+        key(&mut test, X, &[Move::Repeat]);
+        assert_eq!(page(&mut test).expect(title).id, shown);
+        key(&mut test, ENTER, &[Move::Up]);
+        while page(&mut test).is_some() {
+            test.press("escape");
+        }
+    }
+    assert_eq!(
+        (name(&mut test), test.text()),
+        (before.clone(), String::new())
+    );
+
+    // The answer to a question goes no further either.
+    test.press("ctrl-shift-p");
+    test.write("ask one");
+    test.press("enter");
+    assert!(page(&mut test).is_some());
+    enter_held(&mut test);
+    key(&mut test, ENTER, &[Move::Up]);
+    assert_eq!(
+        (name(&mut test), test.text()),
+        ("ada".into(), String::new())
+    );
+    test.types_in_the_terminal("typed");
 }

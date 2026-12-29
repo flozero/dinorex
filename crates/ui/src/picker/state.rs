@@ -21,8 +21,6 @@ pub struct PageState {
     pub selected: Option<usize>,
     pub reveal: Option<Reveal>,
     pub scroll: ScrollHandle,
-    /// Whether an item has an icon, so that every title leaves room for one.
-    pub has_icons: bool,
     /// Why the typed text cannot be confirmed.
     pub invalid: Option<SharedString>,
     ticked: HashSet<SharedString>,
@@ -49,7 +47,6 @@ impl PageState {
             selected: None,
             reveal: None,
             scroll: ScrollHandle::new(),
-            has_icons: false,
             invalid: None,
             ticked: checked.map(|item| item.id.clone()).collect(),
             search: Search::new(&page.sections),
@@ -81,6 +78,13 @@ impl PageState {
         self.fill();
         self.selected = self.list.first();
         self.reveal = Some(Reveal::Nearest);
+    }
+
+    pub fn update(&mut self, mut page: Page) {
+        // The rows are still about the old items.
+        std::mem::swap(&mut page.sections, &mut self.page.sections);
+        let sections = std::mem::replace(&mut self.page, page).sections;
+        self.set_sections(sections);
     }
 
     /// Takes new items. The selection stays on its item, except that the best match for a typed
@@ -144,8 +148,6 @@ impl PageState {
             list.push(Content::Typed, sizes.row);
         }
         self.list = list;
-        let mut items = self.page.sections.iter().flat_map(|section| &section.items);
-        self.has_icons = items.any(|item| item.icon.is_some());
     }
 
     fn item_at(&self, (section, index): Place) -> &Item {
