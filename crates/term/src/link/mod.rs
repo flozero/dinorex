@@ -59,7 +59,7 @@ impl Target {
             return Some(Target::Address(address.to_owned()));
         }
         let is_link = is_scheme(scheme) && address.len() > scheme.len() + 1;
-        (is_link && !is_in(&REFUSED_SCHEMES)).then(|| Target::App(address.to_owned()))
+        (is_link && !is_in(&REFUSED_SCHEMES)).then(|| Target::App(plain(address)))
     }
 
     /// The kind of a link to an app, such as `ssh`.
@@ -69,6 +69,19 @@ impl Target {
         };
         Some(address.split(':').next()?.to_ascii_lowercase())
     }
+}
+
+/// The same address with only letters that everybody can read: what hides, turns the text around or
+/// looks like another letter is written as `%E2%80%AE`.
+pub fn plain(address: &str) -> String {
+    let mut plain = String::with_capacity(address.len());
+    for byte in address.bytes() {
+        match byte.is_ascii_graphic() {
+            true => plain.push(char::from(byte)),
+            false => plain.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    plain
 }
 
 fn is_scheme(text: &str) -> bool {

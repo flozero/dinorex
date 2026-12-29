@@ -223,7 +223,7 @@ pub const SECTIONS: &[Section] = &[
             .checked("the changelog of the Mac app: it asks")
             .ready(field!(app_links)),
             setting("terminal.links.trusted", "Trusted links", Control::Words)
-                .about("They open without a question.")
+                .about("Every link of these kinds opens without a question, from any program.")
                 .words("url scheme permission always open apps")
                 .feature("permissions-trusted-links")
                 .only_if(|settings| {

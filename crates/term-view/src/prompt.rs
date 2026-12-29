@@ -1,16 +1,17 @@
 //! The questions a terminal asks, in a small card over it.
 
-use dinorex_term::Target;
+use dinorex_term::{Target, plain};
 use dinorex_ui::{CALM, Elevation, Settings, TextRole, Theme, Typography, popup, update_settings};
 use gpui::{
-    AnyElement, App, Context, Div, Hsla, IntoElement, KeyDownEvent, MouseButton, SharedString,
-    Stateful, Window, div, prelude::*, px,
+    AnyElement, App, Context, Div, Hsla, IntoElement, KeyDownEvent, MouseButton, Pixels,
+    SharedString, Stateful, Window, div, font, prelude::*, px,
 };
 use std::time::Instant;
 
 use crate::clipboard_read::Request;
 use crate::fonts;
 use crate::links::target_text;
+use crate::plain_text::{Room, in_lines, shortened, visible};
 use crate::view::{TerminalEvent, TerminalView};
 
 pub enum Prompt {
@@ -34,6 +35,17 @@ pub struct Question {
 
 /// How much of a paste the card shows.
 const LINES_SHOWN: usize = 6;
+const LINES_SHOWN_SMALL: usize = 2;
+/// How many letters of a text the card shows, the first of these that fits. A longer text says how
+/// many are left out.
+const MOST_LETTERS: [usize; 4] = [400, 200, 100, 50];
+/// What the card takes around the details, with a title on two lines.
+const AROUND: Pixels = px(180.);
+const WIDTH: Pixels = px(300.);
+const PADDING: Pixels = px(12.);
+const DETAILS_PADDING: Pixels = px(8.);
+/// A program chooses the name: a longer one would hide the button.
+const LONGEST_SCHEME: usize = 24;
 
 impl Prompt {
     fn title(&self) -> &'static str {
@@ -55,47 +67,65 @@ impl Prompt {
         }
     }
 
-    /// The text itself, or its start.
-    fn details(&self) -> Vec<SharedString> {
+    /// The answer for all the links like this one. It says how many that is.
+    fn always(&self) -> Option<SharedString> {
+        let Prompt::App(_, scheme) = self else {
+            return None;
+        };
+        let is_short = scheme.len() <= LONGEST_SCHEME;
+        is_short.then(|| format!("Always Open All {scheme} Links").into())
+    }
+
+    /// The details in lines that fit. `None` when the user could not see what the answer is for.
+    fn lines(&self, room: Room) -> Option<Vec<SharedString>> {
+        MOST_LETTERS.into_iter().find_map(|most| {
+            let lines = in_lines(self.details(most), room.letters);
+            (lines.len() <= room.lines).then_some(lines)
+        })
+    }
+
+    /// The text itself, or its start and its end.
+    fn details(&self, most: usize) -> Vec<String> {
         let text = match self {
             Prompt::Paste(text) => text.replace('\r', "\n"),
             Prompt::Link(target) | Prompt::Program(target) | Prompt::App(target, _) => {
-                return target_details(target);
+                return target_details(target, most);
             }
             Prompt::ReadClipboard(request) => {
-                return request.program().map(Into::into).into_iter().collect();
+                let program = request.program();
+                return program
+                    .map(|name| visible(&name.to_string()))
+                    .into_iter()
+                    .collect();
             }
         };
         let mut shown = Vec::new();
-        for line in text.lines().take(LINES_SHOWN) {
-            shown.push(visible(line));
+        let lines = if most > 100 {
+            LINES_SHOWN
+        } else {
+            LINES_SHOWN_SMALL
+        };
+        for line in text.lines().take(lines) {
+            shown.extend(shortened(&visible(line), most));
         }
-        let more = text.lines().count().saturating_sub(LINES_SHOWN);
+        let more = text.lines().count().saturating_sub(lines);
         if more > 0 {
-            shown.push(format!("… {more} more").into());
+            shown.push(format!("… {more} more"));
         }
         shown
     }
 }
 
-/// A file has its name first: the end of a long line is cut.
-fn target_details(target: &Target) -> Vec<SharedString> {
+/// A file has its name first.
+fn target_details(target: &Target, most: usize) -> Vec<String> {
     if let Target::File { path, .. } = target
         && let (Some(name), Some(folder)) = (path.file_name(), path.parent())
     {
         let (name, folder) = (name.to_string_lossy(), folder.to_string_lossy());
-        return vec![visible(&name), visible(&folder)];
+        let parts = [&name, &folder].map(|part| shortened(&visible(part), most));
+        return parts.concat();
     }
-    vec![visible(&target_text(target))]
-}
-
-/// Without the characters that hide or move the ones around them.
-fn visible(line: &str) -> SharedString {
-    let hides = |character: char| {
-        let turns = matches!(character, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
-        character.is_control() || turns
-    };
-    line.replace(hides, " ").into()
+    shortened(&plain(&target_text(target)), most)
 }
 
 impl TerminalView {
@@ -109,8 +139,28 @@ impl TerminalView {
         cx.notify();
     }
 
+    /// What the card can show of the question.
+    fn prompt_lines(&self, window: &Window, cx: &App) -> Option<Vec<SharedString>> {
+        let pane = self.mouse.pane.size;
+        let system = window.text_system();
+        let font = system.resolve_font(&font(fonts::family(Settings::get(cx), system)));
+        let letter = system.advance(font, TextRole::Caption.size(), 'W');
+        let letter = letter.map_or(px(8.), |letter| letter.width);
+        let width = WIDTH.min(pane.width - PADDING * 2.) - (PADDING + DETAILS_PADDING) * 2.;
+        let height = pane.height - AROUND;
+        self.question.as_ref()?.prompt.lines(Room {
+            letters: (width / letter).max(0.) as usize,
+            lines: (height / TextRole::Caption.line_height()).max(0.) as usize,
+        })
+    }
+
     /// While a question is there, keys only answer it.
-    pub(crate) fn prompt_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    pub(crate) fn prompt_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(question) = &self.question else {
             return;
         };
@@ -120,7 +170,9 @@ impl TerminalView {
         }
         let last = question.asked.max(self.last_key.unwrap_or(question.asked));
         match event.keystroke.key.as_str() {
-            "enter" if last.elapsed() > CALM => self.accept_prompt(cx),
+            "enter" if last.elapsed() > CALM && self.prompt_lines(window, cx).is_some() => {
+                self.accept_prompt(cx)
+            }
             "escape" => self.cancel_prompt(cx),
             _ => {}
         }
@@ -171,15 +223,22 @@ impl TerminalView {
         let (text, danger) = (theme.surfaces.text, theme.palette.danger);
         let cancel = button("cancel", "Cancel", text)
             .on_click(cx.listener(|view, _, _, cx| view.cancel_prompt(cx)));
-        let accept = button("accept", prompt.accept(), danger)
-            .on_click(cx.listener(|view, _, _, cx| view.accept_prompt(cx)));
-        let always = matches!(prompt, Prompt::App(..)).then(|| {
-            button("always", "Always Open", text)
-                .on_click(cx.listener(|view, _, _, cx| view.always_accept(cx)))
-        });
-        let buttons = [Some(cancel), always, Some(accept)];
-        let buttons = buttons.into_iter().flatten().collect();
-        let card = card(prompt.title(), prompt.details(), buttons, window, cx);
+        let card = match self.prompt_lines(window, cx) {
+            Some(lines) => {
+                let accept = button("accept", prompt.accept(), danger)
+                    .on_click(cx.listener(|view, _, _, cx| view.accept_prompt(cx)));
+                let always = prompt.always().map(|label| {
+                    button("always", label, text)
+                        .on_click(cx.listener(|view, _, _, cx| view.always_accept(cx)))
+                });
+                card(prompt.title(), lines, vec![cancel, accept], window, cx)
+                    .children(always.map(|always| div().flex().child(always)))
+            }
+            None => {
+                let why = "This pane is too small to show all of it.".into();
+                card(prompt.title(), vec![why], vec![cancel], window, cx)
+            }
+        };
         let layer = div()
             .absolute()
             .inset_0()
@@ -209,10 +268,10 @@ pub fn card(
     let has_details = !details.is_empty();
     let details = details.into_iter().map(|line| {
         let line = if line.is_empty() { " ".into() } else { line };
-        div().truncate().child(line)
+        div().child(line)
     });
     let details = div()
-        .p(px(8.0))
+        .p(DETAILS_PADDING)
         .rounded(px(8.0))
         .bg(theme.surfaces.popup_field)
         .text_color(theme.surfaces.text_secondary)
@@ -221,7 +280,7 @@ pub fn card(
         .children(details);
     popup(Elevation::Popup, window, cx)
         .occlude()
-        .w(px(300.0))
+        .w(WIDTH)
         .max_w_full()
         .p(px(12.0))
         .flex()
@@ -232,7 +291,7 @@ pub fn card(
         .child(div().flex().gap(px(8.0)).children(buttons))
 }
 
-pub fn button(id: &'static str, label: &'static str, color: Hsla) -> Stateful<Div> {
+pub fn button(id: &'static str, label: impl Into<SharedString>, color: Hsla) -> Stateful<Div> {
     div()
         .id(id)
         .flex_1()
@@ -245,7 +304,7 @@ pub fn button(id: &'static str, label: &'static str, color: Hsla) -> Stateful<Di
         .hover(move |style| style.bg(color.opacity(0.2)))
         .text_color(color)
         .text_role(TextRole::PaneTitle)
-        .child(label)
+        .child(label.into())
 }
 
 #[cfg(test)]
@@ -255,7 +314,7 @@ mod tests {
     #[test]
     fn a_long_paste_shows_its_start() {
         let text: String = (1..=10).map(|line| format!("line {line}\n")).collect();
-        let details = Prompt::Paste(text).details();
+        let details = Prompt::Paste(text).details(400);
         assert_eq!(details.len(), 7);
         assert_eq!(details[0], "line 1");
         assert_eq!(details[6], "… 4 more");
@@ -268,13 +327,60 @@ mod tests {
             line: None,
             column: None,
         };
-        let details = Prompt::Program(target).details();
+        let details = Prompt::Program(target).details(400);
         assert_eq!(details, ["run.sh", "/a/long/folder"]);
     }
 
     #[test]
     fn hidden_characters_do_not_reach_the_card() {
-        let details = Prompt::Paste("a\x1bb\u{202E}\rc".into()).details();
-        assert_eq!(details, ["a b ", "c"]);
+        let details = Prompt::Paste("a\x1bb\u{202E}\rc".into()).details(400);
+        assert_eq!(details, ["a\\u{1b}b\\u{202e}", "c"]);
+        let file = |name: &str| Target::File {
+            path: format!("/f/{name}").into(),
+            line: None,
+            column: None,
+        };
+        let details = Prompt::Program(file("a\u{200b}\u{5d0}.sh")).details(400);
+        assert_eq!(details[0], "a\\u{200b}\\u{5d0}.sh");
+        let link = Target::Address("https://a.b/\u{202e}é".into());
+        assert_eq!(
+            Prompt::Link(link).details(400),
+            ["https://a.b/%E2%80%AE%C3%A9"]
+        );
+    }
+
+    #[test]
+    fn a_long_address_shows_its_end_and_its_length() {
+        let app = |address: &str| Prompt::App(Target::App(address.into()), "ssh".into());
+        let short = format!("ssh://trusted/{}", "a".repeat(300));
+        assert_eq!(app(&short).details(400), [short]);
+        let long = format!("ssh://trusted/{}evil", "a".repeat(1000));
+        let details = app(&long).details(400);
+        assert!(details[0].starts_with("ssh://trusted/a"));
+        assert_eq!(details[1], "… 618 more characters …");
+        assert!(details[2].ends_with("aevil"));
+    }
+
+    #[test]
+    fn a_small_card_shows_less_but_always_the_end() {
+        let address = format!("ssh://trusted/{}evil", "a ".repeat(500));
+        let prompt = Prompt::App(Target::App(address), "ssh".into());
+        let lines = |lines| prompt.lines(Room { letters: 38, lines });
+        for room in [20, 9, 6, 3] {
+            let lines = lines(room).unwrap();
+            assert!(lines.len() <= room, "{lines:?}");
+            assert!(lines.last().unwrap().ends_with("evil"));
+        }
+        assert_eq!(lines(2), None);
+    }
+
+    #[test]
+    fn always_says_for_which_links() {
+        let always = |scheme: &str| {
+            let target = Target::App(format!("{scheme}:x"));
+            Prompt::App(target, scheme.into()).always()
+        };
+        assert_eq!(always("ssh").unwrap(), "Always Open All ssh Links");
+        assert_eq!(always(&"a".repeat(80)), None);
     }
 }

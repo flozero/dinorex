@@ -22,7 +22,7 @@ impl TerminalView {
     ) {
         cx.stop_propagation();
         if self.question.is_some() {
-            self.prompt_key(event, cx);
+            self.prompt_key(event, window, cx);
             self.last_key = Some(Instant::now());
             return;
         }

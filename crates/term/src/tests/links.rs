@@ -145,6 +145,15 @@ fn a_link_says_whether_it_opens_an_app() {
 }
 
 #[test]
+fn the_address_for_an_app_hides_nothing() {
+    let address = |address: &str| first_link(&marked(address)).unwrap().target;
+    let app = |address: &str| Target::App(address.into());
+    assert_eq!(address("ssh://a\u{202e}b.c"), app("ssh://a%E2%80%AEb.c"));
+    assert_eq!(address("sSh://a -x\u{200b}"), app("sSh://a%20-x%E2%80%8B"));
+    assert_eq!(address("SSH://a.b").app_scheme().as_deref(), Some("ssh"));
+}
+
+#[test]
 fn every_link_on_screen_is_found_once() {
     let link = marked("https://a.b/two").replace("here", "tw\r\no");
     let screen = screen(&format!(

@@ -91,6 +91,7 @@ mod mouse;
 mod opening;
 mod paint;
 mod paste;
+mod plain_text;
 mod program_color;
 mod prompt;
 mod row;
