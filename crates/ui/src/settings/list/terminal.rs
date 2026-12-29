@@ -1,15 +1,7 @@
 //! Terminal.
 
-use super::{
-    Choice, Control, Page, Section, choice, choices, field, number, range, setting, switch,
-};
-use crate::settings::{BoldBright, CursorBlink, CursorStyle, FontStyles, SelectionColor};
-
-const ACCESS: &[Choice] = &[
-    choice("ask", "Ask"),
-    choice("always", "Always"),
-    choice("never", "Never"),
-];
+use super::{Control, Page, Section, choice, choices, field, number, range, setting, switch};
+use crate::settings::{Access, BoldBright, CursorBlink, CursorStyle, FontStyles, SelectionColor};
 
 pub const SECTIONS: &[Section] = &[
     Section {
@@ -235,18 +227,30 @@ pub const SECTIONS: &[Section] = &[
             choices(
                 "terminal.links.custom_schemes",
                 "Links that open apps",
-                ACCESS,
+                Access::CHOICES,
             )
-            .words("url scheme permission")
+            .about("Such as ssh:// links. Web pages always open in the browser.")
+            .words("url scheme permission vscode launch")
             .feature("permissions-links-that-open-apps")
-            .checked("the changelog of the Mac app: it asks"),
+            .checked("the changelog of the Mac app: it asks")
+            .ready(field!(app_links)),
+            setting("terminal.links.trusted", "Trusted links", Control::Words)
+                .about("They open without a question.")
+                .words("url scheme permission always open apps")
+                .feature("permissions-trusted-links")
+                .only_if(|settings| {
+                    settings.app_links == Access::Ask && !settings.trusted_links.is_empty()
+                })
+                .ready(field!(trusted_links)),
             choices(
                 "terminal.clipboard.read",
                 "Programs read the clipboard",
-                ACCESS,
+                Access::CHOICES,
             )
+            .about("Only a program of the pane in use can.")
             .words("osc 52 paste permission")
-            .feature("permissions-clipboard-read-access"),
+            .feature("permissions-clipboard-read-access")
+            .ready(field!(clipboard_access)),
         ],
         more: None,
     },

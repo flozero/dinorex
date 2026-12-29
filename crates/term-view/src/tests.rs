@@ -3,6 +3,7 @@
 mod copy_mode;
 mod find;
 mod held_keys;
+mod permissions;
 mod typed_path;
 
 use std::sync::mpsc::{Receiver, channel};

@@ -217,6 +217,14 @@ choices! {
         Tap = "tap", "Tap";
     }
 
+    /// What happens when a program, or a link of a program, asks for something.
+    pub enum Access {
+        #[default]
+        Ask = "ask", "Ask";
+        Always = "always", "Always";
+        Never = "never", "Never";
+    }
+
     /// Which of the bold and italic text of programs is drawn that way.
     pub enum FontStyles {
         #[default]

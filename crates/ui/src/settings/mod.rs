@@ -225,6 +225,13 @@ pub struct Settings {
     pub selection_background: SelectionColor,
     pub selection_rounded: bool,
 
+    /// Programs that read the clipboard.
+    pub clipboard_access: Access,
+    /// Links that open another app than the browser.
+    pub app_links: Access,
+    /// The kinds of links that open without a question, with commas: `ssh, vscode`.
+    pub trusted_links: SharedString,
+
     /// Where the shell of a new session starts. Empty: where the server wants.
     pub new_session_folder: SharedString,
     /// Runs in new terminals instead of the shell of the user. Empty: the shell.
@@ -346,6 +353,10 @@ impl Default for Settings {
             selection_background: SelectionColor::default(),
             selection_rounded: false,
 
+            clipboard_access: Access::default(),
+            app_links: Access::default(),
+            trusted_links: SharedString::default(),
+
             new_session_folder: SharedString::default(),
             shell_command: SharedString::default(),
 
@@ -362,6 +373,12 @@ impl Default for Settings {
 impl Global for Settings {}
 
 impl Settings {
+    /// Whether the user has chosen to always open links of this kind.
+    pub fn trusts_links(&self, scheme: &str) -> bool {
+        let mut trusted = self.trusted_links.split(',').map(str::trim);
+        trusted.any(|trusted| trusted.eq_ignore_ascii_case(scheme))
+    }
+
     pub fn get(cx: &App) -> &Self {
         cx.global::<Self>()
     }

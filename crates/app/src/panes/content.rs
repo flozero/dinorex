@@ -11,7 +11,7 @@
 //! - The press that gives the focus to a pane never arrives here, but the release after it does.
 
 use crate::core::{Core, kinds};
-use crate::files::{self, Place};
+use crate::files::{self, Place, open_app_link};
 use crate::server_view::message;
 use crate::welcome::Welcome;
 use crate::workspace::{Named, Workspace};
@@ -225,6 +225,13 @@ impl PaneContent {
                 self.workspace.update(cx, |workspace, cx| {
                     workspace.open_address(&place, address, cx)
                 });
+            }
+            TerminalEvent::Open(Target::App(address)) => open_app_link(address.clone(), cx),
+            TerminalEvent::LinkRefused(scheme) => {
+                let notice = Notice::new(NoticeKind::Warning, "Link Not Opened")
+                    .detail(format!("The settings never open {scheme} links."));
+                self.workspace
+                    .update(cx, |workspace, cx| workspace.notify(notice, cx));
             }
             TerminalEvent::Open(Target::File { path, .. }) => cx.open_with_system(path),
             TerminalEvent::OpenElsewhere(path) => {

@@ -577,7 +577,7 @@
  "action:action-client-setting-terminal-links-custom-schemes": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-terminal-new-sessions-default-folder": {
   "lot": 4,
@@ -5530,7 +5530,7 @@
   "lot": 4,
   "same_as": "setting:setting-permissions-links-that-open-apps",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:f8469c58f5": {
   "lot": 1,
@@ -8762,7 +8762,7 @@
   "lot": 4,
   "same_as": "setting:setting-permissions-links-that-open-apps",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:988c706ff5": {
   "lot": "skip",
@@ -9871,17 +9871,17 @@
  "setting:setting-permissions-clipboard-read-access": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-permissions-links-that-open-apps": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-permissions-trusted-links": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-program-activity-animate-blocked-tabs": {
   "lot": 4,

@@ -2,12 +2,13 @@
 
 use std::ops::Range;
 
-const SCHEMES: [&str; 14] = [
+const SCHEMES: [&str; 15] = [
     "https://",
     "http://",
     "ftp://",
     "file://",
     "ssh://",
+    "vscode://",
     "git://",
     "ipfs://",
     "ipns://",

@@ -2,11 +2,11 @@
 
 use super::controls::change;
 use dinorex_ui::controls::{button, menu_button};
-use dinorex_ui::settings::list::Setting;
+use dinorex_ui::settings::list::{Control, Setting};
 use dinorex_ui::{Fonts, Icon, PillKind, Settings, TextRole, Theme, Typography};
 use gpui::{
-    AnyElement, App, AppContext, Context, IntoElement, KeyDownEvent, ParentElement,
-    PathPromptOptions, Render, SharedString, Styled, Window, div, prelude::*, px,
+    AnyElement, App, AppContext, Context, Div, IntoElement, KeyDownEvent, ParentElement,
+    PathPromptOptions, Render, SharedString, Stateful, Styled, Window, div, prelude::*, px,
 };
 use std::path::Path;
 
@@ -138,24 +138,27 @@ impl Render for Dragged {
     }
 }
 
-/// The fonts of the list, to drag up and down. Alt and the arrows move one too.
-pub fn font_rows(setting: &'static Setting, cx: &App) -> Option<AnyElement> {
+/// The names of the list. Fonts have an order: they are dragged up and down, and Alt and the arrows
+/// move one too.
+pub fn rows(setting: &'static Setting, cx: &App) -> Option<AnyElement> {
     let names = chosen(setting, cx);
     if names.is_empty() {
         return None;
     }
     let rows = names.iter().enumerate();
-    let rows = rows.map(|(index, name)| font_row(setting, index, name.clone(), cx));
+    let rows = rows.map(|(index, name)| {
+        let row = row(setting, index, name.clone(), cx);
+        match setting.control {
+            Control::Fonts => font_row(row, setting, index, name.clone(), cx),
+            _ => row,
+        }
+    });
     let list = div().flex().flex_col().gap(px(2.)).children(rows);
     Some(list.into_any_element())
 }
 
-fn font_row(
-    setting: &'static Setting,
-    index: usize,
-    name: SharedString,
-    cx: &App,
-) -> impl IntoElement {
+/// A name with the button that removes it.
+fn row(setting: &'static Setting, index: usize, name: SharedString, cx: &App) -> Stateful<Div> {
     let theme = Theme::get(cx);
     let (accent, quiet) = (theme.palette.accent_solid, theme.surfaces.text_secondary);
     let remove = move |cx: &mut App| {
@@ -165,9 +168,6 @@ fn font_row(
         }
         save(setting, &names, cx);
     };
-    let to = move |to: usize, from: usize, cx: &mut App| {
-        save(setting, &moved(chosen(setting, cx), from, to), cx);
-    };
     let close = div()
         .id("remove")
         .p(px(3.))
@@ -175,7 +175,8 @@ fn font_row(
         .hover(|button| button.bg(theme.surfaces.button_hover))
         .on_click(move |_, _, cx| remove(cx))
         .child(Icon::Close.view(px(11.)).text_color(quiet));
-    let dragged = name.clone();
+    let is_font = setting.control == Control::Fonts;
+    let grip = is_font.then(|| Icon::Move.view(px(12.)).text_color(quiet));
     div()
         // Not its place: the focus follows the font when it moves.
         .id(name.clone())
@@ -189,9 +190,31 @@ fn font_row(
         .bg(theme.surfaces.button_hover.opacity(0.5))
         .text_role(TextRole::Row)
         .focus_visible(|row| row.border_1().border_color(accent))
-        .drag_over::<FontPlace>(move |row, _, _, _| row.bg(accent.opacity(0.35)))
+        .on_key_down(move |event: &KeyDownEvent, _, cx| {
+            if matches!(event.keystroke.key.as_str(), "delete" | "backspace") {
+                remove(cx);
+                cx.stop_propagation();
+            }
+        })
+        .children(grip)
+        .child(div().flex_1().min_w_0().truncate().child(name))
+        .child(close)
+}
+
+fn font_row(
+    row: Stateful<Div>,
+    setting: &'static Setting,
+    index: usize,
+    name: SharedString,
+    cx: &App,
+) -> Stateful<Div> {
+    let accent = Theme::get(cx).palette.accent_solid;
+    let to = move |to: usize, from: usize, cx: &mut App| {
+        save(setting, &moved(chosen(setting, cx), from, to), cx);
+    };
+    row.drag_over::<FontPlace>(move |row, _, _, _| row.bg(accent.opacity(0.35)))
         .on_drag(FontPlace(index), move |_, _, _, cx| {
-            let name = dragged.clone();
+            let name = name.clone();
             cx.new(|_| Dragged { name })
         })
         .on_drop(move |from: &FontPlace, _, cx| to(index, from.0, cx))
@@ -200,14 +223,10 @@ fn font_row(
             match key.key.as_str() {
                 "up" if key.modifiers.alt && index > 0 => to(index - 1, index, cx),
                 "down" if key.modifiers.alt => to(index + 1, index, cx),
-                "delete" | "backspace" => remove(cx),
                 _ => return,
             }
             cx.stop_propagation();
         })
-        .child(Icon::Move.view(px(12.)).text_color(quiet))
-        .child(div().flex_1().min_w_0().truncate().child(name))
-        .child(close)
 }
 
 #[cfg(test)]

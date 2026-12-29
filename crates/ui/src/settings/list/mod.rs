@@ -170,6 +170,8 @@ pub enum Control {
     FontStyle,
     /// Names of font families with commas, the first ones first.
     Fonts,
+    /// Words with commas that something else adds. The user only removes them.
+    Words,
     /// The name of a theme.
     Theme {
         dark: bool,
@@ -378,6 +380,7 @@ impl Control {
             Self::Font => "the name of a font".to_owned(),
             Self::FontStyle => "the name of a style, such as Light".to_owned(),
             Self::Fonts => "names of fonts with commas".to_owned(),
+            Self::Words => "words with commas".to_owned(),
             Self::Theme { .. } => "the name of a theme".to_owned(),
         }
     }
@@ -503,7 +506,6 @@ mod tests {
         ("pair", "a list of devices"),
         ("install-rex-", "opens a page"),
         ("ssh-ssh-agent-status", "a state"),
-        ("permissions-trusted-links", "a list of links"),
         ("experimental-features-connect-through", "the server has it"),
         (
             "experimental-features-use-superlogical",

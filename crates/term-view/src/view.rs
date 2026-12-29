@@ -48,6 +48,8 @@ pub enum TerminalEvent {
     /// Open this address or file. The user has already agreed if it is not what the text shows,
     /// or if the file could run.
     Open(dinorex_term::Target),
+    /// The settings say to never open links of this kind, such as `ssh`.
+    LinkRefused(String),
     /// Open this file, that is not on this computer. Give the copy to [`TerminalView::open_file`].
     OpenElsewhere(PathBuf),
     /// Show these without opening them, from the one with this number. The files are the ones of

@@ -254,7 +254,8 @@ fn another(setting: &Setting, now: &Settings) -> serde_json::Value {
         | Control::Shell
         | Control::Font
         | Control::FontStyle
-        | Control::Fonts => "true".into(),
+        | Control::Fonts
+        | Control::Words => "true".into(),
     }
 }
 

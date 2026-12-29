@@ -1,7 +1,7 @@
 //! The questions a terminal asks, in a small card over it.
 
 use dinorex_term::Target;
-use dinorex_ui::{CALM, Elevation, Settings, TextRole, Theme, Typography, popup};
+use dinorex_ui::{CALM, Elevation, Settings, TextRole, Theme, Typography, popup, update_settings};
 use gpui::{
     AnyElement, App, Context, Div, Hsla, IntoElement, KeyDownEvent, MouseButton, SharedString,
     Stateful, Window, div, prelude::*, px,
@@ -18,6 +18,8 @@ pub enum Prompt {
     Paste(String),
     /// This link is not the one that the text shows.
     Link(Target),
+    /// This link opens another app. Its scheme is the second one.
+    App(Target, String),
     /// Opening this file could run it.
     Program(Target),
     /// A program asks for the text of the clipboard.
@@ -38,6 +40,7 @@ impl Prompt {
         match self {
             Prompt::Paste(_) => "This paste could run commands",
             Prompt::Link(_) => "This link goes somewhere else",
+            Prompt::App(..) => "This link opens another app",
             Prompt::Program(_) => "This file could run commands",
             Prompt::ReadClipboard(_) => "Let this program read the clipboard?",
         }
@@ -46,7 +49,7 @@ impl Prompt {
     fn accept(&self) -> &'static str {
         match self {
             Prompt::Paste(_) => "Paste",
-            Prompt::Link(_) => "Open",
+            Prompt::Link(_) | Prompt::App(..) => "Open",
             Prompt::Program(_) => "Open Anyway",
             Prompt::ReadClipboard(_) => "Allow",
         }
@@ -56,7 +59,7 @@ impl Prompt {
     fn details(&self) -> Vec<SharedString> {
         let text = match self {
             Prompt::Paste(text) => text.replace('\r', "\n"),
-            Prompt::Link(target) | Prompt::Program(target) => {
+            Prompt::Link(target) | Prompt::Program(target) | Prompt::App(target, _) => {
                 return target_details(target);
             }
             Prompt::ReadClipboard(request) => {
@@ -127,7 +130,7 @@ impl TerminalView {
         match self.question.take().map(|question| question.prompt) {
             // What was typed since the paste still waits behind it.
             Some(Prompt::Paste(text)) => self.paste_now(text, cx),
-            Some(Prompt::Link(target) | Prompt::Program(target)) => {
+            Some(Prompt::Link(target) | Prompt::Program(target) | Prompt::App(target, _)) => {
                 cx.emit(TerminalEvent::Open(target))
             }
             Some(Prompt::ReadClipboard(request)) => self.give_clipboard(request, cx),
@@ -135,6 +138,21 @@ impl TerminalView {
         }
         self.go_on(cx);
         cx.notify();
+    }
+
+    /// The answer is also for the next links of this kind.
+    pub(crate) fn always_accept(&mut self, cx: &mut Context<Self>) {
+        if let Some(Prompt::App(_, scheme)) = self.question.as_ref().map(|asked| &asked.prompt) {
+            let scheme = scheme.clone();
+            update_settings(cx, |settings| {
+                let trusted = &settings.trusted_links;
+                settings.trusted_links = match trusted.is_empty() {
+                    true => scheme.clone().into(),
+                    false => format!("{trusted}, {scheme}").into(),
+                };
+            });
+        }
+        self.accept_prompt(cx);
     }
 
     fn cancel_prompt(&mut self, cx: &mut Context<Self>) {
@@ -155,7 +173,12 @@ impl TerminalView {
             .on_click(cx.listener(|view, _, _, cx| view.cancel_prompt(cx)));
         let accept = button("accept", prompt.accept(), danger)
             .on_click(cx.listener(|view, _, _, cx| view.accept_prompt(cx)));
-        let buttons = vec![cancel, accept];
+        let always = matches!(prompt, Prompt::App(..)).then(|| {
+            button("always", "Always Open", text)
+                .on_click(cx.listener(|view, _, _, cx| view.always_accept(cx)))
+        });
+        let buttons = [Some(cancel), always, Some(accept)];
+        let buttons = buttons.into_iter().flatten().collect();
         let card = card(prompt.title(), prompt.details(), buttons, window, cx);
         let layer = div()
             .absolute()

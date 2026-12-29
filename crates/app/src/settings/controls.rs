@@ -128,6 +128,7 @@ impl Fields {
                 shell_menu(setting, value.as_str().unwrap_or_default()),
                 self.text(setting, &value, window, cx),
             ),
+            Control::Words => div().into_any_element(),
             Control::Fonts => font_menu(setting, cx).into_any_element(),
             Control::Font | Control::FontStyle | Control::Theme { .. } => list(setting, &value, cx),
         }

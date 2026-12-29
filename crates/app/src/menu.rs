@@ -108,7 +108,9 @@ pub fn text_items(link: Option<&Target>, workspace: &Workspace, cx: &App) -> Vec
     let mut items = Vec::new();
     if let Some(link) = link {
         items.push(menu.item("dinorex.link.open", "Open Link"));
-        items.push(menu.item("dinorex.link.look", "Quick Look"));
+        if !matches!(link, Target::App(_)) {
+            items.push(menu.item("dinorex.link.look", "Quick Look"));
+        }
         if let Target::File { .. } = link {
             items.push(menu.item("dinorex.link.open_in_pane", "Open in Pane"));
             let is_here = files::same_computer(&Default::default(), workspace, cx).is_some();
