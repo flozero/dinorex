@@ -295,11 +295,11 @@ mod tests {
     fn leaving_waits_for_what_is_being_removed() {
         let copies = Arc::new(Copies::default());
         let writing = copies.enter();
+        let start = std::time::Instant::now();
         let removing = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(50));
             drop(writing);
         });
-        let start = std::time::Instant::now();
         copies.wait(Duration::from_secs(10));
         assert!(start.elapsed() >= Duration::from_millis(50));
         assert!(start.elapsed() < Duration::from_secs(5));
