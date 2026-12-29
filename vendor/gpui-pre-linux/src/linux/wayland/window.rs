@@ -175,23 +175,9 @@ impl WaylandSurfaceState {
                 surface.id(),
             );
 
-            let width = f32::from(params.bounds.size.width);
-            let height = f32::from(params.bounds.size.height);
-            layer_surface.set_size(width as u32, height as u32);
-
+            Self::set_layer_size(&layer_surface, options.anchor, params.bounds.size);
             layer_surface.set_anchor(super::layer_shell::wayland_anchor(options.anchor));
-            layer_surface.set_keyboard_interactivity(
-                super::layer_shell::wayland_keyboard_interactivity(options.keyboard_interactivity),
-            );
-
-            if let Some(margin) = options.margin {
-                layer_surface.set_margin(
-                    f32::from(margin.0) as i32,
-                    f32::from(margin.1) as i32,
-                    f32::from(margin.2) as i32,
-                    f32::from(margin.3) as i32,
-                )
-            }
+            Self::apply_layer_options(&layer_surface, options);
 
             if let Some(exclusive_zone) = options.exclusive_zone {
                 layer_surface.set_exclusive_zone(f32::from(exclusive_zone) as i32);
@@ -433,10 +419,9 @@ impl WaylandSurfaceState {
             WaylandSurfaceState::Xdg(WaylandXdgSurfaceState { xdg_surface, .. }) => {
                 xdg_surface.set_window_geometry(x, y, width, height);
             }
-            WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, .. }) => {
-                // cannot set window position of a layer surface
-                layer_surface.set_size(width as u32, height as u32);
-            }
+            // HERDR: it has no window geometry. Its size includes the shadow, and only changes in
+            // `resize`: sent back without the shadow, it would shrink at each configure.
+            WaylandSurfaceState::LayerShell(_) => {}
             WaylandSurfaceState::Popup(WaylandPopupSurfaceState { xdg_surface, .. }) => {
                 xdg_surface.set_window_geometry(x, y, width, height);
             }
@@ -465,6 +450,39 @@ impl WaylandSurfaceState {
             let positioner = build_popup_positioner(globals, options, size, parent_geometry);
             xdg_popup.reposition(&positioner, token);
             positioner.destroy();
+        }
+    }
+
+    /// HERDR: between two anchored edges, the size is the compositor's.
+    fn set_layer_size(
+        layer_surface: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+        anchor: Anchor,
+        size: Size<Pixels>,
+    ) {
+        let along = |edges: Anchor, length: Pixels| match anchor.contains(edges) {
+            true => 0,
+            false => f32::from(length) as u32,
+        };
+        layer_surface.set_size(
+            along(Anchor::LEFT | Anchor::RIGHT, size.width),
+            along(Anchor::TOP | Anchor::BOTTOM, size.height),
+        );
+    }
+
+    fn apply_layer_options(
+        layer_surface: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+        options: &gpui::layer_shell::LayerShellOptions,
+    ) {
+        layer_surface.set_keyboard_interactivity(
+            super::layer_shell::wayland_keyboard_interactivity(options.keyboard_interactivity),
+        );
+        if let Some(margin) = options.margin {
+            layer_surface.set_margin(
+                f32::from(margin.0) as i32,
+                f32::from(margin.1) as i32,
+                f32::from(margin.2) as i32,
+                f32::from(margin.3) as i32,
+            )
         }
     }
 
@@ -1819,6 +1837,9 @@ impl PlatformWindow for WaylandWindow {
         // Keep window geometry consistent with configure handling. On Wayland, window geometry is
         // surface-local: resizing should not attempt to translate the window; the compositor
         // controls placement. We also account for client-side decoration insets and tiling.
+        if let WaylandSurfaceState::LayerShell(layer) = &state.surface_state {
+            WaylandSurfaceState::set_layer_size(&layer.layer_surface, layer.anchor, size);
+        }
         state.send_geometry(size);
 
         state
@@ -2185,6 +2206,14 @@ impl PlatformWindow for WaylandWindow {
         if state.surface_state.set_exclusive_edge(edge) {
             // Commit to apply it immediately, otherwise it only takes effect
             // on the next frame.
+            state.surface.commit();
+        }
+    }
+
+    fn set_layer_shell(&self, options: &gpui::layer_shell::LayerShellOptions) {
+        let state = self.borrow();
+        if let WaylandSurfaceState::LayerShell(layer) = &state.surface_state {
+            WaylandSurfaceState::apply_layer_options(&layer.layer_surface, options);
             state.surface.commit();
         }
     }

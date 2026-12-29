@@ -2910,6 +2910,14 @@ impl Window {
         self.platform_window.set_exclusive_edge(edge);
     }
 
+    /// HERDR: moves a layer-shell window that is open: only the margins and the keyboard
+    /// interactivity of the options count. An axis with both edges anchored takes its size from
+    /// the screen and the margins. (Wayland layer-shell windows only)
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    pub fn set_layer_shell(&self, options: &crate::layer_shell::LayerShellOptions) {
+        self.platform_window.set_layer_shell(options);
+    }
+
     /// Start an interactive window resize operation if this window is resizable.
     pub fn start_window_resize(&self, edge: ResizeEdge) {
         if self.is_resizable {

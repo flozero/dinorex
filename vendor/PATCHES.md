@@ -18,9 +18,9 @@ To upgrade a crate later, import the new pristine tarball and replay only the `f
 
 | Crate | Path | Base Version | Patches | Notes |
 | --- | --- | --- | ---: | --- |
-| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 22 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
+| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 23 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
 | `gpui-pre-wgpu` | `vendor/gpui-pre-wgpu` | `0.3.14` | 7 | Updated `0.3.8 -> 0.3.14` |
-| `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 19 | Updated `0.3.8 -> 0.3.14` |
+| `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 20 | Updated `0.3.8 -> 0.3.14` |
 | `gpui-pre-apple` | `vendor/gpui-pre-apple` | `0.3.14` | 5 | Updated `0.3.8 -> 0.3.14` (A1 narrowed; A3 moved from `gpui-pre-macos`; A4 backports zed `#67486` `CADisplayLink`; A5 adds the activity check for M11) |
 | `gpui-pre-macos` | `vendor/gpui-pre-macos` | `0.3.14` | 9 | Updated `0.3.8 -> 0.3.14` (M1 dropped; M2 narrowed to macOS <= 13; M6 moved to A3; M8 added for Rust 1.95.0; M9 keeps `Selection` blur below macOS 26; M10 backports zed `#67486` `CADisplayLink`; M11 draws `CADisplayLink` ticks from the main queue) |
 | `gpui-pre-windows` | `vendor/gpui-pre-windows` | `0.3.14` | 6 | Updated `0.3.8 -> 0.3.14` (Win6 dropped; Win7 reshaped for depth buffer + translucent-only path) |
@@ -61,6 +61,7 @@ Pristine import commit: `chore(vendor): import gpui-pre 0.3.14`
 | G20 | `feat(vendor): say whether a font family is there` *(dinorex)* | Adds `TextSystem::has_family`. |
 | G21 | `feat(vendor): show what a parsed SVG holds` *(dinorex)* | Adds `ParsedSvg::tree`. | A small SVG can ask for a huge pattern or for many layers, and an allocation that fails stops the app: `dinorex` counts them before it draws. | **Missing** (the field is private). | `dinorex` `look::svg` tests. | Upstream limits the memory of a drawing. |
 | G22 | `test(vendor): let tests open files` *(dinorex)* | `TestPlatform::open_with_system` does nothing instead of `unimplemented!()`. | A test of what the app says after it opened a file. | **Missing**. | `dinorex` `live::files` tests. | Upstream implements it. |
+| G23 | `feat(vendor): place a layer-shell window that is open` *(dinorex)* | `Window::set_layer_shell` changes the margins and the keyboard interactivity of an open layer-shell window (does nothing on other windows). L21 is its other half. | The place of the Quick Terminal is a share of the screen, known only once the compositor has chosen the screen. | **Missing**: only `set_exclusive_zone` and `set_exclusive_edge`. | By eye in sway, `dinorex --quick-terminal`. | Upstream can move an open layer-shell window. |
 
 ---
 
@@ -107,6 +108,7 @@ Pristine import commit: `chore(vendor): import gpui-pre-linux 0.3.14`
 | L18 | `fix(vendor): tell tests what a key reports` *(dinorex)* | Makes `key_from_xkb` public: the `Keystroke` and the `RawKey` (G16) of a key, for a state of `xkbcommon`. | Shortcuts depend on what xkb says of each layout, such as whether Shift is a part of the character. | **Missing**. | `dinorex` `keymap::press::xkb_tests`. | Upstream has a test keyboard with layouts. |
 | L19 | `fix(vendor): paste the files of a file manager, and none of a web page` *(dinorex)* | `read_from_clipboard_async` and `read_from_primary_async` (L12) give the files of a `text/uri-list` as `ExternalPaths`, before their text. A list that comes with the types of a browser is text, also in a drop. | A paste had only the text of copied files, so an app had to trust a text to find them, and any program can write a text. | **Missing**. | `cargo test -p gpui-pre-linux --lib wayland::cli`. | Upstream reads `text/uri-list` from the clipboard. |
 | L20 | `feat(vendor): come in front with the token of a notification` *(dinorex)* | Adds `set_activation_token`: the next `Window::activate_window` uses that token of `xdg_activation_v1` instead of asking for one. | A click on a notification of the desktop comes with a token. Without it, the compositor only says that the window wants attention. | **Missing** (only the token of the start of the app is used). | `a_notification_is_replaced_clicked_and_closed` in `crates/app/src/notify/desktop_tests.rs`, and a click on a notification while another app is in front. | Upstream lets the app give a token to `activate_window`. |
+| L21 | `feat(vendor): place a layer-shell window that is open` *(dinorex)* | `set_layer_shell` (G23). An axis with both edges anchored asks for the size 0, which means the size of the screen less the margins. A configure no longer sends a size back. | With a size, the compositor ignores the edges, and each configure took the inset of the shadow from the size of the window. | **Missing**. | By eye in sway, `dinorex --quick-terminal`. | Upstream follows the size of the compositor between two anchors. |
 
 ---
 
