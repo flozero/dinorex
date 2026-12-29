@@ -54,6 +54,11 @@ impl WindowMemory {
 
 /// `None` in tests: they must not write over the file of the user.
 fn path() -> Option<PathBuf> {
+    Some(state_folder()?.join("state.json"))
+}
+
+/// Where dinorex keeps what it needs from one run to the next. `None` in tests.
+pub fn state_folder() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
@@ -61,7 +66,7 @@ fn path() -> Option<PathBuf> {
         Some(folder) => PathBuf::from(folder),
         None => PathBuf::from(std::env::var_os("HOME")?).join(".local/state"),
     };
-    Some(folder.join("dinorex/state.json"))
+    Some(folder.join("dinorex"))
 }
 
 /// Whether the user has never opened this app: it has left no file. Ask before it writes one.

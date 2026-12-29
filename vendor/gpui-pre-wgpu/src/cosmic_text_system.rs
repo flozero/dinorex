@@ -80,6 +80,8 @@ struct LoadedFont {
     features: CosmicFontFeatures,
     // DINOREX: the axes of a variable font.
     variations: Vec<(swash::Tag, f32)>,
+    // DINOREX: what makes up a style that the face does not have.
+    made_up: MadeUp,
     is_known_emoji_font: bool,
     color_fallback_alias: Option<FontId>,
     foreground_glyphs: HashMap<(u32, u32), bool>,
@@ -525,6 +527,11 @@ impl CosmicTextSystemState {
                 empty_color_glyphs: HashMap::default(),
                 features: cosmic_features.clone(),
                 variations: font_variations(features),
+                // The faces that fill in keep their look: icons do not lean.
+                made_up: match is_fallback {
+                    true => MadeUp::default(),
+                    false => MadeUp::read(features),
+                },
                 is_known_emoji_font: check_is_known_emoji_font(&postscript_name),
                 color_fallback_alias: None,
                 foreground_glyphs: HashMap::default(),
@@ -698,6 +705,12 @@ impl CosmicTextSystemState {
             renderer.format(Format::Alpha).offset(subpixel_offset);
         }
 
+        if !params.is_emoji {
+            loaded_font
+                .made_up
+                .apply(&mut renderer, pixel_size * params.scale_factor);
+        }
+
         renderer
             .render(&mut scaler, glyph_id)
             .with_context(|| format!("unable to render glyph via swash for {params:?}"))
@@ -735,6 +748,7 @@ impl CosmicTextSystemState {
                 empty_color_glyphs: HashMap::default(),
                 features: CosmicFontFeatures::new(),
                 variations: Vec::new(),
+                made_up: MadeUp::default(),
                 is_known_emoji_font: check_is_known_emoji_font(&face.post_script_name),
                 color_fallback_alias: None,
                 foreground_glyphs: HashMap::default(),
@@ -1584,7 +1598,7 @@ fn charmap_covers(loaded_fonts: &[LoadedFont], id: FontId, ch: char) -> bool {
 fn cosmic_font_features(features: &FontFeatures) -> Result<CosmicFontFeatures> {
     let mut result = CosmicFontFeatures::new();
     for feature in features.0.iter() {
-        if feature.0.starts_with('@') {
+        if feature.0.starts_with(['@', '~']) {
             continue;
         }
         let name_bytes: [u8; 4] = feature
@@ -1608,6 +1622,39 @@ fn font_variations(features: &FontFeatures) -> Vec<(swash::Tag, f32)> {
         Some((swash::tag_from_bytes(&name), f32::from_bits(*value)))
     };
     features.0.iter().filter_map(axis).collect()
+}
+
+// DINOREX: two more entries of `FontFeatures`, `~bold` and `~ital`, thicken and slant the glyphs of a
+// face without these styles.
+#[derive(Clone, Copy, Default)]
+struct MadeUp {
+    bold: bool,
+    italic: bool,
+}
+
+impl MadeUp {
+    /// For each side of a line, for a font size of 1.
+    const THICKER: f32 = 0.022;
+    const DEGREES: f32 = 12.0;
+
+    fn read(features: &FontFeatures) -> Self {
+        let has = |name: &str| features.0.iter().any(|(other, _)| other == name);
+        Self {
+            bold: has("~bold"),
+            italic: has("~ital"),
+        }
+    }
+
+    fn apply(self, renderer: &mut Render, size: f32) {
+        if self.bold {
+            renderer.embolden(size * Self::THICKER);
+        }
+        if self.italic {
+            let lean = swash::zeno::Angle::from_degrees(Self::DEGREES);
+            let slant = swash::zeno::Transform::skew(lean, swash::zeno::Angle::ZERO);
+            renderer.transform(Some(slant));
+        }
+    }
 }
 
 #[cfg(feature = "font-kit")]

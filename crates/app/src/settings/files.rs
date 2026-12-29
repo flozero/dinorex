@@ -2,12 +2,12 @@
 
 use super::controls::theme_setting;
 use super::screen::Screen;
-use crate::core::Core;
+use crate::hosts;
 use crate::keymap;
 use dinorex_ui::settings::list;
 use dinorex_ui::themes;
 use dinorex_ui::{Notice, NoticeKind, Settings, change_setting};
-use gpui::{App, AppContext, ClipboardItem, Context, Entity, PathPromptOptions, Task, Window};
+use gpui::{App, AppContext, ClipboardItem, Context, PathPromptOptions, Task, Window};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
@@ -123,8 +123,9 @@ impl Screen {
 
 /// What helps to understand a problem. It has no names of sessions, folders or programs: the user
 /// can paste it in public.
-fn debug_info(core: &Core, cx: &App) -> String {
-    let state = core.state();
+fn debug_info(cx: &App) -> String {
+    let state = hosts::here(cx).map(|core| core.read(cx).state().clone());
+    let state = state.unwrap_or_default();
     let server = state.server.as_ref();
     let server = server.map_or("not connected".to_owned(), |server| {
         format!("API {}", server.api_revision)
@@ -132,7 +133,7 @@ fn debug_info(core: &Core, cx: &App) -> String {
     let system = |variable: &str| std::env::var(variable).unwrap_or_else(|_| "unknown".to_owned());
     let tabs: usize = state.sessions.iter().map(|it| it.windows.len()).sum();
     let mut text = format!(
-        "dinorex {} (API {})\nRex server: {server}\nDesktop: {} ({})\nSessions: {}, tabs: {tabs}\n",
+        "dinorex {} (API {})\nRex server of this computer: {server}\nDesktop: {} ({})\nSessions: {}, tabs: {tabs}\n",
         env!("CARGO_PKG_VERSION"),
         rex_client::API_REVISION,
         system("XDG_CURRENT_DESKTOP"),
@@ -144,18 +145,29 @@ fn debug_info(core: &Core, cx: &App) -> String {
     for setting in changed.filter(|setting| setting.is_changed(now)) {
         // A text of the user can be private.
         let value = match setting.control {
-            list::Control::Text => "changed".to_owned(),
+            list::Control::Text | list::Control::Folder | list::Control::Shell => {
+                "changed".to_owned()
+            }
             _ => setting.value(now).unwrap_or_default().to_string(),
         };
         // Writing to a string cannot fail.
         let _ = writeln!(text, "{}: {value}", setting.name);
     }
+    let remote = hosts::list(cx).len().saturating_sub(1);
+    let _ = writeln!(text, "Remote hosts: {remote}");
     let mistakes = keymap::get(cx).diagnostics().len();
     let _ = writeln!(text, "Mistakes in shortcuts: {mistakes}");
     text
 }
 
-pub fn copy_debug_info(core: &Entity<Core>, cx: &mut App) {
-    let text = debug_info(core.read(cx), cx);
+pub fn copy_debug_info(window: &mut Window, cx: &mut App) {
+    let mut text = debug_info(cx);
+    if let Some(gpu) = window.gpu_specs() {
+        let _ = writeln!(
+            text,
+            "Graphics: {}, {} {}",
+            gpu.device_name, gpu.driver_name, gpu.driver_info
+        );
+    }
     cx.write_to_clipboard(ClipboardItem::new_string(text));
 }

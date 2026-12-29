@@ -62,6 +62,7 @@ impl Workspace {
         self.asking = None;
         self.undoable = None;
         self.visited = None;
+        self.linked = None;
         self.follow(window, cx);
     }
 

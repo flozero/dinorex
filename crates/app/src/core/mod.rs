@@ -33,7 +33,7 @@ pub use tab::Tab;
 pub use titles::{Title, short_path};
 
 use crate::failure;
-use crate::hosts::{self, HostId};
+use crate::hosts::{self, HERE, HostId};
 use crate::windows;
 use dinorex_ui::Settings;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, SharedString};
@@ -416,10 +416,14 @@ impl Core {
         command: fn(&Path) -> std::result::Result<(), String>,
         cx: &mut Context<Self>,
     ) {
-        // Only a server of this computer can be started from here.
+        // Only a server of this computer can be started from here. The socket of another host
+        // leads elsewhere.
         let Address::Socket(socket) = self.address.clone() else {
             return;
         };
+        if self.host != HERE {
+            return;
+        }
         self.server_start = ServerStart::Starting;
         cx.notify();
         let start = cx.background_spawn(async move { command(&socket) });

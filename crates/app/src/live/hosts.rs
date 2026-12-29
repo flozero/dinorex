@@ -3,6 +3,8 @@
 use super::*;
 use crate::hosts::{self, HERE, HostId, HostStatus};
 use crate::notify::{self, Order, Outputs};
+use crate::request::Request;
+use crate::rex_link::RexLink;
 use futures::channel::mpsc::unbounded;
 use gpui::App;
 use serde_json::{Value, json};
@@ -316,4 +318,41 @@ fn the_settings_test_and_change_a_host(cx: &mut TestAppContext) {
         names.collect::<Vec<_>>()
     });
     assert_eq!(names[1..], ["Attic", "Workshop"]);
+}
+
+/// A link from outside does not say its host: it is about this computer, and so is the server that
+/// Restart Server… is about.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_link_and_a_restart_are_about_this_computer(cx: &mut TestAppContext) {
+    let (here, far) = (Server::start(), Server::start());
+    let (mine, _) = session(&TestApp::other(&here), 1);
+    let (theirs, _) = session(&TestApp::other(&far), 1);
+    let mut app = TestApp::open(&here.socket(), vec![WindowMemory::default()], cx);
+    let host = app.add_host("Studio", &far.socket());
+    app.wait_host(&host, "the connection", HostStatus::is_connected);
+    app.key(0, "escape");
+    app.enter(&host);
+    assert_eq!(app.place(), (host.clone(), Some(theirs.clone())));
+
+    let open = |app: &mut TestApp, session: &SessionId| {
+        let link = RexLink::Session(session.clone());
+        app.cx.update(|cx| Request::OpenLink(link).answer(cx));
+        app.rest();
+    };
+    open(&mut app, &mine);
+    assert_eq!(app.place(), (HERE, Some(mine.clone())));
+    // One of another host shows nothing, and says so.
+    app.enter(&host);
+    open(&mut app, &theirs);
+    assert_eq!(app.place(), (HERE, Some(mine)));
+    assert_eq!(app.notice(0).as_deref(), Some("The Link Goes Nowhere"));
+
+    // The socket of a saved host is not one to start a server on.
+    app.enter(&host);
+    let far_core = app.workspace(0, |workspace, _, _| workspace.core().clone());
+    app.cx
+        .update(|cx| far_core.update(cx, Core::restart_server));
+    app.rest();
+    assert!(app.status(&host).is_connected());
 }

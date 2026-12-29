@@ -18,6 +18,8 @@ use serde_json::Value;
 pub enum Page {
     /// About the server. It has no settings.
     Server,
+    /// Opened from Server. It has no settings.
+    Diagnostics,
     General,
     RemoteHosts,
     Interface,
@@ -30,6 +32,7 @@ pub enum Page {
     Fonts,
     /// Every action and its keys. It has no settings.
     Shortcuts,
+    /// Rex for the coding agents. It has no settings: the agents keep theirs.
     Integrations,
     Notifications,
     QuickTerminal,
@@ -39,7 +42,7 @@ pub enum Page {
 impl Page {
     /// In the order of the Mac app, with the groups of its list.
     pub const GROUPS: [&[Self]; 5] = [
-        &[Self::Server],
+        &[Self::Server, Self::Diagnostics],
         &[Self::General, Self::RemoteHosts],
         &[Self::Interface, Self::Tabs, Self::Panes, Self::Themes],
         &[
@@ -60,6 +63,7 @@ impl Page {
     /// The page that opens this one. `None` for the ones of the list.
     pub fn parent(self) -> Option<Self> {
         match self {
+            Self::Diagnostics => Some(Self::Server),
             Self::Tabs | Self::Panes => Some(Self::Interface),
             Self::Fonts => Some(Self::Terminal),
             _ => None,
@@ -68,13 +72,18 @@ impl Page {
 
     /// Whether there is something on it now.
     pub fn is_ready(self) -> bool {
-        matches!(self, Self::Server | Self::Shortcuts) || settings_of(self).next().is_some()
+        let has_no_settings = matches!(
+            self,
+            Self::Server | Self::Diagnostics | Self::Shortcuts | Self::Integrations
+        );
+        has_no_settings || settings_of(self).next().is_some()
     }
 
     /// For links and scripts.
     pub fn name(self) -> &'static str {
         match self {
             Self::Server => "server",
+            Self::Diagnostics => "diagnostics",
             Self::General => "general",
             Self::RemoteHosts => "remote_hosts",
             Self::Interface => "interface",
@@ -94,6 +103,7 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Self::Server => "Server",
+            Self::Diagnostics => "Diagnostics",
             Self::General => "General",
             Self::RemoteHosts => "Remote Hosts",
             Self::Interface => "Interface",
@@ -150,8 +160,16 @@ pub enum Control {
     /// A number from 0 to 1, shown as a percentage.
     Share,
     Text,
+    /// The path of a folder, or nothing.
+    Folder,
+    /// A command, or nothing for the shell of the user.
+    Shell,
     /// The name of a font family, or nothing.
     Font,
+    /// The name of a face of the terminal font, or nothing.
+    FontStyle,
+    /// Names of font families with commas, the first ones first.
+    Fonts,
     /// The name of a theme.
     Theme {
         dark: bool,
@@ -355,7 +373,11 @@ impl Control {
             Self::Number(range) => format!("a number from {} to {}", range.min, range.max),
             Self::Share => "a number from 0 to 1".to_owned(),
             Self::Text => "a text".to_owned(),
+            Self::Folder => "the path of a folder".to_owned(),
+            Self::Shell => "a command".to_owned(),
             Self::Font => "the name of a font".to_owned(),
+            Self::FontStyle => "the name of a style, such as Light".to_owned(),
+            Self::Fonts => "names of fonts with commas".to_owned(),
             Self::Theme { .. } => "the name of a theme".to_owned(),
         }
     }
@@ -472,6 +494,7 @@ mod tests {
             "transparency is always there",
         ),
         ("coding-agents-", "a list of agents"),
+        ("agent-behavior-", "each agent keeps it"),
         ("rex-server-", "a state"),
         ("server-version-", "a state"),
         ("local-api-", "a state"),

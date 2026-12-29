@@ -3,7 +3,7 @@
 mod list;
 mod memory;
 
-pub use memory::{Memory, WindowMemory, is_first_run};
+pub use memory::{Memory, WindowMemory, is_first_run, state_folder};
 
 use crate::core::Core;
 use crate::drag::drag;

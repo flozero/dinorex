@@ -1,6 +1,8 @@
 //! The Rex server of this machine: how it is, and what can be done with it.
 
+use super::compatibility::{Version, words};
 use super::files::{copy_debug_info, open_file, short};
+use super::route::Route;
 use super::screen::row_button;
 use crate::actions::{self, Call};
 use crate::core::Core;
@@ -9,8 +11,8 @@ use crate::workspace::Workspace;
 use dinorex_ui::controls::{button, card, card_section, setting_row};
 use dinorex_ui::{PillKind, TextRole, Theme, Typography};
 use gpui::{
-    AnyElement, Context, Entity, IntoElement, ParentElement, Render, Styled, Task, WeakEntity,
-    Window, div, px,
+    AnyElement, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Task,
+    WeakEntity, Window, div, px,
 };
 use rex_client::{API_REVISION, Address, Reply};
 use serde::Deserialize;
@@ -28,18 +30,13 @@ struct Status {
     log_path: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
-struct Version {
-    #[serde(alias = "rex_version")]
-    version: Option<String>,
-}
-
 pub struct ServerPage {
     workspace: WeakEntity<Workspace>,
     core: Entity<Core>,
     status: Status,
     version: Version,
+    /// The one of the `rex` command, when the server is on this computer.
+    installed: Option<Version>,
     /// The connection that `status` is from.
     instance: Option<String>,
     asking: Option<Task<()>>,
@@ -64,6 +61,7 @@ impl ServerPage {
             core,
             status: Status::default(),
             version: Version::default(),
+            installed: None,
             instance: None,
             asking: None,
         }
@@ -80,13 +78,18 @@ impl ServerPage {
             core.rex().call("server.status", json!({})),
             core.rex().call("server.version", json!({})),
         );
+        let is_here = core.is_same_computer();
+        let installed =
+            cx.background_spawn(async move { is_here.then(Version::installed).flatten() });
         self.asking = Some(cx.spawn(async move |this, cx| {
             let status = answer(status).await;
             let version = answer(version).await;
+            let installed = installed.await;
             // It fails when the window has closed.
             let _ = this.update(cx, |this, cx| {
                 this.status = status;
                 this.version = version;
+                this.installed = installed;
                 cx.notify();
             });
         }));
@@ -151,11 +154,11 @@ impl ServerPage {
             let version = self.version.version.clone();
             card = card.children(version.map(|version| value("Version", version)));
             let theirs = core.state().server.as_ref().map(|it| it.api_revision);
-            let about = theirs.map(|theirs| match theirs == API_REVISION {
-                true => format!("Revision {theirs}"),
-                false => format!("Revision {theirs}, dinorex knows {API_REVISION}"),
-            });
-            card = card.children(about.map(|about| value("API", about)));
+            card = card.children(theirs.map(|theirs| {
+                let installed = self.installed.as_ref();
+                let about = words(API_REVISION, theirs, &self.version, installed);
+                setting_row("Compatibility").about(about)
+            }));
             card = card.child(value("Sessions", core.state().sessions.len().to_string()));
             let pid = self.status.pid;
             card = card.children(pid.map(|pid| value("Process", pid.to_string())));
@@ -180,13 +183,23 @@ impl ServerPage {
         let logs = log.and_then(|log| Some(open_row("Logs", "logs", log, log.parent()?.into())));
         let config = keymap::get(cx).config_here(cx);
         let config = config.map(|file| open_row("Config file", "config", &file, file.clone()));
-        let core = self.core.clone();
         let debug = setting_row("Debug info")
             .about("Versions and changed settings, without names of sessions or folders.")
-            .control(row_button("debug", "Copy", move |_, cx| {
-                copy_debug_info(&core, cx)
-            }));
-        let card = card().children(logs).children(config).child(debug);
+            .control(row_button("debug", "Copy", copy_debug_info));
+        let workspace = self.workspace.clone();
+        let live = setting_row("Live figures")
+            .about("The processor, the graphics card, the network and the Rex API.")
+            .on_open(move |_, window, cx| {
+                // It fails when the window has closed.
+                let _ = workspace.update(cx, |workspace, cx| {
+                    workspace.open_settings(Route::named("diagnostics"), window, cx)
+                });
+            });
+        let card = card()
+            .child(live)
+            .children(logs)
+            .children(config)
+            .child(debug);
         card_section("Diagnostics", card).into_any_element()
     }
 

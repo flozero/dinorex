@@ -10,6 +10,7 @@ use crate::core::Core;
 use crate::failure;
 use crate::files::Place;
 use crate::hosts::HostId;
+use crate::rex_link::RexLink;
 use crate::workspace::Workspace;
 use address::Address;
 use dinorex_ui::{Notice, NoticeKind};
@@ -183,6 +184,9 @@ impl Workspace {
     /// Opens a web or mail address with the app of the desktop. One of the server itself means
     /// nothing on another computer: its port is forwarded first.
     pub fn open_address(&mut self, place: &Place, address: &str, cx: &mut Context<Self>) {
+        if RexLink::is_one(address) {
+            return self.open_rex_text(address, cx);
+        }
         let of_server = Address::of_loopback(address).filter(|_| !place.is_here(self, cx));
         match of_server {
             Some(address) => self.forward(&place.session, address, After::OpenBrowser, cx),

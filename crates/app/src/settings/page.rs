@@ -2,9 +2,12 @@
 
 use super::desktop_shortcuts::desktop_shortcuts;
 use super::files;
+use super::pickers::font_rows;
+use super::pictures::{has_pictures, pictures};
 use super::route::Route;
 use super::screen::{Question, Screen, row_button};
 use super::themes;
+use dinorex_term_view::{missing_styles, sample};
 use dinorex_ui::controls::{
     Card, SettingRow, button, card, card_section, marked_text, setting_row,
 };
@@ -19,6 +22,9 @@ use gpui::{
 };
 use std::path::PathBuf;
 use std::rc::Rc;
+
+/// It is there only for a font without some style.
+const MADE_UP_STYLES: &str = "terminal.advanced_fonts.synthesize";
 
 /// Finds the settings that are not as they come.
 pub const CHANGED: &str = "@changed";
@@ -55,18 +61,25 @@ impl Screen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> SettingRow {
-        let control = self.fields.control(setting, window, cx);
+        // A result of the search stays on one line.
+        let is_pictured = search.is_empty() && has_pictures(setting);
+        let control = (!is_pictured).then(|| self.fields.control(setting, window, cx));
         let is_marked = self.marked == Some(setting.name);
         let mark = is_marked.then(|| self.marked_row.mark());
         let row = setting_row(setting.title)
-            .about(setting.description)
+            .about(about(setting, cx))
             .search(search.to_owned())
             .highlighted(is_marked)
-            .control(div().children(mark).child(control));
+            .control(div().children(mark).children(control));
         let row = match setting.control {
+            _ if is_pictured => row.below(pictures(setting, cx)),
             Control::Theme { dark } if search.is_empty() => {
                 row.below(themes::gallery(setting, dark, cx))
             }
+            Control::Fonts => match font_rows(setting, cx) {
+                Some(rows) => row.below(rows),
+                None => row,
+            },
             _ => row,
         };
         match can_reset(setting, cx) {
@@ -103,12 +116,21 @@ impl Screen {
                 cards.push(problem_card(mistake.text.clone(), file, cx));
             }
         }
+        if matches!(page, Page::Terminal | Page::Fonts) {
+            cards.push(sample(cx).into_any_element());
+        }
         if page == Page::Server {
             cards.push(self.server.clone().into_any_element());
             cards.push(self.access.clone().into_any_element());
         }
         if page == Page::RemoteHosts {
             cards.push(self.hosts.clone().into_any_element());
+        }
+        if page == Page::Diagnostics {
+            cards.push(self.diagnostics.clone().into_any_element());
+        }
+        if page == Page::Integrations {
+            cards.extend(self.agents(cx));
         }
         cards
     }
@@ -159,12 +181,13 @@ impl Screen {
 
     /// The versions, and the file of the settings.
     fn about_app(&self, cx: &mut Context<Self>) -> AnyElement {
-        let core = self.core.clone();
         let version = setting_row("Version")
             .about(format!("dinorex {}", env!("CARGO_PKG_VERSION")))
-            .control(row_button("debug-info", "Copy Debug Info", move |_, cx| {
-                files::copy_debug_info(&core, cx)
-            }));
+            .control(row_button(
+                "debug-info",
+                "Copy Debug Info",
+                files::copy_debug_info,
+            ));
         let changed = list::settings().filter(|setting| setting.is_ready());
         let changed = changed.filter(|setting| can_reset(setting, cx));
         let count = changed.count();
@@ -210,9 +233,29 @@ impl Screen {
 pub fn is_shown(setting: &Setting, cx: &App) -> bool {
     let is_there = match setting.name {
         "themes.system.omarchy" => Themes::get(cx).has_omarchy(),
+        MADE_UP_STYLES => missing_styles(Settings::get(cx), cx.text_system()) != (false, false),
         _ => true,
     };
     is_there && setting.is_ready() && (setting.applies)(Settings::get(cx))
+}
+
+/// The second line of a setting.
+fn about(setting: &Setting, cx: &App) -> SharedString {
+    if setting.name != MADE_UP_STYLES {
+        return setting.description.into();
+    }
+    let settings = Settings::get(cx);
+    let (missing, are_drawn) = match missing_styles(settings, cx.text_system()) {
+        (true, true) => ("bold and no italic", "They are"),
+        (true, false) => ("bold", "It is"),
+        _ => ("italic", "It is"),
+    };
+    let (font, made) = (&settings.terminal_font, settings.terminal_made_up_styles);
+    let then = match made {
+        true => format!("{are_drawn} drawn from the regular one."),
+        false => "The text stays regular.".to_owned(),
+    };
+    format!("{font} has no {missing}. {then}").into()
 }
 
 /// Something wrong, with the file where it is.

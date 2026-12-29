@@ -6,7 +6,7 @@
 //! - `controls.rs`: the control of a setting.
 //! - `search.rs`: the settings found on every page.
 //! - `access/`: how other devices reach the server: Tailscale and pairing.
-//! - `server_page.rs`, `hosts_page.rs`, `shortcuts_page.rs`, `themes.rs` and `theme_editor.rs`: what is not a list
+//! - `agents_page.rs`, `server_page.rs`, `hosts_page.rs`, `shortcuts_page.rs`, `themes.rs` and `theme_editor.rs`: what is not a list
 //!   of settings.
 //! - `mistakes.rs`: tells the user what is wrong in their files.
 //!
@@ -16,13 +16,19 @@
 //! is above or below them in `Screen::before` and `Screen::after`.
 
 mod access;
+mod agents_page;
+mod compatibility;
 mod controls;
 mod desktop_shortcuts;
+mod diagnostics_page;
 mod files;
+mod ghostty;
 mod hosts_page;
 mod mistakes;
 mod nav;
 mod page;
+mod pickers;
+mod pictures;
 mod route;
 mod screen;
 mod search;
@@ -32,10 +38,12 @@ mod theme_editor;
 mod themes;
 
 pub use controls::{change, names, theme_setting, try_value};
-pub use files::{copy_debug_info, import_theme, open_file};
+pub use files::{copy_debug_info, import_theme, open_file, short};
 pub use mistakes::follow as follow_mistakes;
 pub use route::Route;
 pub use screen::Screen;
+pub use shortcuts_page::copy_as_lua;
+pub use themes::preview as theme_preview;
 
 use crate::hosts::{self, HostId};
 use crate::window_frame::content_size;
@@ -77,9 +85,10 @@ fn instead(action: &str) -> Option<Instead> {
 /// The shortcuts that keep their usual action in the settings. The others are for the panes, that
 /// the user does not see well.
 pub fn lets(action: &str) -> bool {
-    const NAMES: [&str; 6] = [
+    const NAMES: [&str; 7] = [
         "client.settings",
         "client.diagnostics",
+        "client.agents.setup",
         "client.palette.toggle",
         "client.notice.dismiss",
         "client.shortcuts.edit",

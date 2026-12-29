@@ -75,6 +75,8 @@ pub struct SceneCursor {
     pub color: Hsla,
     /// The text under a block.
     pub text: Hsla,
+    /// How far it still is from its cell, across and down, in cells.
+    pub away: (f32, f32),
 }
 
 impl Scene {
@@ -331,10 +333,15 @@ impl Scene {
     fn paint_cursor(&self, cursor: SceneCursor, window: &mut Window, cx: &mut App) {
         let metrics = &self.grid.metrics;
         let width = if cursor.wide { 2 } else { 1 };
-        let row = i32::from(cursor.row);
-        let cell = self
-            .grid
-            .cells(&(cursor.column..cursor.column + width), row);
+        let (across, down) = cursor.away;
+        let (left, top) = (
+            f32::from(cursor.column) + across,
+            f32::from(cursor.row) + down,
+        );
+        let cell = Bounds {
+            origin: self.grid.place(left, top),
+            size: self.grid.size(width as f32, 1.0),
+        };
         let round = |shape: Bounds<Pixels>| {
             let most = shape.size.width.min(shape.size.height) / 2.0;
             self.cursor_radius.unwrap_or_default().min(most)
@@ -366,7 +373,13 @@ impl Scene {
                 window.paint_quad(fill(cell, cursor.color).corner_radii(round(cell)));
                 let clip = ContentMask { bounds: cell };
                 window.with_content_mask(Some(clip), |window| {
-                    window.paint_layer(|window| self.paint_text_under(cursor, window, cx));
+                    window.paint_layer(|window| {
+                        // Between two cells, it is over the text of both.
+                        let columns = left.floor() as u16..(left + width as f32).ceil() as u16;
+                        for row in top.floor() as u16..(top + 1.0).ceil() as u16 {
+                            self.paint_text_under(row, &columns, cursor.text, window, cx);
+                        }
+                    });
                 });
             }
         }
@@ -380,19 +393,26 @@ impl Scene {
 
     /// Paints the text of a block cursor again, over the block. A ligature is painted whole: only
     /// its part in the cell is seen.
-    fn paint_text_under(&self, cursor: SceneCursor, window: &mut Window, cx: &mut App) {
-        let Some(drawing) = self.rows.get(usize::from(cursor.row)) else {
+    fn paint_text_under(
+        &self,
+        row: u16,
+        columns: &Range<u16>,
+        color: Hsla,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(drawing) = self.rows.get(usize::from(row)) else {
             return;
         };
-        let row = i32::from(cursor.row);
+        let row = i32::from(row);
         for sprite in &drawing.sprites {
-            if sprite.column == cursor.column {
-                self.paint_sprite(row, sprite, cursor.text, window, cx);
+            if columns.contains(&sprite.column) {
+                self.paint_sprite(row, sprite, color, window, cx);
             }
         }
         for glyph in &drawing.glyphs {
-            if glyph.word.contains(&cursor.column) {
-                self.paint_glyph(row, glyph, cursor.text, window);
+            if glyph.word.start < columns.end && columns.start < glyph.word.end {
+                self.paint_glyph(row, glyph, color, window);
             }
         }
     }

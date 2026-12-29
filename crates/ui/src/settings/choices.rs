@@ -18,6 +18,7 @@ use crate::Theme;
 use crate::color::hue;
 use gpui::Hsla;
 use serde_json::Value;
+use std::time::Duration;
 
 macro_rules! choices {
     ($(
@@ -99,6 +100,15 @@ choices! {
         /// A spring that goes a little too far and comes back.
         Natural = "natural", "Natural";
         Off = "off", "Off";
+    }
+
+    /// The most frames that a window draws in a second.
+    pub enum MostFrames {
+        #[default]
+        Display = "display", "Display";
+        F120 = "120", "120";
+        F60 = "60", "60";
+        F30 = "30", "30";
     }
 
     pub enum ToolbarPlacement {
@@ -266,6 +276,19 @@ impl HighlightColor {
             Self::Cyan => ansi(6),
             Self::Text => theme.palette.content,
         }
+    }
+}
+
+impl MostFrames {
+    /// The time between two frames. `None`: the display decides.
+    pub fn interval(self) -> Option<Duration> {
+        let frames = match self {
+            Self::Display => return None,
+            Self::F120 => 120.,
+            Self::F60 => 60.,
+            Self::F30 => 30.,
+        };
+        Some(Duration::from_secs_f32(1. / frames))
     }
 }
 

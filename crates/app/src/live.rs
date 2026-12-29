@@ -7,6 +7,7 @@
 mod server;
 
 mod activity;
+mod agents;
 mod arrange;
 mod blocks;
 mod clipboard;
@@ -18,6 +19,7 @@ mod held_keys;
 mod hints;
 mod hosts;
 mod keys;
+mod links;
 mod palette;
 mod quick_terminal;
 mod remote;
@@ -85,6 +87,10 @@ impl<'a> TestApp<'a> {
             crate::files::init(places, cx);
             crate::tunnels::init(cx);
             crate::sound::init(cx);
+            let tool = crate::agents::Tool {
+                home: Some(copies.join("home")),
+            };
+            crate::agents::init(tool, Some(copies.join("kept")), cx);
             let core = Core::start(options, Default::default(), cx).unwrap();
             let hosts = crate::hosts::File::default();
             crate::hosts::start(core.clone(), hosts, Default::default(), cx);

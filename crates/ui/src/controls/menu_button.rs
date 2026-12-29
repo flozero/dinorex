@@ -1,7 +1,9 @@
 //! One choice of a list that opens under a button.
 
 use super::{OnChange, focus_ring};
-use crate::{Elevation, Icon, Target, TextRole, Theme, Typography, popup, text_width};
+use crate::{
+    Elevation, Icon, ShowBar, Target, TextRole, Theme, Typography, popup, scroll_bar, text_width,
+};
 use gpui::{
     Anchor, App, ClickEvent, Div, ElementId, Entity, FocusHandle, IntoElement, KeyDownEvent,
     MouseDownEvent, ParentElement, Pixels, RenderOnce, ScrollStrategy, SharedString, Stateful,
@@ -299,6 +301,7 @@ fn list(
         rows.map(item).collect::<Vec<_>>()
     });
     let rows = rows.w(width).h(height).track_scroll(&scroll);
+    let rows = scroll_bar("bar", rows, &scroll, ShowBar::WhenMoving, cx);
     let (closing, button) = (handle.clone(), button.clone());
     let list = popup(Elevation::Popup, window, cx)
         .rounded(px(12.))

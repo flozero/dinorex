@@ -38,7 +38,7 @@ impl SettingPage {
                 let choices = choices.map(|choice| (choice.name.into(), choice.label.into()));
                 choices.collect()
             }
-            Control::Font | Control::Theme { .. } => {
+            Control::Font | Control::FontStyle | Control::Theme { .. } => {
                 let shown = |name: SharedString| match name.is_empty() {
                     true => (name, "Automatic".into()),
                     false => (name.clone(), name),

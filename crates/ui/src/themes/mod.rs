@@ -19,10 +19,12 @@
 mod built_in;
 mod extended;
 mod ghostty;
+mod ghostty_config;
 mod iterm;
 mod of_user;
 
 pub(crate) use ghostty::color_of;
+pub use ghostty_config::{FromGhostty, has_ghostty_config};
 pub use of_user::{add_theme, free_name, import_theme, remove_theme, save_theme};
 
 use crate::color::{hue, is_dark};
@@ -61,6 +63,17 @@ impl ThemeFile {
         is_dark(hue(self.colors.background))
     }
 
+    /// Whether the theme chooses this color itself. The others follow the first 16.
+    pub fn chooses(&self, index: u8) -> bool {
+        self.given.iter().any(|(given, _)| *given == index)
+    }
+
+    /// A color from 16 to 255. `None`: it follows the first 16 again.
+    pub fn set_numbered(&mut self, index: u8, color: Option<u32>) {
+        self.given.retain(|(given, _)| *given != index);
+        self.given.extend(color.map(|color| (index, color)));
+    }
+
     /// The same colors under another name, without a file yet.
     pub fn copy(&self, name: SharedString) -> Self {
         Self {
@@ -77,7 +90,7 @@ pub struct Themes {
     of_user: Vec<ThemeFile>,
     omarchy: Option<ThemeFile>,
     /// The one of the editor, on every terminal until it is saved.
-    draft: Option<TerminalColors>,
+    draft: Option<ThemeFile>,
     mistakes: Vec<Mistake>,
 }
 
@@ -133,16 +146,14 @@ impl Themes {
 
     /// The colors that the settings ask for. A theme that is gone leaves its place to the default.
     pub(crate) fn chosen(&self, settings: &Settings, dark: bool) -> TerminalColors {
-        if let Some(draft) = &self.draft {
-            return draft.clone();
-        }
         let (name, has_extended) = match dark {
             true => (&settings.dark_theme, settings.dark_extended_palette),
             false => (&settings.light_theme, settings.light_extended_palette),
         };
         let of_system = self.omarchy.as_ref();
         let of_system = of_system.filter(|_| settings.follow_omarchy);
-        let Some(theme) = of_system.or_else(|| self.find(name)) else {
+        let theme = self.draft.as_ref().or(of_system);
+        let Some(theme) = theme.or_else(|| self.find(name)) else {
             return TerminalColors::default_for(dark).clone();
         };
         let mut colors = theme.colors.clone();
@@ -191,7 +202,7 @@ fn use_theme(settings: &mut Settings, name: &str, dark: bool) {
 }
 
 /// Shows the colors of a theme that is not saved yet. `None` ends it.
-pub fn show_draft(draft: Option<TerminalColors>, cx: &mut App) {
+pub fn show_draft(draft: Option<ThemeFile>, cx: &mut App) {
     cx.global_mut::<Themes>().draft = draft;
     crate::refresh_theme(cx);
 }

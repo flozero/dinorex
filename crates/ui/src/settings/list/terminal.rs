@@ -36,10 +36,13 @@ pub const SECTIONS: &[Section] = &[
             .about("Takes the nearest one that the font has.")
             .words("font thin light medium bold thickness")
             .feature("typography-font-weight")
+            .only_if(|settings| settings.terminal_font_style.is_empty())
             .ready(field!(terminal_font_weight)),
-            setting("terminal.typography.style", "Style", Control::Text)
-                .words("font face")
-                .feature("typography-font-style"),
+            setting("terminal.typography.style", "Style", Control::FontStyle)
+                .about("A face of the font, instead of a weight.")
+                .words("font face light book medium italic variant")
+                .feature("typography-font-style")
+                .ready(field!(terminal_font_style)),
             number(
                 "terminal.typography.line_height",
                 "Space between lines",
@@ -127,7 +130,8 @@ pub const SECTIONS: &[Section] = &[
                 .ready(field!(cursor_rounded)),
             switch("terminal.cursor.smooth", "Smooth movement")
                 .words("cursor glide animation")
-                .feature("cursor-smooth-movement"),
+                .feature("cursor-smooth-movement")
+                .ready(field!(cursor_smooth)),
             switch("terminal.cursor.shaders", "Cursor trail")
                 .words("shader effect")
                 .feature("cursor-cursor-shaders"),
@@ -274,7 +278,7 @@ pub const SECTIONS: &[Section] = &[
         settings: &[setting(
             "terminal.new_sessions.default_folder",
             "Folder of new sessions",
-            Control::Text,
+            Control::Folder,
         )
         .words("directory path start")
         .about("Without one, your home folder.")
@@ -288,7 +292,7 @@ pub const SECTIONS: &[Section] = &[
         settings: &[setting(
             "terminal.shell.command",
             "Command of new terminals",
-            Control::Text,
+            Control::Shell,
         )
         .words("shell bash zsh fish startup")
         .about("Runs instead of your shell, such as fish or tmux attach.")
@@ -361,16 +365,18 @@ pub const SECTIONS: &[Section] = &[
                 "Make up missing styles",
             )
             .words("force faux bold italic")
-            .feature("advanced-font-settings-force-bold-and-italic-styles"),
+            .feature("advanced-font-settings-force-bold-and-italic-styles")
+            .checked("the changelog of the Mac app")
+            .ready(field!(terminal_made_up_styles)),
             switch("terminal.advanced_fonts.smoothing", "Smooth the edges")
                 .words("antialiasing font smoothing")
                 .feature("advanced-font-settings-font-smoothing"),
             setting(
                 "terminal.advanced_fonts.fallback_fonts",
                 "Other fonts",
-                Control::Text,
+                Control::Fonts,
             )
-            .about("For what the font does not have, the first ones first, with commas.")
+            .about("For what the font does not have, the first ones first.")
             .words("fallback missing characters symbols emoji")
             .feature("advanced-font-settings-fallback-fonts")
             .ready(field!(terminal_fallback_fonts)),

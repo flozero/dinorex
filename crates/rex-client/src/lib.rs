@@ -139,6 +139,7 @@ mod sync;
 mod terminal;
 #[cfg(test)]
 mod testing;
+mod traffic;
 mod transfer;
 mod tunnel;
 mod view;
@@ -169,6 +170,7 @@ pub use spec::{BlockSpec, NewSplit, TermSize, Theme};
 pub use state::{ConnectionState, Server, State};
 pub use status::{BlockStatus, Process, Processes, Program, ProgramState, Progress};
 pub use terminal::{StreamSize, StreamTheme, TerminalOutput, TerminalStream};
+pub use traffic::{Exchange, Traffic, exchanges};
 pub use transfer::{CopyProgress, Transfer, TransferControl};
 pub use tunnel::{Listen, Route, Target, Tunnel, TunnelFollower, TunnelPhase, TunnelState};
 pub use view::{

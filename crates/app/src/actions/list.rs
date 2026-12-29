@@ -11,7 +11,7 @@ use crate::hosts::actions as hosts;
 use crate::look;
 use crate::palette::{ActionList, BlockActions, GoTo, InsertPath, Scope};
 use crate::quick_terminal;
-use crate::settings::{Route, copy_debug_info};
+use crate::settings::{Route, copy_as_lua, copy_debug_info};
 use crate::sound;
 use crate::tunnels;
 use crate::welcome;
@@ -130,9 +130,11 @@ pub const ACTIONS: &[Action] = &[
 
     // Settings
     action("client.settings", "Settings…", Category::Settings, "preferences options configure", open_settings).takes(&[may_have("page", Kind::Text)]).only_if(no_such_page),
-    action("client.diagnostics", "Server and Diagnostics…", Category::Settings, "status logs mistakes problems", |w, _, window, cx| w.open_settings(Route::named("server"), window, cx)),
-    action("client.debug.copy", "Copy Debug Info", Category::Settings, "report bug versions clipboard", |w, _, _, cx| copy_debug_info(&w.core().clone(), cx)),
+    action("client.diagnostics", "Rex Diagnostics…", Category::Settings, "server status logs gpu network api figures problems", |w, _, window, cx| w.open_settings(Route::named("diagnostics"), window, cx)),
+    action("client.agents.setup", "Set Up Rex for Agents…", Category::Settings, "claude codex opencode pi antigravity skill hook install remove integrations", |w, _, window, cx| w.open_settings(Route::named("integrations"), window, cx)),
+    action("client.debug.copy", "Copy Debug Info", Category::Settings, "report bug versions clipboard", |_, _, window, cx| copy_debug_info(window, cx)),
     action("client.theme.change", "Change Theme…", Category::Settings, "colors palette choose", change_theme).takes(&[may_have("name", Kind::Text)]).only_if(no_such_theme).opens_page(),
+    action("dinorex.ghostty.import", "Bring Over Ghostty Settings…", Category::Settings, "import migrate theme font terminal", bring_ghostty).only_if(|_, _, _| no_ghostty()).asks(),
     action("client.theme.import", "Import Theme", Category::Settings, "ghostty iterm file colors", import_theme).takes(&[needs("path", Kind::Text)]),
     action("client.appearance.switch_mode", "Switch between Light and Dark", Category::Settings, "appearance night day scheme", switch_mode).takes(&[may_have("mode", Kind::OneOf(&["light", "dark", "toggle"]))]),
 
@@ -143,6 +145,7 @@ pub const ACTIONS: &[Action] = &[
     action("session.next", "Next Session", Category::Session, "cycle forward down", |w, _, _, cx| w.step_session(true, cx)).needs(&[AllTabs, Sessions]).repeats(),
     action("session.previous", "Previous Session", Category::Session, "cycle back up", |w, _, _, cx| w.step_session(false, cx)).needs(&[AllTabs, Sessions]).repeats(),
     action("session.rename", "Rename Session", Category::Session, "name title label", rename_session).needs(&[Server, AllTabs, Session]).opens_page(),
+    action("dinorex.session.copy_link", "Copy Session Link", Category::Session, "rex url address clipboard share", copy_session_link).needs(&[Session]),
     action("session.close", "Close Session", Category::Session, "delete remove end kill", |w, _, window, cx| w.close_current_session(window, cx)).needs(&[Server, AllTabs, Session]).asks(),
     action("session.undo_close", "Undo Close", Category::Session, "reopen restore back last tab pane session", |w, _, _, cx| w.undo_close(cx)).needs(&[Server]),
     action("session.refresh", "Refresh Sessions", Category::Session, "reload read again sync", |w, _, _, cx| w.core().read(cx).rex().refresh()),
@@ -169,6 +172,7 @@ pub const ACTIONS: &[Action] = &[
 
     // Tab
     action("client.tab.new", "New Tab", Category::Tab, "create add open", new_tab).needs(&[Server, AllTabs]),
+    action("dinorex.tab.copy_link", "Copy Tab Link", Category::Tab, "rex url address clipboard share", copy_tab_link).needs(&[Tab]),
     action("client.tab.close", "Close Tab", Category::Tab, "remove end", |w, _, window, cx| w.close_current_tabs(window, cx)).needs(&[Server, Tab]).asks(),
     action("client.tab.close_others", "Close Other Tabs", Category::Tab, "keep only this", |w, _, window, cx| w.close_other_tabs(window, cx)).needs(&[Server, AllTabs, Tab, Tabs]).asks(),
     action("client.tab.rename", "Rename Tab", Category::Tab, "name title label", rename_tab).needs(&[Server, AllTabs, Tab]).opens_page(),
@@ -289,6 +293,7 @@ pub const ACTIONS: &[Action] = &[
     action("client.list.next", "Select Next Item", Category::Keys, "list down", |w, _, _, cx| w.step_list(true, cx)).needs(&[List]).repeats().keys_only(),
     action("client.list.previous", "Select Previous Item", Category::Keys, "list up", |w, _, _, cx| w.step_list(false, cx)).needs(&[List]).repeats().keys_only(),
     action("client.key_hints.show", "Show Key Hints", Category::Keys, "which key sequence prefix cheat sheet", |w, _, _, cx| w.show_hints(cx)).needs(&[Hints]).keys_only(),
+    action("client.shortcuts.copy_lua", "Copy Shortcuts as Lua", Category::Keys, "init.lua export bind config clipboard", |_, _, _, cx| copy_as_lua(cx)),
     action("client.mode.enter", "Enter Mode", Category::Keys, "shortcuts table modal", enter_mode).takes(&[needs("name", Kind::Text), may_have("once", Kind::Yes)]).only_if(no_such_mode),
     action("client.mode.exit", "Exit Mode", Category::Keys, "shortcuts leave", |w, _, _, cx| w.change_keys(cx, |keys| keys.exit())).needs(&[Mode]),
     action("client.mode.exit_all", "Exit All Modes", Category::Keys, "shortcuts leave", |w, _, _, cx| w.change_keys(cx, |keys| keys.exit_all())).needs(&[Mode]),

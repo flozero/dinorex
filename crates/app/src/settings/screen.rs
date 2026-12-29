@@ -2,20 +2,22 @@
 
 use super::access::Access;
 use super::controls::Fields;
+use super::diagnostics_page::DiagnosticsPage;
 use super::hosts_page::HostsPage;
 use super::nav::beside;
 use super::route::{History, Route};
 use super::server_page::ServerPage;
 use super::shortcuts_page::ShortcutsPage;
 use super::theme_editor::ThemeEditor;
+use crate::agents;
 use crate::core::Core;
 use crate::window_frame::content_size;
 use crate::workspace::Workspace;
-use dinorex_ui::controls::{button, card, move_focus, search_box, setting_row, sheet};
+use dinorex_ui::controls::{button, card, move_focus, search_box, sheet};
 use dinorex_ui::settings::list::Page;
 use dinorex_ui::{
-    Elevation, Fonts, Icon, PillKind, Settings, Store, Target, TextRole, Theme, Themes, Tooltip,
-    Typography, icon_button, popup,
+    Elevation, Fonts, Icon, PillKind, Settings, ShowBar, Store, Target, TextRole, Theme, Themes,
+    Tooltip, Typography, icon_button, popup, scroll_bar,
 };
 use gpui::{
     App, AppContext, Context, Entity, ExternalPaths, FocusHandle, Focusable, IntoElement,
@@ -82,6 +84,7 @@ pub struct Screen {
     pub(super) server: Entity<ServerPage>,
     pub(super) access: Entity<Access>,
     pub(super) hosts: Entity<HostsPage>,
+    pub(super) diagnostics: Entity<DiagnosticsPage>,
     pub(super) shortcuts: Entity<ShortcutsPage>,
     pub(super) editor: Option<Entity<ThemeEditor>>,
     /// Why an import or a file did not work.
@@ -121,6 +124,8 @@ impl Screen {
             .detach();
         // The list of pages says whether the server is there.
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
+        let agents = agents::shared(cx).clone();
+        cx.observe(&agents, |_, _, cx| cx.notify()).detach();
         let screen = cx.weak_entity();
         let access = cx.new(|cx| Access::new(screen.clone(), core.clone(), cx));
         cx.observe(&access, |_, _, cx| cx.notify()).detach();
@@ -132,6 +137,7 @@ impl Screen {
             server: cx.new(|cx| ServerPage::new(workspace.clone(), core.clone(), cx)),
             access,
             hosts,
+            diagnostics: cx.new(|_| DiagnosticsPage::new(core.clone())),
             shortcuts,
             workspace,
             core,
@@ -213,23 +219,17 @@ impl Screen {
         if self.page() == Page::Server {
             self.server.update(cx, |page, cx| page.ask(cx));
         }
+        if self.page() == Page::Integrations {
+            let agents = agents::shared(cx).clone();
+            agents.update(cx, |agents, cx| agents.look(cx));
+        }
     }
 
     /// Marks a setting for a moment, and scrolls to it.
     pub(super) fn mark(&mut self, name: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         self.marked = Some(name);
         self.marked_row = Target::default();
-        let scroll = self.scroll(cx);
-        // The first drawing says where the row is.
-        cx.on_next_frame(window, move |this, _, cx| {
-            let (view, row) = (scroll.bounds(), this.marked_row.bounds());
-            if let Some(row) = row.filter(|row| !view.contains(&row.center())) {
-                let middle = scroll.offset().y - (row.center().y - view.center().y);
-                let end = -scroll.max_offset().y;
-                scroll.set_offset(point(px(0.), middle.clamp(end, px(0.))));
-                cx.notify();
-            }
-        });
+        self.show_marked(window, cx);
         self.unmark = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(MARKED).await;
             // It fails when the window has closed.
@@ -239,6 +239,26 @@ impl Screen {
             });
         }));
         cx.notify();
+    }
+
+    /// Scrolls to the marked row once it is drawn. A window that opens takes a few frames.
+    fn show_marked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let scroll = self.scroll(cx);
+        cx.on_next_frame(window, move |this, window, cx| {
+            let (view, row) = (scroll.bounds(), this.marked_row.bounds());
+            let Some(row) = row else {
+                if this.marked.is_some() {
+                    this.show_marked(window, cx);
+                }
+                return;
+            };
+            if !view.contains(&row.center()) {
+                let middle = scroll.offset().y - (row.center().y - view.center().y);
+                let end = -scroll.max_offset().y;
+                scroll.set_offset(point(px(0.), middle.clamp(end, px(0.))));
+                cx.notify();
+            }
+        });
     }
 
     fn scroll(&mut self, cx: &App) -> ScrollHandle {
@@ -301,7 +321,8 @@ impl Screen {
                 }
             }
         };
-        let text = card().child(setting_row(question.text.clone()));
+        // It can be a few lines, unlike the title of a row.
+        let text = card().child(div().px(px(10.)).py(px(9.)).child(question.text.clone()));
         Some(
             sheet(question.title.clone(), &self.question_focus)
                 .on_cancel(answer(None, cx))
@@ -451,7 +472,7 @@ impl Screen {
             true => self.cards(window, cx),
             false => self.found(&search, window, cx),
         };
-        div()
+        let page = div()
             .id("page")
             .size_full()
             .overflow_y_scroll()
@@ -465,7 +486,9 @@ impl Screen {
                     .pt(px(2.))
                     .pb(INSET)
                     .children(cards),
-            )
+            );
+        scroll_bar("bar", page, &scroll, ShowBar::Always, cx)
+            .size_full()
             .into_any_element()
     }
 }

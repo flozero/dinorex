@@ -1,15 +1,18 @@
 //! The command line.
 
 use crate::request::Request;
+use crate::rex_link::RexLink;
 use dinorex_ui::{ColorScheme, Stored, ToolbarPlacement};
 
 pub const USAGE: &str =
     "usage: dinorex [--light | --dark] [--tabs above|below|left|right] [--remote]
-               [--quick-terminal | --toggle | FOLDER]
+               [--quick-terminal | --toggle | --new-window | FOLDER | LINK]
 
   --quick-terminal  show or hide the Quick Terminal
   --toggle          show dinorex, or hide it when it is in front
-  FOLDER            open a new tab there";
+  --new-window      open another window
+  FOLDER            open a new tab there
+  LINK              show what a rex:// link points to";
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Options {
@@ -29,6 +32,7 @@ impl Options {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--quick-terminal" => options.request = Request::ToggleQuickTerminal,
+                "--new-window" => options.request = Request::NewWindow,
                 "--toggle" => options.request = Request::ToggleVisibility,
                 "--remote" => options.remote = true,
                 "--light" => options.color_scheme = Some(ColorScheme::Light),
@@ -39,6 +43,10 @@ impl Options {
                     options.tabs = Some(known.ok_or(format!("unknown place {place:?} for tabs"))?);
                 }
                 _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
+                _ if RexLink::is_one(&arg) => {
+                    let link = RexLink::read(&arg).ok_or(format!("{arg} shows nothing here"))?;
+                    options.request = Request::OpenLink(link);
+                }
                 _ => {
                     // The app that opens it can run in another folder.
                     let folder = std::fs::canonicalize(&arg).ok();
@@ -78,7 +86,11 @@ mod tests {
         let request = |arg| parse(&[arg]).unwrap().request;
         assert_eq!(request("/"), Request::OpenFolder("/".into()));
         assert_eq!(request("--toggle"), Request::ToggleVisibility);
+        assert_eq!(request("--new-window"), Request::NewWindow);
         assert_eq!(request("--quick-terminal"), Request::ToggleQuickTerminal);
+        let link = RexLink::read("rex://settings/themes").unwrap();
+        assert_eq!(request("rex://settings/themes"), Request::OpenLink(link));
+        assert!(parse(&["rex://run/ls"]).is_err());
         assert!(parse(&["/no/such/folder"]).is_err());
     }
 }

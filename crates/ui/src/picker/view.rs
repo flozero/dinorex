@@ -6,8 +6,8 @@ use super::sizes::{BOTTOM_MARGIN, SIDE_MARGIN};
 use super::state::{PageState, Reveal};
 use super::{Kind, Mode, Picker, Sizes, keys};
 use crate::{
-    Elevation, Icon, TextRole, Theme, Typography, fading_text, keycap, popup, text_field,
-    text_width, working,
+    Elevation, Icon, ShowBar, TextRole, Theme, Typography, fading_text, keycap, popup, scroll_bar,
+    text_field, text_width, working,
 };
 use gpui::{
     Context, Div, IntoElement, MouseButton, MouseMoveEvent, Pixels, Render, SharedString, Size,
@@ -266,14 +266,21 @@ impl Picker {
                     .child(view)
             })
             .collect();
-        div()
+        let list = div()
             .id(("rows", self.depth()))
-            .flex_none()
             .h(viewport)
             .overflow_y_scroll()
             .track_scroll(&scroll)
-            .child(div().relative().w_full().h(height).children(rows))
-            .into_any_element()
+            .child(div().relative().w_full().h(height).children(rows));
+        scroll_bar(
+            ("bar", self.depth()),
+            list,
+            &scroll,
+            ShowBar::WhenMoving,
+            cx,
+        )
+        .flex_none()
+        .into_any_element()
     }
 
     fn heading(&self, title: &SharedString, cx: &Context<Self>) -> Div {
