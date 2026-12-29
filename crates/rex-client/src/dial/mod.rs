@@ -3,6 +3,7 @@
 //! The control connection finds the way, and the other connections take the same one.
 
 mod folder;
+mod lines;
 mod plugin;
 mod ssh;
 mod tls;

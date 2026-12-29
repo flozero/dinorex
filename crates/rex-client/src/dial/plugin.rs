@@ -7,13 +7,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::{Child, ChildStderr, Command};
+use tokio::io::AsyncReadExt;
+use tokio::process::{Child, ChildStderr, ChildStdout, Command};
 use tokio::sync::Mutex;
-use tokio::time::{Instant, sleep};
+use tokio::time::{Instant, sleep, timeout};
 
 use super::Programs;
 use super::folder::PrivateFolder;
+use super::lines::Lines;
 use super::ssh::{clean, script::socket, tell};
 use crate::address::PluginAddress;
 use crate::shared::Shared;
@@ -21,6 +22,11 @@ use crate::{Error, Result};
 
 /// The user may have to sign in with the link that the plugin prints.
 const PATIENCE: &str = "5m";
+/// All that one command can take: more than the time it gives itself.
+const LONGEST_WAIT: Duration = Duration::from_secs(6 * 60);
+/// What a command answers, and what it says meanwhile.
+const LONGEST_ANSWER: u64 = 4 * 1024 * 1024;
+const LONGEST_SAID: usize = 8 * 1024;
 /// How long the relay takes to open its socket.
 const OPENING: Duration = Duration::from_secs(20);
 
@@ -133,10 +139,13 @@ impl Plugin {
             .spawn()
             .map_err(|error| failure(error.to_string()))?;
         let errors = process.stderr.take().ok_or(Error::Closed)?;
-        let (said, output) = tokio::join!(listen(errors, shared), process.wait_with_output());
-        let output = output?;
-        match output.status.success() {
-            true => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+        let output = process.stdout.take().ok_or(Error::Closed)?;
+        let all = async { tokio::join!(listen(errors, shared), read(output), process.wait()) };
+        let all = timeout(LONGEST_WAIT, all).await;
+        let (said, answer, status) =
+            all.map_err(|_| Error::Unreachable("no answer in time".into()))?;
+        match status?.success() {
+            true => Ok(answer?),
             false => Err(failure(said)),
         }
     }
@@ -155,13 +164,22 @@ impl Plugin {
 
 async fn listen(errors: ChildStderr, shared: &Shared) -> String {
     let mut said = String::new();
-    let mut lines = BufReader::new(errors).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
+    let mut lines = Lines::new(errors);
+    while let Ok(Some(line)) = lines.next().await {
         tell(shared, &line);
-        said.push_str(&line);
-        said.push('\n');
+        if said.len() + line.len() < LONGEST_SAID {
+            said.push_str(&line);
+            said.push('\n');
+        }
     }
     clean(&said)
+}
+
+async fn read(output: ChildStdout) -> std::io::Result<String> {
+    let mut answer = Vec::new();
+    // Dropped at the end: a command that says more stops there.
+    output.take(LONGEST_ANSWER).read_to_end(&mut answer).await?;
+    Ok(String::from_utf8_lossy(&answer).into_owned())
 }
 
 fn failure(said: String) -> Error {

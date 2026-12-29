@@ -314,3 +314,23 @@ fn a_reader_can_come_while_the_stream_opens() {
         drop(first);
     }
 }
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_server_that_closes_at_once_is_asked_less_and_less() {
+    let server = Server::start();
+    let proxy = Proxy::start(&server);
+    let client = Client::connect(&proxy.socket);
+    let end = Instant::now() + Duration::from_secs(4);
+    let mut cuts = 0;
+    while Instant::now() < end {
+        if client.rex.state().is_connected() {
+            proxy.cut();
+            cuts += 1;
+            client.wait("the cut", |state| !state.is_connected());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // After 0.25 s, 0.5 s, 1 s, 2 s, then 4 s.
+    assert!((3..=5).contains(&cuts), "{cuts}");
+}

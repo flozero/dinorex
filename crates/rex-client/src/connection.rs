@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use tokio::sync::watch;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 
 use crate::backoff::Backoff;
 use crate::catalog;
@@ -98,7 +98,8 @@ impl Serving {
             Ok(opened) => opened,
             Err(error) => return error,
         };
-        tokio::select! {
+        let start = Instant::now();
+        let end = tokio::select! {
             _ = handle_events(&self.shared, &mut events) => Error::ConnectionLost,
             _ = closing.changed() => {
                 // The channel ends once the socket is closed.
@@ -106,7 +107,9 @@ impl Serving {
                 while events.recv().await.is_some() {}
                 Error::Closed
             }
-        }
+        };
+        self.backoff.connected_for(start.elapsed());
+        end
     }
 
     async fn open(&mut self) -> Result<(Control, Events)> {
@@ -134,7 +137,6 @@ impl Serving {
             instance_id,
         };
         shared.link.send_replace(Some(link.clone()));
-        self.backoff.reset();
         if !resumed {
             claim_again(shared, &self.owned);
         }

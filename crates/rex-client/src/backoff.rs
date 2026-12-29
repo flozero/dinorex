@@ -2,6 +2,7 @@ use std::time::Duration;
 
 const FIRST: Duration = Duration::from_millis(250);
 const MAX: Duration = Duration::from_secs(5);
+const STABLE: Duration = Duration::from_secs(5);
 
 /// The time to wait before each new attempt: 0.25 s, then twice as long each time, up to 5 s.
 #[derive(Debug, Default)]
@@ -20,8 +21,12 @@ impl Backoff {
         self.attempts
     }
 
-    pub fn reset(&mut self) {
-        self.attempts = 0;
+    /// A connection has ended after this long. A server that accepts it and then closes it at
+    /// once must not be asked faster and faster.
+    pub fn connected_for(&mut self, time: Duration) {
+        if time >= STABLE {
+            self.attempts = 0;
+        }
     }
 }
 
@@ -30,7 +35,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn doubles_up_to_the_limit_and_starts_again() {
+    fn doubles_up_to_the_limit_until_a_connection_lasts() {
         let mut backoff = Backoff::default();
         let mut waits = Vec::new();
         for _ in 0..7 {
@@ -40,7 +45,9 @@ mod tests {
         for _ in 0..100 {
             assert_eq!(backoff.next(), MAX);
         }
-        backoff.reset();
+        backoff.connected_for(STABLE / 2);
+        assert_eq!(backoff.next(), MAX);
+        backoff.connected_for(STABLE);
         assert_eq!(backoff.next(), FIRST);
     }
 }

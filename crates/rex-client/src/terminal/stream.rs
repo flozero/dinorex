@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
@@ -114,7 +114,10 @@ impl Stream {
                         readers.send(TerminalOutput::Resumed).await;
                     }
                     told = false;
-                    self.pump(socket, readers).await
+                    let start = Instant::now();
+                    let stop = self.pump(socket, readers).await;
+                    self.waits.connected_for(start.elapsed());
+                    stop
                 }
                 // The place is still good: the server may only be slow to come back.
                 Err(error) if error.is_connection() => Stop::Lost,
@@ -260,7 +263,6 @@ impl Stream {
         let place = self.place.as_mut()?;
         place.received += data.len() as u64;
         traffic::received(data.len());
-        self.waits.reset();
         self.failures = 0;
         let mut parts = Vec::new();
         if let Err(error) = place.decoder.push(data, &mut parts) {

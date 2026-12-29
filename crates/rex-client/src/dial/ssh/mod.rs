@@ -11,7 +11,7 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex as SyncMutex};
 use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::io::{AsyncRead, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
@@ -20,6 +20,7 @@ use self::ask::Questions;
 use self::script::Said;
 use super::Programs;
 use super::folder::PrivateFolder;
+use super::lines::Lines;
 use crate::address::SshAddress;
 use crate::shared::{Shared, lock};
 use crate::{Error, Result};
@@ -28,7 +29,9 @@ use crate::{Error, Result};
 const SILENCE: Duration = Duration::from_secs(45);
 /// The same once the user is in. Starting a server takes a moment.
 const LOOKING: Duration = Duration::from_secs(20);
-const LONGEST_LINE: u64 = 256 * 1024;
+/// All that a connection can take without a question to the user. They may have to do something
+/// elsewhere, such as in a browser.
+const PATIENCE: Duration = Duration::from_secs(5 * 60);
 const LONGEST_SAID: usize = 8 * 1024;
 /// Lines of `ssh` that ask nothing of the user.
 const CHATTER: [&str; 2] = ["Warning: Permanently added", "** "];
@@ -43,7 +46,7 @@ struct Running {
     process: Child,
     /// Closing it ends the script, then `ssh`.
     input: ChildStdin,
-    lines: Lines<BufReader<tokio::io::Take<ChildStdout>>>,
+    lines: Lines<ChildStdout>,
     folder: PrivateFolder,
     /// What `ssh` printed.
     said: Arc<SyncMutex<String>>,
@@ -99,7 +102,7 @@ impl Ssh {
         let output = process.stdout.take().ok_or(Error::Closed)?;
         let errors = process.stderr.take().ok_or(Error::Closed)?;
         let said = Arc::new(SyncMutex::new(String::new()));
-        tokio::spawn(listen(BufReader::new(errors), said.clone(), shared.clone()));
+        tokio::spawn(listen(errors, said.clone(), shared.clone()));
         let script = match self.address.socket {
             Some(_) => script::STAY,
             None => script::FIND_REX,
@@ -109,7 +112,7 @@ impl Ssh {
         let mut running = Running {
             process,
             input,
-            lines: BufReader::new(output.take(u64::MAX)).lines(),
+            lines: Lines::new(output),
             folder,
             said,
             carried: None,
@@ -208,19 +211,20 @@ impl Running {
     /// Waits for the user to be in, then for the script. The time of the user does not count.
     async fn enter(&mut self, asking: &mut Questions, shared: &Arc<Shared>) -> Result<Said> {
         let mut end = Instant::now() + SILENCE;
+        let mut last_end = Instant::now() + PATIENCE;
         let mut is_in = false;
         loop {
             tokio::select! {
-                line = self.lines.next_line() => {
+                line = self.lines.next() => {
                     let Ok(Some(line)) = line else {
                         return Err(self.ended(asking.asked, is_in).await);
                     };
                     match script::read(&line) {
-                        Some(Said::In) => {
+                        Some(Said::In) if !is_in => {
                             is_in = true;
                             end = Instant::now() + LOOKING;
                         }
-                        Some(found) if is_in => return Ok(found),
+                        Some(found) if is_in && found != Said::In => return Ok(found),
                         _ => {}
                     }
                 }
@@ -229,11 +233,12 @@ impl Running {
                         log::info!("a question of ssh went away: {error}");
                     }
                     end = Instant::now() + SILENCE;
+                    last_end = Instant::now() + PATIENCE;
                 }
                 _ = sleep_until(end) => {
                     // It said what the user has to do elsewhere, such as in a browser.
-                    if !is_in && !lock(&self.said).is_empty() {
-                        end = Instant::now() + SILENCE;
+                    if !is_in && end < last_end && !lock(&self.said).is_empty() {
+                        end = last_end.min(end + SILENCE);
                         continue;
                     }
                     return Err(Error::Unreachable("no answer in time".into()));
@@ -249,7 +254,7 @@ impl Running {
         lock(&self.said).clear();
         self.input.write_all(b"\n").await?;
         let answer = async {
-            while let Some(line) = self.lines.next_line().await? {
+            while let Some(line) = self.lines.next().await? {
                 if let Some(found) = script::read(&line) {
                     return Ok(found);
                 }
@@ -300,13 +305,9 @@ fn is_refusal(said: &str) -> bool {
 }
 
 /// Keeps what `ssh` prints, and shows it while the user waits.
-async fn listen(
-    errors: impl tokio::io::AsyncBufRead + Unpin,
-    said: Arc<SyncMutex<String>>,
-    shared: Arc<Shared>,
-) {
-    let mut lines = errors.take(LONGEST_LINE).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
+async fn listen(errors: impl AsyncRead + Unpin, said: Arc<SyncMutex<String>>, shared: Arc<Shared>) {
+    let mut lines = Lines::new(errors);
+    while let Ok(Some(line)) = lines.next().await {
         if CHATTER.iter().any(|chatter| line.starts_with(chatter)) {
             continue;
         }
