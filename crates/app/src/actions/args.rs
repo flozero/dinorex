@@ -26,6 +26,8 @@ pub enum Kind {
     /// A number greater than 0.
     Size,
     OneOf(&'static [&'static str]),
+    /// Names and values, that something else checks.
+    Table,
 }
 
 pub const fn needs(name: &'static str, kind: Kind) -> Param {
@@ -52,6 +54,7 @@ impl Kind {
             Self::Whole => whole(value).is_some(),
             Self::Number => value.is_number(),
             Self::Size => value.as_f64().is_some_and(|value| value > 0.),
+            Self::Table => value.is_object(),
             Self::OneOf(names) => value.as_str().is_some_and(|value| names.contains(&value)),
         }
     }
@@ -63,6 +66,7 @@ impl Kind {
             Self::Whole => "a whole number".to_owned(),
             Self::Number => "a number".to_owned(),
             Self::Size => "a number greater than 0".to_owned(),
+            Self::Table => "a table".to_owned(),
             Self::OneOf(names) => format!("one of {}", names.join(", ")),
         }
     }
@@ -74,6 +78,7 @@ impl Kind {
             Self::Whole => json!({"type": "integer"}),
             Self::Number => json!({"type": "number"}),
             Self::Size => json!({"type": "number", "exclusiveMinimum": 0}),
+            Self::Table => json!({"type": "object"}),
             Self::OneOf(names) => json!({"type": "string", "enum": names}),
         }
     }

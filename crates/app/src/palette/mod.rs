@@ -27,7 +27,8 @@ mod rename;
 mod sessions;
 mod view;
 
-pub use commands::Commands;
+pub use arguments::Arguments;
+pub use commands::{BlockActions, Commands};
 pub use folder_page::GoToFolder;
 pub use go_to::GoTo;
 pub use insert_path::InsertPath;

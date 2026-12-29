@@ -50,7 +50,7 @@ impl<'a> Keyboard<'a> {
         self.server.folder.join("config/shortcuts.json")
     }
 
-    fn write_init(&mut self, init_lua: &str) {
+    pub fn write_init(&mut self, init_lua: &str) {
         std::fs::write(self.server.folder.join("init.lua"), init_lua).unwrap();
         reload(&self.rex);
         self.app.rest();

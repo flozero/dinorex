@@ -2,6 +2,7 @@
 
 mod actions;
 mod bar;
+mod blocks;
 mod close_card;
 mod core;
 mod drag;

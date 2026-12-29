@@ -5,7 +5,8 @@ use super::copy_mode::names as motions;
 use super::do_it::*;
 use super::needs::Need::{self, *};
 use super::{Action, Category, Refuse, Run};
-use crate::palette::{ActionList, GoTo, InsertPath};
+use crate::blocks::{self, NewBlock};
+use crate::palette::{ActionList, BlockActions, GoTo, InsertPath};
 use crate::workspace::Workspace;
 use dinorex_term_view::{self as term, TerminalView};
 use rex_client::Toward::{Down, Left, Right, Up};
@@ -146,6 +147,9 @@ pub const ACTIONS: &[Action] = &[
     action("pane.split.left", "Split Pane Left", Category::Pane, "divide new terminal beside", |w, _, _, cx| split(w, Some(Left), cx)).needs(&[Server, Pane]),
     action("pane.split.up", "Split Pane Up", Category::Pane, "divide new terminal above", |w, _, _, cx| split(w, Some(Up), cx)).needs(&[Server, Pane]),
     action("pane.split.auto", "Split Pane Best Fit", Category::Pane, "divide new terminal automatic", |w, _, _, cx| split(w, None, cx)).needs(&[Server, Pane]),
+    action("dinorex.block.new", "New Block…", Category::Pane, "file browser files viewer plugin create add open type", |w, _, window, cx| w.toggle_page(NewBlock, None, window, cx)).needs(&[Server, AllTabs]).opens_page(),
+    action("dinorex.block.open", "Open Block", Category::Pane, "file browser files viewer plugin create add type", blocks::open).takes(&[needs("type", Kind::Text), may_have("where", Kind::OneOf(blocks::Place::NAMES)), may_have("options", Kind::Table)]).needs(&[Server]).only_if(blocks::cannot_open).keys_only(),
+    action("dinorex.block.actions", "Block Actions…", Category::Pane, "file browser viewer plugin", |w, _, window, cx| w.open_page(BlockActions, window, cx)).needs(&[Server, Pane]).only_if(blocks::no_actions).opens_page(),
     action("pane.focus", "Focus Pane", Category::Pane, "go select", |w, args, _, cx| focus(w, args, cx)).takes(&[SIDE, may_have("wrap", Kind::Yes)]).needs(&[Panes]).only_if(no_way_to_go).repeats(),
     action("pane.focus.left", "Focus Pane Left", Category::Pane, "go select", |w, _, _, cx| w.focus_toward(Left, true, cx)).needs(&[Panes]).repeats(),
     action("pane.focus.right", "Focus Pane Right", Category::Pane, "go select", |w, _, _, cx| w.focus_toward(Right, true, cx)).needs(&[Panes]).repeats(),

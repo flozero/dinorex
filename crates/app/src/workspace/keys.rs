@@ -57,6 +57,16 @@ impl Workspace {
         self.follow_hints(true, cx);
     }
 
+    /// The shortcuts that the current pane can have. A block does not hear the keys of a field.
+    pub fn keymap_here(&self, in_field: bool, cx: &App) -> Arc<Keymap> {
+        let keymap = keymap::get(cx).keymap();
+        let block = self.current_block(cx).filter(|_| !in_field);
+        match keymap.for_pane(block.as_ref().map(|block| block.creator.as_str())) {
+            Some(here) => Arc::new(here),
+            None => keymap.clone(),
+        }
+    }
+
     /// The terminal of the current pane.
     pub fn terminal(&self, cx: &App) -> Option<Entity<TerminalView>> {
         let (session, block) = self.current_pane(cx)?;
@@ -177,8 +187,8 @@ impl Workspace {
         if self.record(press, window, cx) {
             return true;
         }
-        let keymap = keymap::get(cx).keymap().clone();
         let in_field = self.is_in_field(window, cx);
+        let keymap = self.keymap_here(in_field, cx);
         let step = match self.step(press, &keymap, in_field, cx) {
             Step::GiveBack => self.step(press, &keymap, in_field, cx),
             step => step,

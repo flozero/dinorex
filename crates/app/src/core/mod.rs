@@ -7,6 +7,7 @@
 mod balance;
 mod closing;
 mod emptied;
+pub mod kinds;
 mod known_programs;
 mod link;
 mod programs;
@@ -247,11 +248,15 @@ impl Core {
 
     /// A shell in the folder of this pane.
     pub fn shell_beside(&self, block: Option<&BlockId>) -> BlockSpec {
-        let status = block.and_then(|block| self.state.blocks.get(block));
-        match status.and_then(|status| titles::folder(status)) {
+        match block.and_then(|block| self.folder(block)) {
             Some(folder) => shell().in_folder(&folder),
             None => shell(),
         }
+    }
+
+    /// Where a pane is.
+    pub fn folder(&self, block: &BlockId) -> Option<String> {
+        titles::folder(self.state.blocks.get(block)?)
     }
 
     /// The panes of this window are on screen: their results are no longer news.

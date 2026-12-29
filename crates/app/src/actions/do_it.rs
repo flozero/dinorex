@@ -6,6 +6,7 @@ use crate::failure;
 use crate::keymap::{self, Key};
 use crate::palette::{Commands, GoToFolder, PaneToTab, TabToSession};
 use crate::panes::split_around;
+use crate::remote;
 use crate::workspace::{Named, Workspace, side};
 use dinorex_term_view::TerminalView;
 use dinorex_ui::{Notice, NoticeKind};
@@ -13,7 +14,7 @@ use gpui::{
     App, ClipboardEntry, ClipboardItem, Context, ExternalPaths, Focusable, PathPromptOptions,
     Window,
 };
-use rex_client::{BlockId, Input, KeyAction, SessionId, Toward};
+use rex_client::{SessionId, Toward};
 use serde_json::json;
 
 type Cx<'a, 'b> = &'a mut Context<'b, Workspace>;
@@ -328,14 +329,9 @@ pub fn send_key(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
     let Some(key) = args.text("key").and_then(Key::parse) else {
         return;
     };
-    w.with_pane(cx, |w, session: &SessionId, block: &BlockId, cx| {
-        w.core().clone().update(cx, |core, cx| {
-            for action in [KeyAction::Press, KeyAction::Release] {
-                let key = Input::Key(key.for_server(action));
-                core.act(cx, |rex| rex.input(session, block, &key));
-            }
-        });
-    });
+    if let Some(pane) = w.current_pane(cx) {
+        remote::press_key(w, &key, &pane, cx);
+    }
 }
 
 /// Runs an action of the terminal view on the current pane.

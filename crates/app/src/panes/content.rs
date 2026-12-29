@@ -1,4 +1,5 @@
-//! What a pane shows under its header: the terminal of its block.
+//! What a pane shows under its header: the terminal of its block, or a screen of ours for the
+//! blocks that need one.
 //!
 //! - [`PaneContent`] is made once in the life of a pane. It stays while the pane moves, is zoomed,
 //!   or closes, and while another tab is on screen.
@@ -9,15 +10,16 @@
 //! - [`PaneState`] says the rest.
 //! - The press that gives the focus to a pane never arrives here, but the release after it does.
 
-use crate::core::Core;
+use crate::core::{Core, kinds};
+use crate::server_view::message;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::{Target, TerminalEvent, TerminalView};
-use dinorex_ui::{Notice, NoticeKind};
+use dinorex_ui::{Icon, Notice, NoticeKind};
 use gpui::{
     App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Subscription, Window, div,
     prelude::*,
 };
-use rex_client::{BlockId, SessionId, Update};
+use rex_client::{BlockId, Needs, SessionId, Update};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneState {
@@ -35,9 +37,16 @@ pub struct PaneState {
 pub struct PaneContent {
     workspace: Entity<Workspace>,
     state: PaneState,
-    /// `None` only when the connection is closed for good.
-    terminal: Option<Entity<TerminalView>>,
-    _terminal_events: Option<Subscription>,
+    shown: Shown,
+}
+
+enum Shown {
+    Terminal {
+        view: Entity<TerminalView>,
+        _events: Subscription,
+    },
+    /// Why there is nothing to see.
+    Nothing(&'static str),
 }
 
 impl PaneContent {
@@ -52,8 +61,7 @@ impl PaneContent {
         let mut this = Self {
             workspace,
             state,
-            terminal: None,
-            _terminal_events: None,
+            shown: Shown::Nothing(""),
         };
         this.open(window, cx);
         this
@@ -78,33 +86,62 @@ impl PaneContent {
 
     /// Where the keys go when the pane has the focus.
     pub fn focus_handle(&self, cx: &App) -> Option<FocusHandle> {
-        Some(self.terminal.as_ref()?.focus_handle(cx))
+        Some(self.terminal()?.focus_handle(cx))
+    }
+
+    fn terminal(&self) -> Option<&Entity<TerminalView>> {
+        match &self.shown {
+            Shown::Terminal { view, .. } => Some(view),
+            Shown::Nothing(_) => None,
+        }
     }
 
     /// The mouse is doing something else now.
     pub fn let_go(&self, cx: &mut Context<Self>) {
-        if let Some(terminal) = &self.terminal {
+        if let Some(terminal) = self.terminal() {
             terminal.update(cx, |terminal, _| terminal.let_go());
         }
     }
 
     /// Another program has dropped this on the pane.
     pub fn drop_item(&self, item: ClipboardItem, cx: &mut Context<Self>) {
-        if let Some(terminal) = &self.terminal {
+        if let Some(terminal) = self.terminal() {
             terminal.update(cx, |terminal, cx| terminal.drop_item(item, cx));
         }
     }
 
+    /// Why this block has nothing to show in a pane.
+    fn no_window(&self, cx: &App) -> Option<&'static str> {
+        let state = self.workspace.read(cx).core().read(cx).state();
+        let session = state.session(&self.state.session)?;
+        let block = session.block(&self.state.block)?;
+        match kinds::needs(block, &state.catalog) {
+            Needs::Terminal => None,
+            Needs::Welcome | Needs::Unknown => Some("dinorex cannot show this type of block yet."),
+            Needs::Files => Some("This block copies files. It has nothing to show."),
+            Needs::Tunnel => Some("This block forwards a port. It has nothing to show."),
+            Needs::Microphone | Needs::Speaker => {
+                Some("This block carries sound. It has nothing to show.")
+            }
+        }
+    }
+
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(why) = self.no_window(cx) {
+            self.shown = Shown::Nothing(why);
+            return;
+        }
         let rex = self.workspace.read(cx).core().read(cx).rex().clone();
         let PaneState { session, block, .. } = &self.state;
         match TerminalView::open(&rex, session, block, window, cx) {
             Ok(terminal) => {
                 let events = cx.subscribe_in(&terminal, window, Self::terminal_event);
-                self._terminal_events = Some(events);
                 self.workspace
                     .update(cx, |workspace, cx| workspace.add_terminal(&terminal, cx));
-                self.terminal = Some(terminal);
+                self.shown = Shown::Terminal {
+                    view: terminal,
+                    _events: events,
+                };
                 self.tell_terminal(window, cx);
             }
             Err(error) => crate::failure::tell(&error, cx),
@@ -112,7 +149,7 @@ impl PaneContent {
     }
 
     fn tell_terminal(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(terminal) = &self.terminal else {
+        let Some(terminal) = self.terminal() else {
             return;
         };
         terminal.update(cx, |terminal, cx| {
@@ -124,7 +161,7 @@ impl PaneContent {
     }
 
     fn receive(&mut self, _: Entity<Core>, update: &Update, cx: &mut Context<Self>) {
-        if let (Update::Block { block, event, .. }, Some(terminal)) = (update, &self.terminal)
+        if let (Update::Block { block, event, .. }, Some(terminal)) = (update, self.terminal())
             && *block == self.state.block
         {
             terminal.update(cx, |terminal, cx| terminal.block_event(event, cx));
@@ -175,7 +212,14 @@ impl PaneContent {
 }
 
 impl Render for PaneContent {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().children(self.terminal.clone())
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let place = div().size_full();
+        match &self.shown {
+            Shown::Terminal { view, .. } => place.child(view.clone()),
+            Shown::Nothing("") => place,
+            Shown::Nothing(why) => {
+                place.child(message(Icon::Package, "Nothing to Show", (*why).into(), cx))
+            }
+        }
     }
 }

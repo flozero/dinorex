@@ -4,6 +4,8 @@
 mod sessions;
 
 use crate::actions::{self, Call};
+use crate::keymap::ServerAction;
+use crate::remote;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::Target;
 use dinorex_ui::{Elevation, Icon, Settings, TextRole, Theme, Typography, popup};
@@ -15,12 +17,14 @@ use rex_client::SessionId;
 use sessions::SessionList;
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Action {
-        name: &'static str,
+        name: SharedString,
         /// It can be shorter than the title of the action: the menu says what it is about.
-        label: &'static str,
+        label: SharedString,
+        /// For the actions of a block only: its keys are its own.
+        shortcut: Option<SharedString>,
         enabled: bool,
     },
     /// Opens the list of the other sessions beside the menu.
@@ -31,9 +35,9 @@ pub enum Item {
 }
 
 impl Item {
-    fn can_be_chosen(self) -> bool {
+    fn can_be_chosen(&self) -> bool {
         match self {
-            Self::Action { enabled, .. } | Self::MoveToSession { enabled } => enabled,
+            Self::Action { enabled, .. } | Self::MoveToSession { enabled } => *enabled,
             Self::Line => false,
         }
     }
@@ -49,12 +53,53 @@ impl Items<'_> {
     fn item(&self, name: &'static str, label: &'static str) -> Item {
         let call = Call::from(name);
         Item::Action {
-            name,
-            label,
+            name: name.into(),
+            label: label.into(),
+            shortcut: None,
             enabled: actions::why_not(&call, self.workspace, self.cx).is_none(),
         }
     }
+
+    /// What the block of the pane can do. When that is a lot, only what fits in a menu.
+    fn of_block(&self) -> Vec<Item> {
+        const FEW: usize = 4;
+        let all = remote::block_actions(self.workspace, self.cx);
+        let is_main = |action: &&&ServerAction| MAIN_BLOCK_ACTIONS.contains(&&*action.name);
+        let shown: Vec<_> = match all.len() <= FEW {
+            true => all.iter().collect(),
+            false => all.iter().filter(is_main).collect(),
+        };
+        let mut items: Vec<_> = shown.iter().map(|action| self.block_item(action)).collect();
+        if shown.len() < all.len() {
+            items.push(self.item("dinorex.block.actions", "More Actions…"));
+        }
+        items
+    }
+
+    fn block_item(&self, action: &ServerAction) -> Item {
+        let call = Call {
+            name: action.name.clone().into(),
+            args: Default::default(),
+        };
+        Item::Action {
+            label: action.title.clone().into(),
+            shortcut: actions::shortcut(call.clone(), self.cx),
+            enabled: actions::why_not(&call, self.workspace, self.cx).is_none(),
+            name: call.name,
+        }
+    }
 }
+
+/// The ones to show for the blocks that can do a lot.
+const MAIN_BLOCK_ACTIONS: [&str; 7] = [
+    "com.superlogical.fs.copy_path",
+    "com.superlogical.fs.rename",
+    "com.superlogical.fs.toggle_hidden",
+    "com.superlogical.viewer.filter",
+    "com.superlogical.viewer.toggle_line_numbers",
+    "com.superlogical.viewer.toggle_wrap",
+    "com.superlogical.viewer.reload",
+];
 
 /// The first lines of the menu of a terminal. The link is the one under the pointer.
 pub fn text_items(link: Option<&Target>, workspace: &Workspace, cx: &App) -> Vec<Item> {
@@ -89,25 +134,26 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
                 true => "Restore Pane",
                 false => "Zoom Pane",
             };
-            vec![
-                item("pane.rename", "Rename Pane"),
-                item("com.superlogical.terminal.clear", "Clear Terminal"),
-                item("com.superlogical.terminal.reset", "Reset Terminal"),
+            let mut items = vec![item("pane.rename", "Rename Pane")];
+            items.extend(menu.of_block());
+            items.extend([
                 Item::Line,
                 item("pane.split.right", "Split Right"),
                 item("pane.split.down", "Split Down"),
                 Item::Line,
                 // Floating windows come later.
                 Item::Action {
-                    name: "",
-                    label: "Float Pane",
+                    name: "".into(),
+                    label: "Float Pane".into(),
+                    shortcut: None,
                     enabled: false,
                 },
                 item("pane.zoom", zoom),
                 item("pane.move_to_new_tab", "Move Pane to New Tab"),
                 Item::Line,
                 item("pane.close", "Close Pane"),
-            ]
+            ]);
+            items
         }
         Named::Tab(_, tab) if workspace.is_elsewhere(tab, cx) => vec![
             item("dinorex.tab.go_to_window", "Go to Window"),
@@ -264,7 +310,10 @@ impl Menu {
                 name,
                 enabled: true,
                 ..
-            }) => Some(Call::from(*name)),
+            }) => Some(Call {
+                name: name.clone(),
+                args: Default::default(),
+            }),
             _ => None,
         };
         if self.is_on_sessions() && session.is_none() {
@@ -287,8 +336,8 @@ impl Menu {
         });
     }
 
-    fn row(&self, index: usize, item: Item, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let title = match item {
+    fn row(&self, index: usize, item: &Item, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let (title, shortcut) = match item {
             Item::Line => {
                 return div()
                     .h(px(1.))
@@ -297,8 +346,10 @@ impl Menu {
                     .bg(Theme::get(cx).surfaces.popup_divider)
                     .into_any_element();
             }
-            Item::Action { label, .. } => label,
-            Item::MoveToSession { .. } => "Move to Session",
+            Item::Action {
+                label, shortcut, ..
+            } => (label.clone(), shortcut.clone()),
+            Item::MoveToSession { .. } => ("Move to Session".into(), None),
         };
         let enabled = item.can_be_chosen();
         let selected = self.selected == Some(index) && enabled;
@@ -327,6 +378,11 @@ impl Menu {
                 }),
             )
             .child(title)
+            .children(shortcut.map(|keys| {
+                let color = line_color(selected, enabled, cx);
+                let keys = div().text_color(color.opacity(SHORTCUT_OPACITY)).child(keys);
+                div().flex_1().flex().justify_end().pl(px(24.)).child(keys)
+            }))
             .when(has_list, |row| {
                 let chevron = Icon::ChevronRight.view(px(10.));
                 let color = line_color(selected, enabled, cx);
@@ -338,6 +394,8 @@ impl Menu {
             .into_any_element()
     }
 }
+
+const SHORTCUT_OPACITY: f32 = 0.6;
 
 fn line_color(selected: bool, enabled: bool, cx: &App) -> Hsla {
     let surfaces = &Theme::get(cx).surfaces;
@@ -392,10 +450,6 @@ impl Render for Menu {
             .items
             .iter()
             .enumerate()
-            .map(|(index, item)| (index, *item))
-            .collect();
-        let rows: Vec<_> = rows
-            .into_iter()
             .map(|(index, item)| self.row(index, item, window, cx))
             .collect();
         let menu = frame(window, cx)
@@ -424,8 +478,9 @@ mod tests {
     #[test]
     fn arrows_skip_lines_and_what_is_disabled() {
         let item = |enabled| Item::Action {
-            name: "client.tab.new",
-            label: "New Tab",
+            name: "client.tab.new".into(),
+            label: "New Tab".into(),
+            shortcut: None,
             enabled,
         };
         let items = [item(true), Item::Line, item(false), item(true)];

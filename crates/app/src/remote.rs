@@ -8,13 +8,14 @@
 
 use crate::actions::{self, Call, NotDone};
 use crate::core::Core;
-use crate::keymap::{self, Binding};
+use crate::keymap::{self, Binding, Key, ServerAction};
+use crate::palette::Arguments;
 use crate::shell::Shell;
 use crate::workspace::{Named, Workspace};
 use crate::{failure, windows};
 use dinorex_ui::Settings;
 use gpui::{App, Context, Entity, Window};
-use rex_client::{Origin, Perform, Refusal, Update};
+use rex_client::{BlockId, Input, KeyAction, Origin, Perform, Refusal, SessionId, Update};
 use serde_json::Value;
 
 /// The action of a key that is bound to a function of `init.lua`.
@@ -82,15 +83,32 @@ pub fn why_not(name: &str, workspace: &Workspace, cx: &App) -> Option<&'static s
         return Some("The Rex server is not connected.");
     }
     let block_type = action.block_type()?;
-    let pane = workspace.current_pane(cx).and_then(|(session, block)| {
-        let session = workspace.find(&session, cx)?;
-        let mut blocks = session.window_of(&block)?.blocks();
-        Some(blocks.find(|other| other.id == block)?.creator == block_type)
-    });
-    match pane {
-        Some(true) => None,
-        _ => Some("The pane is of another kind."),
+    match workspace.current_block(cx) {
+        Some(block) if block.creator != block_type => Some("The pane is of another type."),
+        Some(block) if block.availability.is_some() => Some("The block does not work now."),
+        Some(_) => None,
+        None => Some("There is no pane."),
     }
+}
+
+/// What people can do in the current pane, besides the actions of the app.
+pub fn block_actions<'a>(workspace: &Workspace, cx: &'a App) -> Vec<&'a ServerAction> {
+    let Some(block) = workspace.current_block(cx) else {
+        return Vec::new();
+    };
+    let actions = keymap::get(cx).server_actions().iter();
+    let is_here = |action: &&ServerAction| {
+        // Those without title are for scripts.
+        action.block_type() == Some(&block.creator) && !action.title.is_empty()
+    };
+    actions.filter(is_here).collect()
+}
+
+/// The key of an action that needs arguments: with it, the block asks for them itself.
+pub fn asking_key(call: &Call, cx: &App) -> Option<Key> {
+    let action = keymap::get(cx).server_action(&call.name)?;
+    let asks = action.needs_arguments() && call.args.is_empty();
+    asks.then(|| action.block_keys().next())?
 }
 
 /// Runs an action of `init.lua` or of a block, then what it asks the app to do. That is about the
@@ -108,6 +126,14 @@ pub fn run(
         Some((session, block)) => Some(Named::Pane(session, block)),
         None => workspace.current_session().map(Named::Session),
     };
+    if let (Some(key), Some(pane)) = (asking_key(call, cx), &pane) {
+        return press_key(workspace, &key, pane, cx);
+    }
+    if origin != Origin::Api
+        && let Some(page) = Arguments::of(call, cx)
+    {
+        return workspace.open_page(page, window, cx);
+    }
     let rex = workspace.core().read(cx).rex();
     let answer = rex.run_action(&call.name, &call.args.0, origin, place);
     cx.spawn_in(window, async move |workspace, cx| {
@@ -133,6 +159,21 @@ pub fn run(
         }
     })
     .detach();
+}
+
+/// The block gets the key as from the keyboard.
+pub fn press_key(
+    workspace: &Workspace,
+    key: &Key,
+    (session, block): &(SessionId, BlockId),
+    cx: &mut Context<Workspace>,
+) {
+    workspace.core().clone().update(cx, |core, cx| {
+        for action in [KeyAction::Press, KeyAction::Release] {
+            let key = Input::Key(key.for_server(action));
+            core.act(cx, |rex| rex.input(session, block, &key));
+        }
+    });
 }
 
 /// Whether this shortcut is a function of `init.lua`.

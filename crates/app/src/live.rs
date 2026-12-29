@@ -7,6 +7,7 @@
 mod server;
 
 mod arrange;
+mod blocks;
 mod clipboard;
 mod drops;
 mod find_and_copy;

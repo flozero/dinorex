@@ -4,7 +4,7 @@ use super::{Named, Workspace};
 use crate::panes::{Places, split_around};
 use dinorex_ui::Metrics;
 use gpui::{App, ClipboardItem, Context};
-use rex_client::{Anchor, BlockId, Direction, NewSplit, Rect, SessionId, Side, SplitId, Toward};
+use rex_client::{Anchor, Block, BlockId, BlockSpec, Direction, NewSplit, Rect, SessionId, Side, SplitId, Toward};
 
 impl Workspace {
     /// The pane an action is about: the target, else the one that has the focus in the current tab.
@@ -19,6 +19,11 @@ impl Workspace {
         let found = self.find(&session, cx)?;
         let block = found.window(&tab)?.focused_block.clone()?;
         Some((session, block))
+    }
+
+    pub fn current_block(&self, cx: &App) -> Option<Block> {
+        let (session, block) = self.current_pane(cx)?;
+        self.find(&session, cx)?.block(&block).cloned()
     }
 
     /// Whether the target of an action is a pane that this window does not show now.
@@ -56,22 +61,41 @@ impl Workspace {
         toward: Toward,
         cx: &mut Context<Self>,
     ) {
+        let shell = self.core.read(cx).shell_beside(Some(block));
+        self.split_with(session, block, toward, shell, cx);
+    }
+
+    /// Opens a block of any type on that side of a pane.
+    pub fn split_with(
+        &mut self,
+        session: &SessionId,
+        beside: &BlockId,
+        toward: Toward,
+        block: BlockSpec,
+        cx: &mut Context<Self>,
+    ) {
         let (direction, side) = side(toward);
+        let split = NewSplit {
+            anchor: Anchor::Block(beside.clone()),
+            direction,
+            side,
+            ratio: 0.5,
+            block,
+            focus: true,
+        };
         self.core.update(cx, |core, cx| {
-            let split = NewSplit {
-                anchor: Anchor::Block(block.clone()),
-                direction,
-                side,
-                ratio: 0.5,
-                block: core.shell_beside(Some(block)),
-                focus: true,
-            };
             core.act(cx, |rex| rex.split(session, &split))
         });
     }
 
     /// Splits a pane along its longer side.
     pub fn split_best_fit(&mut self, session: &SessionId, block: &BlockId, cx: &mut Context<Self>) {
+        let toward = self.best_side_of(session, block, cx);
+        self.split(session, block, toward, cx);
+    }
+
+    /// Where a pane has the most room to give.
+    pub fn best_side_of(&self, session: &SessionId, block: &BlockId, cx: &App) -> Toward {
         let found = self.find(session, cx);
         let rect = found.as_ref().and_then(|session| {
             let layout = session.window_of(block)?.tiled()?.layout.as_ref()?;
@@ -79,12 +103,7 @@ impl Workspace {
         });
         let area = self.pane_area;
         let shape = (area.width.into(), area.height.into());
-        self.split(
-            session,
-            block,
-            best_side(rect.unwrap_or(Rect::FULL), shape),
-            cx,
-        );
+        best_side(rect.unwrap_or(Rect::FULL), shape)
     }
 
     /// Gives the focus to a pane of the tab on screen.
