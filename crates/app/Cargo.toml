@@ -24,6 +24,7 @@ usvg = { version = "0.46", default-features = false }
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
+base64 = "0.22"
 gpui = { workspace = true, features = ["test-support"] }
 rustix = { version = "1", features = ["process"] }
 # The version of gpui-pre-linux.

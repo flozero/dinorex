@@ -40,13 +40,25 @@ pub struct HoverCard {
 impl Workspace {
     /// The pointer is on this tab or on this title. It marks its place in `Openers::card`.
     pub fn hover_about(&mut self, about: Named, cx: &mut Context<Self>) {
-        let is_busy = self.popup().is_some() || self.list_mode().is_some();
-        if is_busy || self.hover_card.is_open && self.hover_card.about.as_ref() == Some(&about) {
+        if self.is_card_unwelcome()
+            || self.hover_card.is_open && self.hover_card.about.as_ref() == Some(&about)
+        {
             self.hover_card.wait = None;
             return;
         }
         let delay = if self.hover_card.is_open { NEXT } else { DELAY };
         self.change_card_after(delay, Some(about), cx);
+    }
+
+    /// Over a menu or a list, it would hide what the user does.
+    fn is_card_unwelcome(&self) -> bool {
+        self.popup().is_some() || self.list_mode().is_some()
+    }
+
+    /// What the card on screen is about.
+    pub fn shown_card(&self) -> Option<Named> {
+        let is_shown = self.hover_card.is_open && !self.is_card_unwelcome();
+        self.hover_card.about.clone().filter(|_| is_shown)
     }
 
     /// The pointer has left the tab, and maybe goes to the card.
@@ -86,11 +98,7 @@ pub fn layer(
     cx: &mut App,
 ) -> Option<AnyElement> {
     let state = workspace.read(cx);
-    let about = state
-        .hover_card
-        .about
-        .clone()
-        .filter(|_| state.hover_card.is_open)?;
+    let about = state.shown_card()?;
     let tab = state.openers.card.bounds()?;
     let card = card(workspace, &about, window, cx)?;
     let all = content_bounds(window);

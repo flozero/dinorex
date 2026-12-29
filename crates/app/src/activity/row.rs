@@ -2,8 +2,9 @@
 
 use crate::core::{Entry, Group, Kind, Report};
 use crate::tab_parts::badge_color;
+use dinorex_ui::color::readable;
 use dinorex_ui::{Icon, TextRole, Theme, Typography, fading_text, tile_deck};
-use gpui::{App, Div, Hsla, Pixels, SharedString, Stateful, div, prelude::*, px};
+use gpui::{App, Div, Hsla, Pixels, SharedString, Stateful, div, prelude::*, px, white};
 
 pub const RADIUS: Pixels = px(10.);
 const HEIGHT: Pixels = px(44.);
@@ -37,7 +38,8 @@ impl Look {
     fn ink(self, cx: &App) -> Ink {
         let theme = Theme::get(cx);
         let (surfaces, palette) = (&theme.surfaces, &theme.palette);
-        let on = palette.accent_on_solid;
+        // White while it can be read, as on the Mac.
+        let on = readable(white(), palette.accent_solid, 3.);
         match self {
             Self::Selected => Ink {
                 title: on,

@@ -141,7 +141,7 @@ impl ActivityPopup {
             Some(Command::Tab) => self.move_by(Move::Down, cx),
             Some(Command::Choose) if !event.is_held => self.open(false, window, cx),
             Some(Command::Choose) => {}
-            Some(Command::Back) => self.close(window, cx),
+            Some(Command::Back) => self.leave(window, cx, |_, _, _| {}),
             None if opens_window => self.open(true, window, cx),
             Some(Command::Delete) | None => return false,
         }
@@ -162,9 +162,19 @@ impl ActivityPopup {
         cx.notify();
     }
 
-    fn close(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.workspace.update(cx, |workspace, cx| {
-            workspace.close_activity_popup(window, cx)
+    /// Closes the popup, then does the rest. Not now: the workspace also changes the popup.
+    fn leave(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+        then: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+    ) {
+        let workspace = self.workspace.clone();
+        window.defer(cx, move |window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.close_activity_popup(window, cx);
+                then(workspace, window, cx);
+            })
         });
     }
 
@@ -173,8 +183,7 @@ impl ActivityPopup {
         let Some(entry) = self.chosen(&groups).cloned() else {
             return;
         };
-        self.close(window, cx);
-        self.workspace.update(cx, |workspace, cx| match in_window {
+        self.leave(window, cx, move |workspace, _, cx| match in_window {
             true => workspace.tab_to_new_window(entry.session, entry.tab, cx),
             false => workspace.go_to_pane(&entry.session, &entry.pane, cx),
         });
@@ -203,9 +212,8 @@ impl ActivityPopup {
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.close(window, cx);
                     let (named, at) = (named.clone(), event.position);
-                    this.workspace.update(cx, |workspace, cx| {
+                    this.leave(window, cx, move |workspace, window, cx| {
                         workspace.open_menu(named, at, window, cx)
                     });
                 }),
@@ -307,7 +315,7 @@ impl Render for ActivityPopup {
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     let button = opener.bounds();
                     if !button.is_some_and(|button| button.contains(&event.position)) {
-                        this.close(window, cx);
+                        this.leave(window, cx, |_, _, _| {});
                     }
                 }),
             )

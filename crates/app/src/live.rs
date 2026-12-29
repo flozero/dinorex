@@ -6,6 +6,7 @@
 #[allow(dead_code)]
 mod server;
 
+mod activity;
 mod arrange;
 mod blocks;
 mod clipboard;

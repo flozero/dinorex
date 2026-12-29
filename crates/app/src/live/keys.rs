@@ -61,6 +61,13 @@ impl<'a> Keyboard<'a> {
         }
     }
 
+    /// Only an active window counts as a visit.
+    pub fn comes_to_the_front(&mut self) {
+        self.app
+            .workspace(0, |_, window, _| window.activate_window());
+        self.app.rest();
+    }
+
     pub fn folder(&self) -> &Path {
         &self.server.folder
     }
@@ -194,10 +201,11 @@ fn the_default_shortcuts_of_tabs_and_sessions(cx: &mut TestAppContext) {
     test.app.animate(0);
     test.press("ctrl-alt-w");
     assert_eq!(order(&mut test), tabs);
-    test.press("ctrl-shift-t");
-    assert_eq!(order(&mut test).len(), 4);
+    assert_eq!(test.app.notice(0).as_deref(), Some("Tab Closed"));
     test.press("ctrl-shift-.");
     assert_eq!(test.app.notice(0), None);
+    test.press("ctrl-shift-t");
+    assert_eq!(order(&mut test).len(), 4);
 
     test.press("alt-n");
     let shown = |workspace: &mut Workspace| workspace.session_id().cloned();
@@ -220,18 +228,16 @@ fn the_default_shortcuts_of_tabs_and_sessions(cx: &mut TestAppContext) {
     assert_eq!(order(&mut test).len(), 4);
 
     // A bar becomes a sidebar.
-    for keys in [
-        "ctrl-shift-s",
-        "ctrl-shift-s",
-        "alt-/",
-        "alt-/",
-        "ctrl-alt-f",
-    ] {
+    for keys in ["ctrl-shift-s", "ctrl-shift-s", "alt-/", "alt-/"] {
         let before = test.app.cx.update(|cx| Settings::get(cx).toolbar_placement);
         test.press(keys);
         let after = test.app.cx.update(|cx| Settings::get(cx).toolbar_placement);
         assert_ne!(before, after, "{keys}");
     }
+    // With a bar, the filter is the one of the activity.
+    test.press("ctrl-alt-f");
+    let filters = |workspace: &mut Workspace| workspace.activity_popup().is_some();
+    assert!(test.app.workspace(0, |workspace, _, _| filters(workspace)));
     test.press("escape alt-r");
     test.press("ctrl-shift-n");
     assert_eq!(test.app.window_count(), 2);
