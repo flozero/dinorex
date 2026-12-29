@@ -187,18 +187,35 @@ impl Rex {
         let work = work(self.shared.clone(), meter);
         let leaving = self.shared.transfers.leaving.subscribe();
         Transfer {
-            reply: self.spawn(async move {
-                tokio::select! {
-                    result = work => result,
-                    _ = until(cancelled) => Err(Error::Cancelled),
-                    _ = until(leaving) => Err(Error::Closed),
-                }
-            }),
+            reply: self.spawn(stoppable(work, cancelled, leaving)),
             control: TransferControl {
                 progress: follow,
                 cancel: Arc::new(cancel),
             },
         }
+    }
+}
+
+async fn stoppable<T>(
+    work: impl Future<Output = Result<T>>,
+    cancelled: watch::Receiver<bool>,
+    leaving: watch::Receiver<bool>,
+) -> Result<T> {
+    let is_cancelled = cancelled.clone();
+    let is_leaving = leaving.clone();
+    tokio::select! {
+        // Its thread sees a cancel too, and can end first with an error of its own.
+        result = work => result.map_err(|error| {
+            if *is_cancelled.borrow() {
+                Error::Cancelled
+            } else if *is_leaving.borrow() {
+                Error::Closed
+            } else {
+                error
+            }
+        }),
+        _ = until(cancelled) => Err(Error::Cancelled),
+        _ = until(leaving) => Err(Error::Closed),
     }
 }
 
@@ -254,6 +271,24 @@ mod tests {
         assert_eq!(result, Err(Error::Timeout { method }));
         assert!(*stopped.borrow());
         drop(reply);
+    }
+
+    #[tokio::test]
+    async fn a_stopped_copy_says_why_it_stopped() {
+        let (yes, no) = (watch::Sender::new(true), watch::Sender::new(false));
+        // The thread that reads the files sees the cancel too, and can end first.
+        let work = async || Err::<(), _>(Error::ConnectionLost);
+        for _ in 0..100 {
+            let ended = stoppable(work(), yes.subscribe(), no.subscribe()).await;
+            assert_eq!(ended, Err(Error::Cancelled));
+            let ended = stoppable(work(), no.subscribe(), yes.subscribe()).await;
+            assert_eq!(ended, Err(Error::Closed));
+        }
+        let ended = stoppable(work(), no.subscribe(), no.subscribe()).await;
+        assert_eq!(ended, Err(Error::ConnectionLost));
+        // It was complete before the cancel.
+        let ended = stoppable(async { Ok(1) }, yes.subscribe(), no.subscribe()).await;
+        assert!(matches!(ended, Ok(1) | Err(Error::Cancelled)));
     }
 
     #[test]
