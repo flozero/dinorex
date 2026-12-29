@@ -18,9 +18,9 @@ To upgrade a crate later, import the new pristine tarball and replay only the `f
 
 | Crate | Path | Base Version | Patches | Notes |
 | --- | --- | --- | ---: | --- |
-| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 23 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
-| `gpui-pre-wgpu` | `vendor/gpui-pre-wgpu` | `0.3.14` | 7 | Updated `0.3.8 -> 0.3.14` |
-| `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 20 | Updated `0.3.8 -> 0.3.14` |
+| `gpui-pre` | `vendor/gpui-pre` | `0.3.14` | 25 | Updated `0.3.8 -> 0.3.14` (G11 keeps `DummyKeyboardMapper` loading for Windows bindings; G12 carries `Window::refresh_view_in_prepaint`; G13 dismisses hover tooltips on mouse press) |
+| `gpui-pre-wgpu` | `vendor/gpui-pre-wgpu` | `0.3.14` | 11 | Updated `0.3.8 -> 0.3.14` |
+| `gpui-pre-linux` | `vendor/gpui-pre-linux` | `0.3.14` | 22 | Updated `0.3.8 -> 0.3.14` |
 | `gpui-pre-apple` | `vendor/gpui-pre-apple` | `0.3.14` | 5 | Updated `0.3.8 -> 0.3.14` (A1 narrowed; A3 moved from `gpui-pre-macos`; A4 backports zed `#67486` `CADisplayLink`; A5 adds the activity check for M11) |
 | `gpui-pre-macos` | `vendor/gpui-pre-macos` | `0.3.14` | 9 | Updated `0.3.8 -> 0.3.14` (M1 dropped; M2 narrowed to macOS <= 13; M6 moved to A3; M8 added for Rust 1.95.0; M9 keeps `Selection` blur below macOS 26; M10 backports zed `#67486` `CADisplayLink`; M11 draws `CADisplayLink` ticks from the main queue) |
 | `gpui-pre-windows` | `vendor/gpui-pre-windows` | `0.3.14` | 6 | Updated `0.3.8 -> 0.3.14` (Win6 dropped; Win7 reshaped for depth buffer + translucent-only path) |
@@ -63,6 +63,7 @@ Pristine import commit: `chore(vendor): import gpui-pre 0.3.14`
 | G22 | `test(vendor): let tests open files` *(dinorex)* | `TestPlatform::open_with_system` does nothing instead of `unimplemented!()`. | A test of what the app says after it opened a file. | **Missing**. | `dinorex` `live::files` tests. | Upstream implements it. |
 | G23 | `feat(vendor): place a layer-shell window that is open` *(dinorex)* | `Window::set_layer_shell` changes the anchor, the size, the margins and the keyboard interactivity of an open layer-shell window (does nothing on other windows). L21 is its other half. | The place of the Quick Terminal is a share of the screen, known only once the compositor has chosen the screen. | **Missing**: only `set_exclusive_zone` and `set_exclusive_edge`. | By eye in sway, `dinorex --quick-terminal`. | Upstream can move an open layer-shell window. |
 | G24 | `feat(vendor): limit the frames per second` *(dinorex)* | Adds `App::set_least_frame_interval`, one more minimum for the `FramePacer` of every window, and `Window::frames`, the count of the frames it has shown. A deferred frame says when it is due (`PlatformWindow::schedule_frame_in`, L22). | A setting of the user, to save power, and the page of diagnostics. | **Missing**. | `dinorex-ui` applies the setting `interface.rendering.most_frames`. | Upstream adds a limit for the whole app. |
+| G25 | `feat(vendor): read the fonts of the system again` *(dinorex)* | `TextSystem::rescan_fonts` and `PlatformTextSystem::rescan_fonts`, which does nothing by default. When fonts came or went, the resolved fonts and the lines are forgotten, as after `add_fonts`. | A font installed while the app runs was unknown until the next start. | **Missing**. | `dinorex-term-view`: `fonts_given_as_bytes_stay_when_the_system_is_read_again`. | GPUI follows the fonts of the system. |
 
 ---
 
@@ -81,6 +82,8 @@ Pristine import commit: `chore(vendor): import gpui-pre-wgpu 0.3.14`
 | W7 | `fix(vendor): take private characters from a named fallback font first` *(dinorex)* | `pick_covering_slot` asks the fallback chain before the primary font for U+E000 to U+F8FF. | Inter has spare letters in the private use area, so the Nerd Font icons of a title came out as other signs. | **Missing**. | `a_named_fallback_goes_first_for_private_characters` (run on its own: the test fonts of this crate are not in this repo), and by eye: a tab named with a Powerline branch. | Upstream lets an app give the font of a range of characters. |
 | W8 | `feat(vendor): draw variable fonts with their axes` *(dinorex)* | `FontFeatures` entries that start with `@`, such as `@wght`, are axes: their value is the bits of an `f32`. `render_glyph_image` gives them to swash. |
 | W9 | `feat(vendor): thicken and slant fonts without a bold or an italic` *(dinorex)* | `FontFeatures` entries `~bold` and `~ital`: `render_glyph_image` asks swash to embolden or skew the outline. Not for fallback faces nor emoji. |
+| W10 | `feat(vendor): read the fonts of the system again` *(dinorex)* | `CosmicTextSystem::rescan_fonts` reads the folders without the lock, then adds and removes the files that changed. Faces that stay keep their id. | Platform side of G25. | **Missing**. | Same test as G25. | With G25. |
+| W11 | `fix(vendor): choose the face that has the style of the text` *(dinorex)* | Three parts. `find_best_match` counts the `wght` axis of a variable font. A face that has the family and the style of another one is shaped under a name of its own (`only_face`). Fallback fonts are asked for the weight of `@wght`, and for an italic with `~ital`. | With a static and a variable file of one name, bold came from the wrong one or was made up; wide characters stayed regular in bold text when the main font has no bold. | **Missing**. | `dinorex-term-view`: `tests/system_fonts.rs`. | Upstream matches the axes and the fallbacks. |
 
 ---
 
