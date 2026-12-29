@@ -1,0 +1,134 @@
+//! A round button with one icon.
+
+use crate::{AnimationStyle, Icon, Metrics, Motion, Theme, Tooltip};
+use gpui::{
+    App, ClickEvent, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    RenderOnce, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+};
+use gpui_base::motion::transition;
+
+#[derive(Clone, Copy)]
+enum Place {
+    Bar,
+    PaneHeader,
+}
+
+type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// A button of the toolbar: 34 wide with an icon of 16.
+pub fn icon_button(id: impl Into<ElementId>, icon: Icon) -> IconButton {
+    IconButton {
+        id: id.into(),
+        icon,
+        place: Place::Bar,
+        active: false,
+        disabled: false,
+        tooltip: None,
+        on_click: None,
+    }
+}
+
+#[derive(IntoElement)]
+pub struct IconButton {
+    id: ElementId,
+    icon: Icon,
+    place: Place,
+    active: bool,
+    disabled: bool,
+    tooltip: Option<Tooltip>,
+    on_click: Option<OnClick>,
+}
+
+impl IconButton {
+    /// The smaller, quieter button of pane headers.
+    pub fn pane_header(mut self) -> Self {
+        self.place = Place::PaneHeader;
+        self
+    }
+
+    /// Whether what the button opens is open.
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn tooltip(mut self, tooltip: Tooltip) -> Self {
+        self.tooltip = Some(tooltip);
+        self
+    }
+
+    pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_click = Some(Box::new(f));
+        self
+    }
+}
+
+impl RenderOnce for IconButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // `rest_opacity` is the icon's while the pointer is away.
+        let (size, icon_size, rest_opacity, motion) = match self.place {
+            Place::Bar => (Metrics::get(cx).bar_button, px(16.), 1., Motion::Hover),
+            Place::PaneHeader => (px(22.), px(11.), 0.7, Motion::PaneHeaderButton),
+        };
+        let hover_id = ElementId::from((self.id.clone(), "hover"));
+        let hovered = window.use_keyed_state(hover_id, cx, |_, _| false);
+        let is_hovered = *hovered.read(cx) && !self.disabled;
+        let hover = transition(
+            (self.id.clone(), "fill"),
+            if is_hovered { 1. } else { 0. },
+            // A fade: the animation style does not change it.
+            motion.transition(AnimationStyle::Snappy),
+            window,
+            cx,
+        );
+
+        let theme = Theme::get(cx);
+        let color = match (self.active, self.place) {
+            (true, _) => theme.surfaces.text,
+            (false, Place::Bar) => theme.surfaces.bar_icon,
+            (false, Place::PaneHeader) => theme.palette.content_secondary,
+        };
+        let icon_opacity = match self.disabled {
+            true => 0.175,
+            false => rest_opacity + (1. - rest_opacity) * hover,
+        };
+        let fill = match self.active {
+            true => theme.surfaces.button_active,
+            false => theme.surfaces.button_hover.opacity(hover),
+        };
+
+        div()
+            .id(self.id)
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(size)
+            .rounded(size / 2.)
+            .bg(fill)
+            .child(
+                self.icon
+                    .view(icon_size)
+                    .text_color(color.opacity(icon_opacity)),
+            )
+            .on_hover(move |is_hovered, _, cx| {
+                hovered.update(cx, |hovered, cx| {
+                    *hovered = *is_hovered;
+                    cx.notify();
+                })
+            })
+            // The toolbar around the button moves the window.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .when_some(self.tooltip, |button, tooltip| {
+                button.tooltip(tooltip.build())
+            })
+            .when(!self.disabled, |button| {
+                button.when_some(self.on_click, |button, on_click| button.on_click(on_click))
+            })
+    }
+}
