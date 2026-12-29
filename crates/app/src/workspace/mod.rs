@@ -529,6 +529,7 @@ impl Workspace {
         if self.only_tab {
             return;
         }
+        self.hover_card = HoverCard::default();
         self.selection.clear();
         self.enter_session(session, cx);
         self.show_tab(Some(tab.clone()), cx);
