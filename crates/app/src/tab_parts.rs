@@ -22,9 +22,9 @@ impl Ink {
         Self {
             text: match selected {
                 true => surfaces.text,
-                false => surfaces.text_secondary,
+                false => surfaces.text.opacity(0.78),
             },
-            quiet: surfaces.text_tertiary,
+            quiet: surfaces.text_secondary,
         }
     }
 }
@@ -42,7 +42,7 @@ fn tiles<'a>(tab: &'a Tab, cx: &App) -> &'a [Tile] {
 pub fn deck(tab: &Tab, size: Pixels, cx: &App) -> Div {
     let palette = &Theme::get(cx).palette;
     let badge = tab.badge.map(|badge| match badge {
-        Badge::Blocked => palette.info,
+        Badge::Blocked => palette.accent,
         Badge::Error => palette.danger,
         Badge::Done => palette.success,
     });

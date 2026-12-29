@@ -6,13 +6,23 @@ use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Known {
-    pub name: &'static str,
+    /// `None` when the name of the command says more: `btop` and not "Monitor".
+    pub name: Option<&'static str>,
     pub tile: Tile,
 }
 
 const fn known(name: &'static str, glyph: Glyph, fill: u32) -> Known {
-    let tile = Tile::new(glyph, fill);
-    Known { name, tile }
+    Known {
+        name: Some(name),
+        tile: Tile::new(glyph, fill),
+    }
+}
+
+const fn command_of(glyph: Glyph, fill: u32) -> Known {
+    Known {
+        name: None,
+        tile: Tile::new(glyph, fill),
+    }
 }
 
 /// The tile of a shell, and of a program that is not in the table.
@@ -59,7 +69,7 @@ pub fn find(command: &str) -> Option<Known> {
         "vite" => known("Vite", Bolt, 0x7a55d8),
         "next" | "next-server" => known("Next.js", Layers, 0x1f2125),
         "tsc" => known("TypeScript", Braces, 0x3474bf),
-        "vitest" | "jest" | "playwright" => known("Tests", Flask, 0x9b3b54),
+        "vitest" | "jest" | "playwright" => command_of(Flask, 0x9b3b54),
         "python" | "python3" | "ipython" => known("Python", Worm, 0x3b71a3),
         "uv" => known("uv", Package, 0x8a4bb8),
         "pytest" => known("pytest", Flask, 0x3d8a9b),
@@ -74,33 +84,33 @@ pub fn find(command: &str) -> Option<Known> {
         "cargo" | "rustc" | "rustup" => known("Cargo", Gear, 0xb0683a),
         "go" => known("Go", Bolt, 0x2a93b0),
         "zig" => known("Zig", Bolt, 0xdf9021),
-        "make" | "cmake" | "ninja" | "just" => known("Build", Hammer, 0x7a6a52),
+        "make" | "cmake" | "ninja" | "just" => command_of(Hammer, 0x7a6a52),
 
         "docker" | "docker-compose" => known("Docker", Container, 0x2a7fd0),
         "podman" => known("Podman", Container, 0x86438f),
         "lazydocker" => known("Lazydocker", Container, 0x3a78b5),
-        "kubectl" | "k9s" | "helm" => known("Kubernetes", Hexagon, 0x3b6fd8),
+        "kubectl" | "k9s" | "helm" => command_of(Hexagon, 0x3b6fd8),
         "terraform" | "tofu" => known("Terraform", Layers, 0x7349c4),
         "ansible" | "ansible-playbook" => known("Ansible", Rocket, 0x33363b),
-        "aws" | "gcloud" | "az" | "wrangler" | "vercel" | "fly" => known("Cloud", Cloud, 0xc77f28),
+        "aws" | "gcloud" | "az" | "wrangler" | "vercel" | "fly" => command_of(Cloud, 0xc77f28),
         "ssh" | "mosh" | "et" => known("SSH", Server, 0x3a7f86),
         "psql" | "postgres" => known("Postgres", Database, 0x35668f),
         "mysql" | "mariadb" => known("MySQL", Database, 0x2f7488),
         "redis-cli" | "redis-server" => known("Redis", Database, 0xbf3a2f),
         "sqlite3" => known("SQLite", Database, 0x3a719c),
         "nix" | "nixos-rebuild" => known("Nix", Snowflake, 0x5478b8),
-        "pacman" | "yay" | "paru" | "apt" | "dnf" | "brew" => known("Packages", Package, 0x3b7fae),
-        "op" | "pass" | "gpg" => known("Keys", Key, 0x7a6a3a),
+        "pacman" | "yay" | "paru" | "apt" | "dnf" | "brew" => command_of(Package, 0x3b7fae),
+        "op" | "pass" | "gpg" => command_of(Key, 0x7a6a3a),
 
-        "btop" | "htop" | "top" | "btm" => known("Monitor", Graph, 0x3d8f77),
+        "btop" | "htop" | "top" | "btm" => command_of(Graph, 0x3d8f77),
         "man" => known("Manual", Book, 0x7a5a3e),
-        "less" | "more" | "bat" => known("Pager", Document, 0x5b6470),
-        "tail" | "journalctl" => known("Logs", Log, 0x4e6b7f),
-        "yazi" | "ranger" | "lf" | "nnn" => known("Files", Files, 0xc79a2e),
-        "fzf" | "rg" | "grep" | "find" => known("Search", Search, 0x6a5fa8),
-        "curl" | "wget" | "yt-dlp" => known("Download", Download, 0x4b7f9b),
-        "mpv" | "ffmpeg" => known("Media", Play, 0x7c4a9a),
-        "w3m" | "lynx" => known("Web", Globe, 0x3b71a3),
+        "less" | "more" | "bat" => command_of(Document, 0x5b6470),
+        "tail" | "journalctl" => command_of(Log, 0x4e6b7f),
+        "yazi" | "ranger" | "lf" | "nnn" => command_of(Files, 0xc79a2e),
+        "fzf" | "rg" | "grep" | "find" => command_of(Search, 0x6a5fa8),
+        "curl" | "wget" | "yt-dlp" => command_of(Download, 0x4b7f9b),
+        "mpv" | "ffmpeg" => command_of(Play, 0x7c4a9a),
+        "w3m" | "lynx" => command_of(Globe, 0x3b71a3),
         _ => return None,
     })
 }
@@ -197,7 +207,13 @@ mod tests {
 
     #[test]
     fn a_script_of_a_known_program_takes_its_tile() {
-        let look = |script| identify(&process("node", Some(script))).1.unwrap().name;
+        let look = |script| {
+            identify(&process("node", Some(script)))
+                .1
+                .unwrap()
+                .name
+                .unwrap()
+        };
         assert_eq!(
             look("/lib/node_modules/@a/claude-code/cli.js"),
             "Claude Code"

@@ -392,7 +392,7 @@ impl TabBar {
                 width,
                 selected: self.shown.selected == Some(index),
                 picked: workspace.read(cx).is_picked(&tab.id),
-                hovered: self.hovered.as_ref() == Some(&tab.key),
+                hovered: drag.is_none() && self.hovered.as_ref() == Some(&tab.key),
                 dragged: dragged.is_some(),
                 divider: drag.is_none()
                     && previous.is_some_and(|other| !is_loud(other, self) && !is_loud(index, self)),

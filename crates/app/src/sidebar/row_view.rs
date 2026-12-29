@@ -9,8 +9,8 @@ use dinorex_ui::{
     fading_text, text_field, ui_font_size,
 };
 use gpui::{
-    AnyElement, App, Context, Hsla, MouseButton, MouseDownEvent, Pixels, SharedString,
-    Transformation, Window, div, prelude::*, px, radians,
+    AnyElement, App, BoxShadow, Context, Hsla, MouseButton, MouseDownEvent, Pixels, SharedString,
+    Transformation, Window, black, div, prelude::*, px, radians,
 };
 use gpui_base::motion::transition;
 use rex_client::{Session, SessionId};
@@ -52,11 +52,16 @@ impl Sidebar {
 
         let surfaces = &Theme::get(cx).surfaces;
         let ink = Ink::of_tab(state.selected || state.picked, cx);
-        let fill = div().absolute().size_full().rounded(px(8.));
+        let fill = div()
+            .absolute()
+            .size_full()
+            .rounded(metrics.sidebar_row_height / 2.);
         let fill = if state.selected {
+            let lift = BoxShadow::new(px(0.), px(1.), black().opacity(0.1)).blur_radius(px(2.));
             fill.bg(surfaces.tab_selected)
                 .border_1()
                 .border_color(surfaces.tab_selected_border)
+                .when(!Theme::get(cx).dark, |fill| fill.shadow(vec![lift]))
         } else if state.picked {
             fill.bg(surfaces.tab_hover)
                 .border_1()
@@ -67,7 +72,7 @@ impl Sidebar {
 
         let icon = metrics.sidebar_icon;
         let text_x = metrics.sidebar_title_x + deck_extra(tab, icon, cx);
-        let show_close = state.hovered && !renaming && self.drag.is_none();
+        let show_close = state.hovered && !renaming;
         let working = if show_close || renaming {
             None
         } else {
@@ -194,6 +199,7 @@ impl Sidebar {
             .gap(px(4.))
             .pl(px(9.5))
             .pr(px(4.))
+            .pb(px(3.))
             .text_role(TextRole::Heading)
             .text_color(color)
             .child(
@@ -206,7 +212,7 @@ impl Sidebar {
             .child(
                 Icon::ChevronDown
                     .view(px(10.))
-                    .text_color(color)
+                    .text_color(color.opacity(hover.max(turned.min(1.))))
                     .with_transformation(turn),
             )
             .on_hover(self.follow_hover(&key, cx));

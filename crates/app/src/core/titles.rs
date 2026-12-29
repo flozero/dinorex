@@ -72,11 +72,9 @@ pub fn title(block: &Block, status: &BlockStatus, shells: &ShellTitles, home: &s
     if shells.is_from_program(&block.id, status) {
         return Title::new(status.title.trim().to_owned());
     }
-    let name = match program(status) {
-        (Some(known), _) => known.name.to_owned(),
-        (None, Some(name)) => name,
-        (None, None) => block.label.clone(),
-    };
+    let (known, command) = program(status);
+    let name = known.and_then(|known| known.name.map(str::to_owned));
+    let name = name.or(command).unwrap_or_else(|| block.label.clone());
     Title {
         text: name.into(),
         folder: folder(status).map(|path| short_path(&path, home).into()),

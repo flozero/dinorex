@@ -13,6 +13,5 @@
   <path d="M7 2h10" />
   <path d="M5 6h14" />
   <path d="M3 11.5A2 2 0 0 1 5 10h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6.5" />
-  <path d="M6 14.5v7" />
-  <path d="M2.5 18h7" />
+  <path fill="currentColor" stroke="none" fill-rule="evenodd" d="M1 18a5 5 0 1 0 10 0a5 5 0 1 0-10 0ZM5.25 15v2.25H3v1.5h2.25V21h1.5v-2.25H9v-1.5H6.75V15Z" />
 </svg>

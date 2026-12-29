@@ -90,7 +90,10 @@ fn main() {
 
 fn run(program: &str, arguments: &[String]) {
     let status = Command::new(program).args(arguments).status();
-    assert!(status.is_ok_and(|status| status.success()), "{program} failed");
+    assert!(
+        status.is_ok_and(|status| status.success()),
+        "{program} failed"
+    );
 }
 
 /// `ctrl+shift+s` is `-M ctrl -M shift -k s -m shift -m ctrl`.

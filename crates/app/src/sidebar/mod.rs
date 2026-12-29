@@ -337,10 +337,11 @@ impl Sidebar {
         let mut views = Vec::with_capacity(listed.tabs.len() + 1);
         for ((tab, y), visible) in listed.tabs.iter().zip(&placed.tabs).zip(&placed.visible) {
             let held = matches!(dragged_tab, Some(Named::Tab(_, id)) if *id == tab.id);
+            let dragging = self.drag.as_ref().is_some_and(|(_, drag)| drag.started);
             let state = RowState {
                 selected: on_screen && session.active_window.as_ref() == Some(&tab.id),
                 picked: self.workspace.read(cx).is_picked(&tab.id),
-                hovered: self.hovered.as_ref() == Some(&tab.key),
+                hovered: !dragging && self.hovered.as_ref() == Some(&tab.key),
                 width: row_width,
             };
             let row = |this: &Self, window: &mut Window, cx: &mut Context<Self>| {

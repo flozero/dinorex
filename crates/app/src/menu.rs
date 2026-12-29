@@ -140,17 +140,15 @@ impl Menu {
                 .into_any_element();
         };
         let selected = self.selected == Some(index) && enabled;
-        let (text, quiet) = match (selected, enabled) {
-            (true, _) => (surfaces.on_selection, surfaces.on_selection),
-            (false, true) => (surfaces.text, surfaces.text_secondary),
-            (false, false) => (surfaces.text_tertiary, surfaces.text_tertiary),
+        let text = match (selected, enabled) {
+            (true, _) => surfaces.on_selection,
+            (false, true) => surfaces.text,
+            (false, false) => surfaces.text_tertiary,
         };
         div()
             .id(index)
             .flex()
             .items_center()
-            .justify_between()
-            .gap(px(24.))
             .h(px(24.))
             .px(px(10.))
             .rounded(px(7.))
@@ -178,12 +176,6 @@ impl Menu {
                 }),
             )
             .child(actions::find(id).title)
-            .children(actions::shortcut(id).map(|keys| {
-                div()
-                    .text_role(TextRole::Shortcut)
-                    .text_color(quiet)
-                    .child(keys)
-            }))
             .into_any_element()
     }
 }
