@@ -72,9 +72,9 @@ impl Content for FilePage {
         let mut page = match self.purpose {
             Purpose::Open => Page::new("open-file", "Path…", sections)
                 .titled("Open File")
-                .action(LOOK, "Quick Look", "alt-enter")
-                .action(APP, "Open in App", "ctrl-enter")
-                .enter("Open in Pane"),
+                .action(LOOK, "Preview", "alt-enter")
+                .action(APP, "In App", "ctrl-enter")
+                .enter("Open"),
             Purpose::Download => Page::new("download-file", "Path…", sections)
                 .titled("Download File")
                 .enter("Download"),
