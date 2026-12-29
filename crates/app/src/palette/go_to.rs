@@ -1,12 +1,13 @@
 //! Go to Anything: every session, tab and pane, with what its program does.
 
 use super::{Choice, Content, Then};
+use crate::core::Entry;
 use crate::windows;
 use crate::workspace::Workspace;
 use dinorex_ui::Icon;
 use dinorex_ui::picker::{Item, Kind, Page, Section};
 use gpui::{App, Context};
-use rex_client::{BlockId, Session, SessionId, WindowId};
+use rex_client::{BlockId, Session, SessionId, Window, WindowId};
 use std::sync::Arc;
 
 pub const ID: &str = "go-to";
@@ -15,26 +16,92 @@ const SESSION: &str = "session:";
 const TAB: &str = "tab:";
 const PANE: &str = "pane:";
 
-pub struct GoTo;
+/// A part of the list, with a pill of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    Sessions,
+    Blocks,
+    Activity,
+}
+
+impl Scope {
+    const ALL: [(Self, &str); 3] = [
+        (Self::Sessions, "Sessions"),
+        (Self::Blocks, "Blocks"),
+        (Self::Activity, "Activity"),
+    ];
+}
+
+pub struct GoTo {
+    scope: Scope,
+    is_searching: bool,
+}
+
+impl GoTo {
+    pub fn new(scope: Scope) -> Self {
+        Self {
+            scope,
+            is_searching: false,
+        }
+    }
+
+    /// The panes of each session. The sessions themselves are found by a search only.
+    fn blocks(&self, workspace: &Workspace, cx: &App) -> Vec<Section> {
+        let of_session = |session: Arc<Session>| {
+            let mut items = Vec::new();
+            if self.is_searching {
+                items.push(session_item(&session, workspace, cx));
+            }
+            items.extend(tabs_of(&session, true, workspace, cx));
+            Section::titled(session.label.clone(), items)
+        };
+        recent_sessions(workspace, cx)
+            .into_iter()
+            .map(of_session)
+            .collect()
+    }
+}
 
 impl Content for GoTo {
     fn page(&self, workspace: &Workspace, cx: &App) -> Page {
-        let sessions = &workspace.core().read(cx).state().sessions;
-        let of_session = |session: &Arc<Session>| {
-            let mut items = vec![session_item(session)];
-            items.extend(tabs_of(session, true, workspace, cx));
-            Section::titled(session.label.clone(), items)
+        let sections = match self.scope {
+            Scope::Sessions => {
+                let sessions = recent_sessions(workspace, cx);
+                let items = sessions
+                    .iter()
+                    .map(|session| session_item(session, workspace, cx));
+                vec![Section::new(items.collect())]
+            }
+            Scope::Blocks => self.blocks(workspace, cx),
+            Scope::Activity => activity(workspace, cx),
         };
-        let sections = sessions.iter().map(of_session).collect();
         let mut page = Page::new(ID, "Search sessions, tabs, and panes…", sections)
             .action("window", "Open in New Window", "ctrl-enter")
             .enter("Go");
         page.starts_on_checked = true;
+        page.scopes = Scope::ALL.map(|(_, name)| name.into()).to_vec();
+        page.scope = Scope::ALL
+            .iter()
+            .position(|(scope, _)| *scope == self.scope)
+            .unwrap_or(0);
+        if self.scope == Scope::Activity && !self.is_searching {
+            page.empty = Some("No Activity".into());
+        }
         page
     }
 
     fn kind(&self) -> Kind {
         Kind::Switcher
+    }
+
+    fn typed(&mut self, text: &str, _: &mut Workspace, _: &mut Context<Workspace>) {
+        self.is_searching = !text.trim().is_empty();
+    }
+
+    fn show_scope(&mut self, scope: usize) {
+        if let Some((scope, _)) = Scope::ALL.get(scope) {
+            self.scope = *scope;
+        }
     }
 
     fn choose(
@@ -51,7 +118,51 @@ impl Content for GoTo {
     }
 }
 
-fn session_item(session: &Session) -> Item {
+/// The session used last is the first.
+fn recent_sessions(workspace: &Workspace, cx: &App) -> Vec<Arc<Session>> {
+    let core = workspace.core().read(cx);
+    let mut sessions = core.state().sessions.clone();
+    sessions.sort_by_key(|session| core.last_use(session.windows.iter().flat_map(Window::blocks)));
+    sessions
+}
+
+/// The tabs of a session, with the one used last first.
+fn recent_tabs<'a>(session: &'a Session, workspace: &Workspace, cx: &App) -> Vec<&'a Window> {
+    let core = workspace.core().read(cx);
+    let mut tabs: Vec<_> = session.windows.iter().collect();
+    tabs.sort_by_key(|tab| core.last_use(tab.blocks()));
+    tabs
+}
+
+/// What the programs say, as in the list of the activity.
+fn activity(workspace: &Workspace, cx: &App) -> Vec<Section> {
+    let core = workspace.core().read(cx);
+    let item = |entry: Entry| {
+        let message = entry
+            .report
+            .as_ref()
+            .and_then(|report| report.message.as_deref());
+        let subtitle = match message {
+            Some(message) => format!("{} · {message}", entry.session_name),
+            None => entry.session_name.to_string(),
+        };
+        let item = Item::new(format!("{PANE}{}", entry.pane), entry.title.plain())
+            .program(entry.tile)
+            .subtitle(subtitle)
+            .marked(entry.badge.is_some());
+        match core.says(&entry.pane) {
+            Some(state) => item.detail(state.text),
+            None => item,
+        }
+    };
+    let groups = workspace.activity("", cx).into_iter();
+    groups
+        .map(|group| Section::titled(group.title, group.entries.into_iter().map(item).collect()))
+        .collect()
+}
+
+fn session_item(session: &Session, workspace: &Workspace, cx: &App) -> Item {
+    let is_shown = workspace.session_id() == Some(&session.id);
     let tabs = match session.windows.len() {
         1 => "1 tab".to_owned(),
         count => format!("{count} tabs"),
@@ -60,6 +171,8 @@ fn session_item(session: &Session) -> Item {
         .icon(Icon::Session)
         .detail(tabs)
         .keywords(format!("session {}", session.id))
+        .checked(is_shown)
+        .marked(!is_shown && workspace.core().read(cx).session_wants_attention(session))
 }
 
 /// The tabs of every session, for the palette.
@@ -67,10 +180,9 @@ pub fn tabs(workspace: &Workspace, cx: &App) -> Vec<Item> {
     if workspace.is_for_one_tab() {
         return Vec::new();
     }
-    let sessions = &workspace.core().read(cx).state().sessions;
     let mut tabs = Vec::new();
-    for session in sessions {
-        tabs.extend(tabs_of(session, false, workspace, cx));
+    for session in recent_sessions(workspace, cx) {
+        tabs.extend(tabs_of(&session, false, workspace, cx));
     }
     tabs
 }
@@ -79,14 +191,15 @@ pub fn tabs(workspace: &Workspace, cx: &App) -> Vec<Item> {
 fn tabs_of(session: &Session, panes: bool, workspace: &Workspace, cx: &App) -> Vec<Item> {
     let core = workspace.core().read(cx);
     let mut items = Vec::new();
-    for window in &session.windows {
+    for window in recent_tabs(session, workspace, cx) {
         let tab = core.tab(window);
         let is_shown = workspace.tab_id() == Some(&window.id);
         let has_panes = panes && window.blocks().count() > 1;
         let item = Item::new(format!("{TAB}{}", window.id), tab.title.plain())
             .keywords(format!("tab {} {}", session.label, window.id))
             // The pane that has the focus has the check.
-            .checked(is_shown && !has_panes);
+            .checked(is_shown && !has_panes)
+            .marked(tab.badge.is_some());
         let item = match tab.tiles.first() {
             Some(tile) => item.program(*tile),
             None => item,
@@ -104,7 +217,8 @@ fn tabs_of(session: &Session, panes: bool, workspace: &Workspace, cx: &App) -> V
                 .program(core.block_tile(block))
                 .subtitle(format!("Pane of {}", tab.title.text))
                 .keywords(format!("pane {} {}", session.label, block.id))
-                .checked(is_shown && is_focused);
+                .checked(is_shown && is_focused)
+                .marked(core.badge(&block.id).is_some());
             items.push(match core.says(&block.id) {
                 Some(state) => item.detail(state.text),
                 None => item,

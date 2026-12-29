@@ -46,7 +46,7 @@
 //! sets `Page::searched` and answers to `Typed`.
 
 mod control;
-mod keys;
+pub mod keys;
 mod list;
 mod page;
 mod row;
@@ -56,5 +56,6 @@ mod state;
 mod view;
 
 pub use control::{Picker, PickerEvent};
+pub use list::Move;
 pub use page::{Action, Heading, Item, ItemIcon, Mode, Page, Section};
 pub use sizes::{Kind, Sizes};

@@ -211,10 +211,19 @@ impl PaneHeader {
             .px(px(6.))
             .rounded(TITLE_HEIGHT / 2.)
             .bg(palette.content_secondary.opacity(0.08 * shown))
+            .relative()
+            .when(self.title_hovered, |title| {
+                title.child(self.workspace.read(cx).openers.card.mark())
+            })
             .child(icon.text_color(palette.content))
             .child(div().min_w_0().child(title))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.title_hovered = *hovered;
+                let about = this.named();
+                this.workspace.update(cx, |workspace, cx| match hovered {
+                    true => workspace.hover_about(about, cx),
+                    false => workspace.leave_card(cx),
+                });
                 cx.notify();
             }))
             .on_mouse_down(

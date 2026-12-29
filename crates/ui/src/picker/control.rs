@@ -34,6 +34,8 @@ pub enum PickerEvent {
         item: SharedString,
         action: SharedString,
     },
+    /// The user wants another part of the page. The caller gives it with `update_page`.
+    Scoped { page: SharedString, scope: usize },
     /// The ticked items of a page where several can be chosen, maybe none.
     Confirmed {
         page: SharedString,
@@ -322,6 +324,11 @@ impl Picker {
             }
             return true;
         }
+        let scopes = self.page().scopes.len();
+        if let Some(number) = keys::number(keys).filter(|number| *number <= scopes) {
+            self.show_scope(number - 1, cx);
+            return true;
+        }
         if self.page().numbered
             && let Some(number) = keys::number(keys)
         {
@@ -362,6 +369,11 @@ impl Picker {
         let viewport = self.viewport;
         self.current_mut().move_by(by, viewport);
         self.selection_changed(before, cx);
+    }
+
+    pub(super) fn show_scope(&mut self, scope: usize, cx: &mut Context<Self>) {
+        let page = self.page().id.clone();
+        cx.emit(PickerEvent::Scoped { page, scope });
     }
 
     fn tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {

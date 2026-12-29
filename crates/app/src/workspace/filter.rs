@@ -1,6 +1,7 @@
 //! The field that filters the tabs of the sidebar.
 
 use super::Workspace;
+use dinorex_ui::Settings;
 use gpui::{AppContext, Context, Entity, Focusable, Subscription, Window};
 use gpui_base::input::{InputEvent, InputState};
 
@@ -37,7 +38,12 @@ impl Workspace {
         self.filter.input.read(cx).value().trim().to_lowercase()
     }
 
+    /// With a bar, the filter is the one of the activity.
     pub fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = Settings::get(cx);
+        if settings.tab_activity && !settings.toolbar_placement.is_sidebar() {
+            return self.show_activity(window, cx);
+        }
         self.open_sidebar(cx);
         self.filter.open = true;
         self.filter.input.update(cx, |input, cx| {
@@ -73,6 +79,14 @@ impl Workspace {
 
     fn go_to_first_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let filter = self.filter_text(cx);
+        if self.is_activity_in_sidebar(cx) {
+            let groups = self.activity(&filter, cx);
+            if let Some(entry) = groups.first().and_then(|group| group.entries.first()) {
+                self.go_to_pane(&entry.session, &entry.pane, cx);
+                self.clear_filter(window, cx);
+            }
+            return;
+        }
         let core = self.core.read(cx);
         let sessions = &core.state().sessions;
         let found = sessions.iter().find_map(|session| {

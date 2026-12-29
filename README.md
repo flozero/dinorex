@@ -10,7 +10,9 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Tabs above, below, or in a sidebar on the left or on the right
 - Dragging of tabs and panes: change their order, split, or give them a window of their own
 - Terminals with colors, mouse, images, links, dead keys and input methods
-- What each program is doing: working, waiting for you, finished
+- What each program is doing: working, waiting for you, failed, finished. On its tab, on a card when the pointer rests on the tab, and in the list of the activity.
+- Notifications and sounds of programs: in the window while you use it, on the desktop while you use another app. A click opens the pane.
+- Tabs marked as unread, and muted tabs
 - A question before a working program is closed, and Undo Close
 - A command palette with every action, and lists to go to a session, a tab, a pane or a folder
 - Search, jumps between prompts, and copy mode with the keys of vim
@@ -30,7 +32,6 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 
 ## Not there yet
 
-- Activity panel, notifications
 - Floating panes
 - A list of remote servers, and connecting to them
 
@@ -61,6 +62,8 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | New session | `Alt+N` |
 | Command palette | `Ctrl+Shift+P` |
 | Go to any session, tab or pane | `Alt+P` |
+| The same list, only for sessions, panes or activity | `Ctrl+1`, `Ctrl+2`, `Ctrl+3` in the list |
+| Activity: what the programs do | `Ctrl+.` |
 | Change session, or type the name of a new one | `Alt+K`, then `Ctrl+1` to `Ctrl+9` |
 | Refresh sessions | `Alt+R` |
 | Undo close | `Ctrl+Shift+T` |
@@ -78,7 +81,8 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | Next, previous | `Ctrl+Tab`, `Ctrl+Shift+Tab` |
 | Go to a tab | `Ctrl+Shift+1` to `Ctrl+Shift+9`. Hold `Ctrl+Shift` to see the numbers. |
 | Move the tab | `Ctrl+Shift+Page Up`, `Ctrl+Shift+Page Down` |
-| Filter the sidebar | `Ctrl+Alt+F` |
+| Filter the sidebar or the activity | `Ctrl+Alt+F` |
+| Mark as unread | `Ctrl+Alt+U` |
 
 | Panes | |
 | --- | --- |
@@ -130,6 +134,17 @@ They are in `~/.config/dinorex/settings.json`, and your themes in `~/.config/din
 ```sh
 rex -C <name> do client.setting.interface.panes.density value=compact
 ```
+
+### Status of your programs
+
+Coding agents that Rex knows show theirs by themselves. Any program can, with the escape sequence OSC 7501:
+
+```sh
+status() { printf '\e]7501;state=%s:msg=%s\e\\' "$1" "$(printf %s "$2" | base64 | tr -d '\n')"; }
+status working "Copying"; sleep 5; status done "All copied"
+```
+
+The states are `working`, `blocked`, `error`, `done`, `idle` and `clear`. The page Notifications of the settings says which ones show, notify or play a sound. The sounds are those of your desktop, from the package `sound-theme-freedesktop`, and `pw-play` of PipeWire plays them.
 
 ## For developers
 

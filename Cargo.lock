@@ -1455,6 +1455,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols-wlr",
  "xkbcommon",
+ "zbus 5.19.1",
 ]
 
 [[package]]
@@ -5342,6 +5343,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "futures-util",
+ "jiff",
  "log",
  "memchr",
  "rcgen",

@@ -32,6 +32,8 @@ impl Workspace {
     }
 
     pub(crate) fn open_popup(&mut self, popup: Popup, cx: &mut Context<Self>) {
+        self.activity_closes = true;
+        self.hover_card = Default::default();
         self.popup = Some(OpenPopup {
             popup,
             closing: false,
@@ -86,6 +88,17 @@ impl Workspace {
         self.target = Some(pane.clone());
         let mut items = crate::menu::text_items(link, self, cx);
         items.extend(crate::menu::items(&pane, self, cx));
+        self.open_items(items, position, window, cx);
+    }
+
+    pub fn open_activity_menu(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.target = None;
+        let items = crate::menu::activity_items(self, cx);
         self.open_items(items, position, window, cx);
     }
 
@@ -154,7 +167,7 @@ impl Workspace {
             self.show_questions(cx);
         }
         // The action of a menu can open a page.
-        if self.picker().is_none() {
+        if self.list_mode().is_none() {
             self.take_focus(window, cx);
         }
         cx.notify();

@@ -1,10 +1,12 @@
 //! The main window: the tabs in a bar or in a sidebar, and the panes.
 
 use crate::actions::RunCall;
+use crate::activity;
 use crate::bar::TabBar;
 use crate::core::Core;
 use crate::drag;
 use crate::hints;
+use crate::hover_card;
 use crate::palette;
 use crate::panes::{FOLDED_BUTTON_ROOM, PaneArea};
 use crate::reveal::floating_bar;
@@ -22,7 +24,7 @@ use dinorex_ui::{
 };
 use gpui::{
     AnyElement, App, Bounds, Context, Edges, Entity, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement, Pixels, Render, Size, StyleRefinement, Styled, Window,
+    ParentElement, Pixels, Render, SharedString, Size, StyleRefinement, Styled, Window,
     WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions, deferred, div,
     prelude::*, px, size,
 };
@@ -73,7 +75,8 @@ pub fn notify(notice: Notice, cx: &mut App) {
 }
 
 /// What the notices on this topic said is over, in every window.
-pub fn dismiss(topic: &'static str, cx: &mut App) {
+pub fn dismiss(topic: impl Into<SharedString>, cx: &mut App) {
+    let topic = topic.into();
     cx.defer(move |cx| {
         for window in cx.windows() {
             let Some(window) = window.downcast::<Shell>() else {
@@ -82,7 +85,7 @@ pub fn dismiss(topic: &'static str, cx: &mut App) {
             // It fails only when the window has just closed.
             let _ = window.update(cx, |shell, _, cx| {
                 let notices = shell.workspace.read(cx).notices().clone();
-                notices.update(cx, |notices, cx| notices.dismiss_topic(topic, cx));
+                notices.update(cx, |notices, cx| notices.dismiss_topic(&topic, cx));
             });
         }
     });
@@ -289,6 +292,7 @@ impl Shell {
             .shortcut(crate::actions::shortcut("client.sidebar.toggle", cx));
         let button = icon_button("unfold", Icon::Sidebar)
             .sidebar()
+            .dot(workspace.read(cx).core().read(cx).wants_attention())
             .tooltip(tooltip)
             .on_click(move |_, _, cx| {
                 workspace.update(cx, |workspace, cx| workspace.toggle_sidebar(cx))
@@ -427,6 +431,8 @@ impl Render for Shell {
         };
         let side = side(shares.left, true).or_else(|| side(shares.right, false));
         let popup = self.popup(window, cx);
+        let hover_card = hover_card::layer(&self.workspace, window, cx);
+        let activity = activity::layer(&self.workspace, window, cx);
         // Over the panes only.
         let around_panes = Edges {
             top: px(0.),
@@ -454,6 +460,8 @@ impl Render for Shell {
             .children(settings)
             .children(hints)
             .children(popup)
+            .children(activity)
+            .children(hover_card)
             .children(palette)
             .children(drag::layer(&self.workspace, window, cx))
             .capture_key_down(cx.listener(Self::escape));

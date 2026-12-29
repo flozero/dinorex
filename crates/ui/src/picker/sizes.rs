@@ -27,6 +27,8 @@ pub struct Sizes {
     /// From the left of the field to its icon, and from the icon to the text.
     pub field_icon_x: Pixels,
     pub field_gap: Pixels,
+    /// The line of the pills, when the page has some.
+    pub scopes: Pixels,
     /// Between the field and the list. The list has `inset` more above its first row.
     pub list_gap: Pixels,
     /// The most for the list and the footer.
@@ -38,6 +40,8 @@ pub struct Sizes {
     pub row_padding: Pixels,
     /// From the left of a row to its title, when the rows have an icon, a tile or a tick.
     pub title_after_icon: Pixels,
+    /// The same after the tile of a program, that is wider.
+    pub title_after_tile: Pixels,
     pub heading: Pixels,
     pub line: Pixels,
     pub footer: Pixels,
@@ -61,6 +65,7 @@ impl Kind {
             field_icon: px(16.),
             field_icon_x: px(8.),
             field_gap: px(7.),
+            scopes: px(34.),
             list_gap: px(5.),
             list_height: px(460.),
             row: px(28.),
@@ -68,6 +73,7 @@ impl Kind {
             row_radius: px(10.),
             row_padding: px(10.),
             title_after_icon: px(31.),
+            title_after_tile: px(41.),
             heading: px(24.),
             line: px(9.),
             footer: px(35.),

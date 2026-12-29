@@ -42,6 +42,7 @@ impl Render for Picker {
             .w(width)
             .rounded(sizes.radius)
             .child(field)
+            .children(self.scopes(cx))
             .child(div().flex_none().h(sizes.list_gap))
             .child(list)
             .children(footer)
@@ -79,6 +80,10 @@ impl Picker {
     fn place_list(&mut self, room: Size<Pixels>, footer: Pixels) -> Pixels {
         let sizes = self.sizes();
         let above = sizes.top.unwrap_or_default() + sizes.inset + sizes.field + sizes.list_gap;
+        let above = match self.page().scopes.is_empty() {
+            true => above,
+            false => above + sizes.scopes,
+        };
         let most = sizes.list_height.min(room.height - above - BOTTOM_MARGIN) - footer;
         let most = most.max(sizes.row * 3.);
 
@@ -173,6 +178,41 @@ impl Picker {
             )
             .children(waits)
             .children(clear)
+    }
+
+    /// The pills under the field.
+    fn scopes(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (sizes, page) = (self.sizes(), self.page());
+        if page.scopes.is_empty() {
+            return None;
+        }
+        let surfaces = &Theme::get(cx).surfaces;
+        let pills = page.scopes.iter().enumerate().map(|(index, name)| {
+            let is_shown = index == page.scope;
+            div()
+                .id(("scope", index))
+                .flex()
+                .items_center()
+                .h(px(22.))
+                .px(px(10.))
+                .rounded_full()
+                .text_color(surfaces.text_secondary)
+                .when(is_shown, |pill| {
+                    pill.bg(surfaces.button_active).text_color(surfaces.text)
+                })
+                .child(name.clone())
+                .on_click(cx.listener(move |this, _, _, cx| this.show_scope(index, cx)))
+        });
+        let pills = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .h(sizes.scopes)
+            .px(sizes.inset)
+            .text_role(TextRole::Heading)
+            .children(pills);
+        Some(pills)
     }
 
     fn list(

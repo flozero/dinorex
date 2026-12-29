@@ -114,7 +114,7 @@ mod tests {
         assert_eq!(cursor.setting, Some("terminal.cursor.style"));
         assert_eq!(named("terminal/nothing"), None);
         // Nothing is on this page yet.
-        assert_eq!(named("developer"), None);
+        assert_eq!(named("integrations"), None);
     }
 
     #[test]

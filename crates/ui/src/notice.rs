@@ -33,7 +33,7 @@ pub struct Notice {
     pub title: SharedString,
     pub(crate) detail: Option<SharedString>,
     pub(crate) button: Option<(SharedString, OnClick)>,
-    pub(crate) topic: Option<&'static str>,
+    pub(crate) topic: Option<SharedString>,
 }
 
 impl Notice {
@@ -64,8 +64,8 @@ impl Notice {
     }
 
     /// A notice takes the place of the last one about the same topic.
-    pub fn about(mut self, topic: &'static str) -> Self {
-        self.topic = Some(topic);
+    pub fn about(mut self, topic: impl Into<SharedString>) -> Self {
+        self.topic = Some(topic.into());
         self
     }
 

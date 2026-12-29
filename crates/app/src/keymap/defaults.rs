@@ -123,6 +123,7 @@ const LINES: &[Line] = &[
 
     both("cmd+t", "alt+t", "client.tab.new"),
     both("alt+cmd+w", "ctrl+alt+w", "client.tab.close"),
+    both("alt+cmd+u", "ctrl+alt+u", "client.tab.unread"),
     both("ctrl+tab", "ctrl+tab", "client.tab.next"),
     both("shift+cmd+]", "ctrl+shift+]", "client.tab.next"),
     both("ctrl+shift+tab", "ctrl+shift+tab", "client.tab.previous"),
@@ -193,6 +194,7 @@ const LINES: &[Line] = &[
     ours("ctrl+alt+[Digit0]", "dinorex.font.reset_all"),
     both("cmd+/", "alt+/", "client.sidebar.toggle"),
     both("alt+cmd+f", "ctrl+alt+f", "client.sidebar.filter.focus"),
+    both("cmd+.", "ctrl+.", "client.sidebar.activity.toggle"),
     both("shift+cmd+s", "ctrl+shift+s", "client.tab_style.toggle"),
 ];
 

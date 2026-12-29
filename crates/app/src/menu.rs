@@ -9,12 +9,12 @@ use crate::keymap::ServerAction;
 use crate::remote;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::Target;
-use dinorex_ui::{Elevation, Icon, Settings, TextRole, Theme, Typography, popup};
+use dinorex_ui::{ActivityGrouping, Elevation, Icon, Settings, TextRole, Theme, Typography, popup};
 use gpui::{
     AnyElement, App, Context, Div, Entity, FocusHandle, Hsla, KeyDownEvent, MouseButton,
     MouseMoveEvent, Pixels, Point, SharedString, Stateful, Window, anchored, div, prelude::*, px,
 };
-use rex_client::SessionId;
+use rex_client::{SessionId, WindowId};
 use sessions::SessionList;
 use std::time::{Duration, Instant};
 
@@ -126,6 +126,30 @@ pub fn text_items(link: Option<&Target>, workspace: &Workspace, cx: &App) -> Vec
     items
 }
 
+/// The menu of the button of the activity.
+pub fn activity_items(workspace: &Workspace, cx: &App) -> Vec<Item> {
+    let menu = Items { workspace, cx };
+    let settings = Settings::get(cx);
+    let idle = match settings.idle_in_activity {
+        true => "Hide Idle Processes",
+        false => "Show Idle Processes",
+    };
+    let group = match settings.activity_grouping {
+        ActivityGrouping::Priority => {
+            menu.item("client.sidebar.activity.by_session", "Group by Session")
+        }
+        ActivityGrouping::Session => {
+            menu.item("client.sidebar.activity.by_priority", "Group by Priority")
+        }
+    };
+    vec![
+        group,
+        menu.item("dinorex.activity.idle", idle),
+        Item::Line,
+        menu.item("dinorex.activity.clear", "Clear Activity"),
+    ]
+}
+
 /// The menu of this tab, session or pane.
 pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
     let menu = Items { workspace, cx };
@@ -172,9 +196,12 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
             Item::Line,
             item("client.tab.close", "Close Tab"),
         ],
-        Named::Tab(..) => vec![
+        Named::Tab(_, tab) => vec![
             item("client.tab.new", "New Tab"),
             item("client.tab.rename", "Rename Tab"),
+            Item::Line,
+            read_item(&menu),
+            item("client.tab.mute", mute_label(tab, workspace, cx)),
             Item::Line,
             item("client.tab.move.backward", "Move Tab Backward"),
             item("client.tab.move.forward", "Move Tab Forward"),
@@ -218,6 +245,22 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
             ]);
             items
         }
+    }
+}
+
+/// Read or unread: what the panes are not.
+fn read_item(menu: &Items) -> Item {
+    let is_read = actions::why_not(&"dinorex.tab.read".into(), menu.workspace, menu.cx).is_some();
+    match is_read {
+        true => menu.item("client.tab.unread", "Mark as Unread"),
+        false => menu.item("dinorex.tab.read", "Mark as Read"),
+    }
+}
+
+fn mute_label(tab: &WindowId, workspace: &Workspace, cx: &App) -> &'static str {
+    match workspace.core().read(cx).marks().is_muted(tab) {
+        true => "Unmute Tab",
+        false => "Mute Tab",
     }
 }
 

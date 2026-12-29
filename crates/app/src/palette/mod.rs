@@ -32,7 +32,7 @@ mod view;
 pub use arguments::Arguments;
 pub use commands::{BlockActions, Commands};
 pub use folder_page::GoToFolder;
-pub use go_to::GoTo;
+pub use go_to::{GoTo, Scope};
 pub use insert_path::InsertPath;
 pub use key_page::{ActionKeys, ActionList, bindings_of, origin};
 pub use listing::{Listing, is_deceptive};
@@ -45,7 +45,7 @@ pub use view::layer;
 use crate::actions::Call;
 use crate::workspace::{Named, Workspace};
 use dinorex_ui::Target;
-use dinorex_ui::picker::{Kind, Page, Picker, PickerEvent};
+use dinorex_ui::picker::{Kind, Move, Page, Picker, PickerEvent};
 use gpui::{
     App, AppContext, Bounds, Context, Entity, Focusable, Pixels, SharedString, Subscription, Window,
 };
@@ -62,6 +62,9 @@ pub trait Content {
 
     /// The typed text has changed.
     fn typed(&mut self, _text: &str, _: &mut Workspace, _: &mut Context<Workspace>) {}
+
+    /// The user wants another part of the page.
+    fn show_scope(&mut self, _scope: usize) {}
 
     /// The user is on this item, in a page that has `previews`.
     fn preview(&mut self, _item: &str, _: &mut Context<Workspace>) {}
@@ -152,6 +155,9 @@ pub struct Palette {
 pub struct Openers {
     pub sessions: Target,
     pub commands: Target,
+    pub activity: Target,
+    /// The tab or the title under the pointer.
+    pub card: Target,
 }
 
 impl Workspace {
@@ -173,6 +179,9 @@ impl Workspace {
 
     /// The name that the shortcuts of `init.lua` give to the list on screen, as in `palette/j`.
     pub fn list_mode(&self) -> Option<&'static str> {
+        if self.activity_popup().is_some() {
+            return Some("switcher");
+        }
         let (_, first) = self.picker()?;
         Some(match first {
             sessions::ID | go_to::ID => "switcher",
@@ -182,6 +191,10 @@ impl Workspace {
 
     /// Selects the next item of the list on screen, or the one before.
     pub fn step_list(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if let Some(popup) = self.activity_popup().cloned() {
+            let by = if forward { Move::Down } else { Move::Up };
+            return popup.update(cx, |popup, cx| popup.move_by(by, cx));
+        }
         if let Some((picker, _)) = self.picker() {
             picker
                 .clone()
@@ -248,6 +261,7 @@ impl Workspace {
         self.stop_sequence(cx);
         let about = self.here(cx);
         self.close_popup(window, cx);
+        self.close_activity_popup(window, cx);
         let (id, kind) = (page.id.clone(), content.kind());
         let picker = cx.new(|cx| Picker::new(kind, page, window, cx));
         self.palette = Some(Palette {
@@ -362,6 +376,10 @@ impl Workspace {
                 self.with_content(&page, cx, |content, this, cx| {
                     content.typed(&text, this, cx)
                 });
+                self.follow_palette(window, cx);
+            }
+            PickerEvent::Scoped { page, scope } => {
+                self.with_content(&page, cx, |content, _, _| content.show_scope(scope));
                 self.follow_palette(window, cx);
             }
             PickerEvent::Chosen { page, item } => {

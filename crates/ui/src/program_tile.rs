@@ -65,7 +65,7 @@ impl Layer {
     }
 }
 
-const BADGE: Pixels = px(9.);
+pub(crate) const BADGE: Pixels = px(9.);
 /// How far each card sticks out behind the one before, as a share of the size.
 const FAN_STEP: f32 = 0.4;
 const FAN_ANGLE: f32 = -5.;
@@ -127,8 +127,12 @@ pub fn tile_deck(tiles: &[Tile], size: Pixels, badge: Option<Hsla>, cx: &App) ->
         .h(height)
         .children(cards)
         .when_some(badge, |deck, color| {
-            let dot = badge_dot(color, theme.surfaces.window);
-            deck.child(dot.absolute().top(px(-2.)).left(width - px(7.)))
+            let dot = badge_dot(color, theme.surfaces.window).absolute();
+            // Without a tile, the dot is alone in the middle.
+            deck.child(match tiles.is_empty() {
+                true => dot.top((height - BADGE) / 2.).left_0(),
+                false => dot.top(px(-2.)).left(width - px(7.)),
+            })
         })
 }
 

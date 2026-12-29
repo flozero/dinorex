@@ -54,3 +54,27 @@ fn the_onboarding_ends_in_a_terminal(cx: &mut TestAppContext) {
     test.press("o k");
     assert_eq!(test.text(), "ok");
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_onboarding_opens_by_itself_the_first_time(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let mut app = TestApp::open(&server.socket(), vec![WindowMemory::default()], cx);
+    app.rest();
+    let count = app.state().sessions.len();
+    app.core.update(app.cx, |core, cx| {
+        core.is_first_run = true;
+        cx.notify();
+    });
+    app.wait("the onboarding", |state| state.sessions.len() == count + 1);
+    app.rest();
+    let title = app.workspace(0, |workspace, _, cx| {
+        let block = workspace.current_block(cx).unwrap();
+        workspace.core().read(cx).block_title(&block).plain()
+    });
+    assert_eq!(title, "Welcome");
+    // Once.
+    app.core.update(app.cx, |_, cx| cx.notify());
+    app.rest();
+    assert_eq!(app.state().sessions.len(), count + 1);
+}

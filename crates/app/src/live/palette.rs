@@ -360,6 +360,36 @@ fn go_to_anything_finds_panes(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn go_to_anything_has_three_lists(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 3, cx);
+    let created = test.rex.create_session(Some("other"), &cat());
+    created.wait().unwrap();
+    test.app.rest();
+    test.comes_to_the_front();
+    // The last visited tab comes just after this one.
+    test.app.run(0, "client.tab.previous");
+    test.app.run(0, "client.tab.next");
+    test.app.rest();
+    test.press("alt-p");
+    let page = test.page().unwrap();
+    assert_eq!(page.scopes.len(), 3);
+    let ids = page.sections[0]
+        .items
+        .iter()
+        .map(|item| item.id.to_string());
+    let ids: Vec<_> = ids.collect();
+    let expected = [0, 2, 1].map(|tab| format!("tab:{}", test.tabs[tab]));
+    assert_eq!(ids, expected);
+    test.press("ctrl-1");
+    assert_eq!(test.titles().len(), 2);
+    test.press("ctrl-3");
+    assert_eq!(test.titles(), Vec::<String>::new());
+    test.press("ctrl-2 down enter");
+    assert_eq!(test.app.tab(0), Some(test.tabs[2].clone()));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn panes_and_tabs_are_sent_elsewhere(cx: &mut TestAppContext) {
     let mut test = Keyboard::start("", 2, cx);
     test.press("alt-d");

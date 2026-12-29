@@ -20,11 +20,14 @@ pub enum Dragged {
 
 impl Sidebar {
     pub(super) fn close(&mut self, named: &Named, window: &mut Window, cx: &mut Context<Self>) {
-        if let Named::Tab(session, tab) = named {
-            let closing = Closing::Tabs(session.clone(), vec![tab.clone()]);
-            self.workspace
-                .update(cx, |workspace, cx| workspace.ask_close(closing, window, cx));
-        }
+        self.workspace.update(cx, |workspace, cx| match named {
+            Named::Tab(session, tab) => {
+                let closing = Closing::Tabs(session.clone(), vec![tab.clone()]);
+                workspace.ask_close(closing, window, cx);
+            }
+            Named::Pane(session, pane) => workspace.close_pane(session, pane, window, cx),
+            Named::Session(_) => {}
+        });
     }
 
     pub(super) fn press(

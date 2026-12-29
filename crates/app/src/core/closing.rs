@@ -1,7 +1,7 @@
 //! What would be lost, or missed, when a pane closes.
 
 use super::Core;
-use super::tab::{Activity, Badge, activity, badge};
+use super::status::{Activity, Badge, Shown, activity, badge};
 use super::titles;
 use dinorex_ui::{Settings, Tile};
 use gpui::{Context, SharedString, Task};
@@ -38,12 +38,13 @@ pub struct Result {
 /// `just_finished` is how long a result that was seen still counts.
 fn reason(status: &BlockStatus, result: Option<Result>, just_finished: Duration) -> Option<Reason> {
     let is_news = result.is_some_and(|result| !result.seen || result.age < just_finished);
-    match badge(status, !is_news) {
+    // A status that the settings hide would be lost too.
+    match badge(status, !is_news, Shown::ALL) {
         Some(Badge::Blocked) => Some(Reason::Blocked),
-        _ if activity(status) != Activity::None => Some(Reason::Working),
-        Some(Badge::Error) => Some(Reason::Failed),
+        _ if activity(status, Shown::ALL) != Activity::None => Some(Reason::Working),
+        Some(Badge::Failed) => Some(Reason::Failed),
         Some(Badge::Done) => Some(Reason::Finished),
-        None => None,
+        Some(Badge::Unread) | None => None,
     }
 }
 
@@ -66,7 +67,7 @@ impl Core {
         let just_finished = Settings::get(cx).just_finished_limit;
         let concern = |block: &BlockId| {
             let status = self.state.blocks.get(block)?;
-            let reason = reason(status, self.results.get(block), just_finished)?;
+            let reason = reason(status, self.marks.result(block), just_finished)?;
             self.concern(block, reason)
         };
         blocks.iter().filter_map(concern).collect()
@@ -117,7 +118,7 @@ impl Core {
         })
     }
 
-    fn program_name(&self, block: &Block) -> SharedString {
+    pub fn program_name(&self, block: &Block) -> SharedString {
         let status = self.state.blocks.get(&block.id);
         let name = status.and_then(|status| titles::program_name(status));
         name.map_or_else(|| self.block_title(block).text, Into::into)
@@ -126,7 +127,7 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tab::tests::status;
+    use super::super::status::tests::says;
     use super::*;
     use rex_client::ProgramState;
 
@@ -139,23 +140,23 @@ mod tests {
 
     #[test]
     fn a_busy_program_needs_a_question() {
-        let working = status(ProgramState::Working, None);
+        let working = says(ProgramState::Working);
         assert_eq!(reason(&working, None, LIMIT), Some(Reason::Working));
-        let blocked = status(ProgramState::Blocked, None);
+        let blocked = says(ProgramState::Blocked);
         assert_eq!(reason(&blocked, None, LIMIT), Some(Reason::Blocked));
-        let idle = status(ProgramState::Idle, None);
+        let idle = says(ProgramState::Idle);
         assert_eq!(reason(&idle, None, LIMIT), None);
         assert_eq!(reason(&BlockStatus::default(), None, LIMIT), None);
     }
 
     #[test]
     fn a_result_counts_while_it_is_new_or_unseen() {
-        let done = status(ProgramState::Done, None);
+        let done = says(ProgramState::Done);
         let of = |result| reason(&done, result, LIMIT);
         assert_eq!(of(result(5, true)), Some(Reason::Finished));
         assert_eq!(of(result(500, false)), Some(Reason::Finished));
         assert_eq!(of(result(500, true)), None);
-        let failed = status(ProgramState::Error, None);
+        let failed = says(ProgramState::Error);
         let unseen = reason(&failed, result(500, false), LIMIT);
         assert_eq!(unseen, Some(Reason::Failed));
     }

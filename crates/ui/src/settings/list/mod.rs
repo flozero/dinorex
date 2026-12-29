@@ -189,12 +189,12 @@ pub enum Field {
 
 /// The field of [`Settings`] that a setting changes.
 macro_rules! field {
-    ($field:ident) => {
+    ($($field:ident).+) => {
         crate::settings::list::Field::Ready {
-            get: |settings| crate::settings::Stored::write(&settings.$field),
+            get: |settings| crate::settings::Stored::write(&settings.$($field).+),
             set: |settings, value| match crate::settings::Stored::read(value) {
                 Some(value) => {
-                    settings.$field = value;
+                    settings.$($field).+ = value;
                     true
                 }
                 None => false,
