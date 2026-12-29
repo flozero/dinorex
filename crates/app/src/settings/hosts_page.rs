@@ -58,7 +58,7 @@ impl HostsPage {
     }
 
     /// `id`: the host to change, else a new one.
-    fn edit(&mut self, id: Option<HostId>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn edit(&mut self, id: Option<HostId>, window: &mut Window, cx: &mut Context<Self>) {
         let saved = id.as_ref().and_then(|id| hosts::get(id, cx)?.saved.clone());
         let (label, address, color) = match &saved {
             Some(saved) => (&*saved.label, &*saved.address, saved.color()),
@@ -104,9 +104,14 @@ impl HostsPage {
         cx.notify();
     }
 
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The settings have closed.
+    pub fn closed(&mut self, cx: &mut Context<Self>) {
         self.stop_test(cx);
         self.editor = None;
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.closed(cx);
         // It fails when the window has closed.
         let _ = self
             .screen

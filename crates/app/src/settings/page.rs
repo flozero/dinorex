@@ -105,6 +105,7 @@ impl Screen {
         }
         if page == Page::Server {
             cards.push(self.server.clone().into_any_element());
+            cards.push(self.access.clone().into_any_element());
         }
         if page == Page::RemoteHosts {
             cards.push(self.hosts.clone().into_any_element());

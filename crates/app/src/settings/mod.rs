@@ -5,6 +5,7 @@
 //!   setting that becomes ready there is here at once.
 //! - `controls.rs`: the control of a setting.
 //! - `search.rs`: the settings found on every page.
+//! - `access/`: how other devices reach the server: Tailscale and pairing.
 //! - `server_page.rs`, `hosts_page.rs`, `shortcuts_page.rs`, `themes.rs` and `theme_editor.rs`: what is not a list
 //!   of settings.
 //! - `mistakes.rs`: tells the user what is wrong in their files.
@@ -14,6 +15,7 @@
 //! Give it a line in `Page`, with an icon in `nav.rs`. If it is more than its settings, add what
 //! is above or below them in `Screen::before` and `Screen::after`.
 
+mod access;
 mod controls;
 mod desktop_shortcuts;
 mod files;
@@ -35,7 +37,7 @@ pub use mistakes::follow as follow_mistakes;
 pub use route::Route;
 pub use screen::Screen;
 
-use crate::hosts;
+use crate::hosts::{self, HostId};
 use crate::window_frame::content_size;
 use crate::workspace::Workspace;
 use dinorex_ui::settings::list::Page;
@@ -125,6 +127,24 @@ impl Workspace {
             }
         });
         cx.notify();
+    }
+
+    /// The sheet of a host, or the page with all of them.
+    pub fn edit_host(&mut self, host: Option<HostId>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings(Some(Page::RemoteHosts.into()), window, cx);
+        if let (Some(host), Some(screen)) = (host, self.settings().cloned()) {
+            let page = screen.read(cx).hosts.clone();
+            page.update(cx, |page, cx| page.edit(Some(host), window, cx));
+        }
+    }
+
+    /// Shows the code that another device reads to reach the server of this computer.
+    pub fn pair_device(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings(Some(Page::Server.into()), window, cx);
+        if let Some(screen) = self.settings().cloned() {
+            let page = screen.read(cx).access.clone();
+            page.update(cx, |page, cx| page.start_pairing(window, cx));
+        }
     }
 
     /// The keyboard goes back to the panes.

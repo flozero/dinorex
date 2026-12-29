@@ -101,6 +101,22 @@ fn with_menu_host(w: &Workspace, cx: Cx, run: impl FnOnce(&HostId, &mut App)) {
     }
 }
 
+pub fn edit(w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx) {
+    let host = asked_about(args, w, cx).filter(|host| *host != HERE);
+    w.edit_host(host, window, cx);
+}
+
+pub fn pair_device(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    w.pair_device(window, cx);
+}
+
+/// Only the server's own socket can pair.
+pub fn cannot_pair(_: &Args, _: &Workspace, cx: &App) -> WhyNot {
+    let here = super::here(cx).map(|core| core.read(cx));
+    let can = here.is_some_and(|here| here.is_same_computer() && here.state().is_connected());
+    (!can).then_some("The Rex server of this computer is not connected.")
+}
+
 pub fn retry(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
     with_menu_host(w, cx, |host, cx| {
         let hosts = shared(cx).clone();

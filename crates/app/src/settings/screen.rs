@@ -1,5 +1,6 @@
 //! The panel: the list of pages, and the page.
 
+use super::access::Access;
 use super::controls::Fields;
 use super::hosts_page::HostsPage;
 use super::nav::beside;
@@ -79,6 +80,7 @@ pub struct Screen {
     question: Option<Question>,
     question_focus: FocusHandle,
     pub(super) server: Entity<ServerPage>,
+    pub(super) access: Entity<Access>,
     pub(super) hosts: Entity<HostsPage>,
     pub(super) shortcuts: Entity<ShortcutsPage>,
     pub(super) editor: Option<Entity<ThemeEditor>>,
@@ -120,12 +122,15 @@ impl Screen {
         // The list of pages says whether the server is there.
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
         let screen = cx.weak_entity();
+        let access = cx.new(|cx| Access::new(screen.clone(), core.clone(), cx));
+        cx.observe(&access, |_, _, cx| cx.notify()).detach();
         let hosts = cx.new(|cx| HostsPage::new(screen.clone(), cx));
         cx.observe(&hosts, |_, _, cx| cx.notify()).detach();
         let shortcuts = cx.new(|cx| ShortcutsPage::new(screen, window, cx));
         cx.observe(&shortcuts, |_, _, cx| cx.notify()).detach();
         Self {
             server: cx.new(|cx| ServerPage::new(workspace.clone(), core.clone(), cx)),
+            access,
             hosts,
             shortcuts,
             workspace,
@@ -171,6 +176,8 @@ impl Screen {
     pub fn closed(&mut self, cx: &mut Context<Self>) {
         self.question = None;
         self.shortcuts.update(cx, |page, cx| page.stop(cx));
+        self.hosts.update(cx, |page, cx| page.closed(cx));
+        self.access.update(cx, |page, cx| page.closed(cx));
         if let Some(editor) = &self.editor {
             editor.update(cx, |editor, cx| editor.hide(cx));
         }
@@ -472,6 +479,7 @@ impl Render for Screen {
         let question = self.question(cx);
         let over = self.shortcuts.update(cx, |page, cx| page.over(window, cx));
         let host = self.hosts.update(cx, |page, cx| page.over(window, cx));
+        let access = self.access.update(cx, |page, cx| page.over(window, cx));
         let surfaces = &Theme::get(cx).surfaces;
         popup(Elevation::Palette, window, cx)
             .relative()
@@ -499,6 +507,7 @@ impl Render for Screen {
             )
             .children(over)
             .children(host)
+            .children(access)
             .children(question)
             .focus_trap("settings", &self.focus)
     }
