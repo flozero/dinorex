@@ -309,3 +309,56 @@ fn a_sign_in_of_a_host_opens_a_port_for_a_moment(cx: &mut TestAppContext) {
     pass(&mut app, 601);
     assert_eq!(count(&mut app), 0);
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_sidebar_can_leave_out_the_other_hosts(cx: &mut TestAppContext) {
+    let (_lab, mut app, host) = Lab::open(cx);
+    let names = |app: &mut TestApp| {
+        let shell = app.windows[0].downcast::<Shell>().unwrap();
+        let names = |shell: &Shell, cx: &gpui::App| shell.sidebar().read(cx).host_names(cx);
+        shell.read_with(app.cx, names).unwrap()
+    };
+    assert_eq!(names(&mut app), ["This Computer", "Studio"]);
+    app.run(0, "dinorex.sidebar.one_host.toggle");
+    assert_eq!(names(&mut app), ["Studio"]);
+    // It follows the window, and does not touch the host that it leaves out.
+    app.enter(&HERE);
+    assert_eq!(names(&mut app), ["This Computer"]);
+    assert!(app.status(&host).is_connected());
+    app.run(0, "dinorex.sidebar.one_host.toggle");
+    assert_eq!(names(&mut app), ["This Computer", "Studio"]);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_host_is_tried_at_once_when_the_network_is_back(cx: &mut TestAppContext) {
+    let here = Server::start();
+    session(&TestApp::other(&here), 1);
+    let mut far = Server::start();
+    let mut app = TestApp::open(&here.socket(), vec![WindowMemory::default()], cx);
+    let host = app.add_host("Studio", &far.socket());
+    app.wait_host(&host, "the connection", HostStatus::is_connected);
+    far.stop();
+    // Long enough for the longest wait between two attempts.
+    app.rest_for(Duration::from_secs(9));
+    let attempt = |app: &mut TestApp| {
+        let core = app.cx.update(|cx| {
+            let host = crate::hosts::get(&host, cx).unwrap();
+            host.core.clone().unwrap()
+        });
+        core.read_with(app.cx, |core, _| match core.state().connection {
+            rex_client::ConnectionState::Reconnecting { attempt, .. } => attempt,
+            _ => 0,
+        })
+    };
+    let before = attempt(&mut app);
+    // One has just begun its longest wait.
+    while attempt(&mut app) == before {
+        app.settle();
+    }
+    let before = attempt(&mut app);
+    app.change_hosts(|hosts, cx| hosts.try_again(cx));
+    app.rest_for(Duration::from_millis(500));
+    assert_eq!(attempt(&mut app), before + 1);
+}

@@ -16,6 +16,7 @@
 pub mod actions;
 mod agent;
 mod identity;
+pub mod network;
 mod news;
 mod saved;
 mod status;

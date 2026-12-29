@@ -121,6 +121,19 @@ pub fn retry(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
     });
 }
 
+/// Leaves only this host in the sidebar, or shows every host again.
+pub fn filter(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
+    if w.one_host {
+        return w.filter_hosts(false, cx);
+    }
+    let host = w.host_of_menu().unwrap_or(w.host(cx)).clone();
+    w.on_host(&host, window, cx, |w, _, cx| w.filter_hosts(true, cx));
+}
+
+pub fn no_others(_: &Args, _: &Workspace, cx: &App) -> WhyNot {
+    (!super::has_remote(cx)).then_some("There is only this computer.")
+}
+
 /// The page with its question or its error.
 pub fn show(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
     with_menu_host(w, cx, super::news::open);

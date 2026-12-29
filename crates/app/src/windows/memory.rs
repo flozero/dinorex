@@ -46,6 +46,8 @@ pub struct WindowMemory {
     pub tab: Option<String>,
     pub collapsed_sessions: BTreeSet<String>,
     pub sidebar_folded: bool,
+    /// The sidebar leaves out the hosts that the window does not show.
+    pub one_host: bool,
     pub fullscreen: bool,
     /// The window was made for this tab: it shows no other, and has no bar nor sidebar.
     pub only_tab: bool,

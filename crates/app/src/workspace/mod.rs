@@ -94,6 +94,8 @@ pub struct Workspace {
     pub(crate) activity_closes: bool,
     /// The sidebar shows the activity in place of the tabs.
     pub(crate) sidebar_activity: bool,
+    /// The sidebar leaves out the hosts that the window does not show.
+    pub(crate) one_host: bool,
     pub(crate) hover_card: HoverCard,
     pub(crate) palette: Option<Palette>,
     pub openers: Openers,
@@ -208,6 +210,7 @@ impl Workspace {
             activity_popup: None,
             activity_closes: false,
             sidebar_activity: false,
+            one_host: remembered.one_host,
             hover_card: HoverCard::default(),
             palette: None,
             openers: Openers::default(),
@@ -721,6 +724,7 @@ impl Workspace {
             tab: self.tab.as_ref().map(ToString::to_string),
             collapsed_sessions: self.collapsed.clone(),
             sidebar_folded: self.folded,
+            one_host: self.one_host,
             fullscreen: self.fullscreen,
             only_tab: self.only_tab,
             quick: self.quick.is_some(),

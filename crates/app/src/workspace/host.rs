@@ -62,6 +62,13 @@ impl Workspace {
         }
     }
 
+    /// The sidebar has only the host of the window, or every host again.
+    pub fn filter_hosts(&mut self, one_host: bool, cx: &mut Context<Self>) {
+        self.one_host = one_host;
+        self.remember(cx);
+        cx.notify();
+    }
+
     pub fn go_to_host(&mut self, host: &HostId, window: &mut Window, cx: &mut Context<Self>) {
         self.on_host(host, window, cx, |_, _, _| {});
     }

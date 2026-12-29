@@ -31,8 +31,8 @@ impl Sidebar {
     ) -> AnyElement {
         let metrics = Metrics::get(cx);
         let (shown, off): (Vec<HostId>, Vec<HostId>) = {
-            let ids = hosts::list(cx).iter();
-            let (shown, off): (Vec<_>, Vec<_>) = ids.partition(|host| host.core.is_some());
+            let listed = self.listed_hosts(cx);
+            let (shown, off): (Vec<_>, Vec<_>) = listed.partition(|host| host.core.is_some());
             let ids = |hosts: Vec<&Host>| hosts.iter().map(|host| host.id.clone()).collect();
             (ids(shown), ids(off))
         };
@@ -44,6 +44,10 @@ impl Sidebar {
         if !off.is_empty() {
             parts.push(self.disconnected(&off, cx).into_any_element());
         }
+        let others = hosts::list(cx).len() - shown.len() - off.len();
+        if others > 0 {
+            parts.push(self.left_out(others, cx).into_any_element());
+        }
         div()
             .flex()
             .flex_col()
@@ -51,6 +55,19 @@ impl Sidebar {
             .pb(px(4.))
             .children(parts)
             .into_any_element()
+    }
+
+    #[cfg(test)]
+    pub fn host_names(&self, cx: &App) -> Vec<SharedString> {
+        self.listed_hosts(cx).map(Host::name).collect()
+    }
+
+    /// All of them, or only the one of the window when the user wants that.
+    fn listed_hosts<'a>(&self, cx: &'a App) -> impl Iterator<Item = &'a Host> + use<'a> {
+        let workspace = self.workspace.read(cx);
+        let only = workspace.one_host.then(|| workspace.host(cx).clone());
+        let hosts = hosts::list(cx).iter();
+        hosts.filter(move |host| only.as_ref().is_none_or(|only| host.id == *only))
     }
 
     /// The hosts that have a client, and the height of the rows of each one.
@@ -66,9 +83,8 @@ impl Sidebar {
             let order: Vec<_> = (0..groups.len()).collect();
             place(&groups, &order, !filter.is_empty(), &metrics).1
         };
-        hosts::cores(cx)
-            .map(|core| (core.clone(), height(core)))
-            .collect()
+        let cores = self.listed_hosts(cx).filter_map(|host| host.core.as_ref());
+        cores.map(|core| (core.clone(), height(core))).collect()
     }
 
     fn tops(&self, cx: &App) -> Vec<Pixels> {
@@ -162,7 +178,7 @@ impl Sidebar {
     fn instead(&self, id: &HostId, status: &HostStatus, cx: &Context<Self>) -> Div {
         let button = match status {
             HostStatus::Connecting => None,
-            HostStatus::Asks(_) => Some("Answer"),
+            HostStatus::Asks(_) | HostStatus::Doubt(_) => Some("Answer"),
             HostStatus::Waits(_) => Some("Show"),
             HostStatus::Connected => Some("New Session"),
             _ => Some("Try Again"),
@@ -220,6 +236,22 @@ impl Sidebar {
             .gap(metrics.sidebar_row_gap)
             .child(heading)
             .children(rows)
+    }
+
+    /// How many hosts the user does not want to see. A click shows them again.
+    fn left_out(&self, count: usize, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let text = match count {
+            1 => "1 other host".to_owned(),
+            count => format!("{count} other hosts"),
+        };
+        heading_row("left-out", cx)
+            .text_color(Theme::get(cx).surfaces.text_secondary)
+            .child(text)
+            .tooltip(Tooltip::new("Show All Hosts").build())
+            .on_click(cx.listener(|this, _, _, cx| {
+                let workspace = this.workspace.clone();
+                workspace.update(cx, |workspace, cx| workspace.filter_hosts(false, cx));
+            }))
     }
 
     fn disconnected_row(

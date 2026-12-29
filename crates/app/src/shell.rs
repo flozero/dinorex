@@ -190,6 +190,11 @@ impl Shares {
 }
 
 impl Shell {
+    #[cfg(test)]
+    pub fn sidebar(&self) -> &Entity<Sidebar> {
+        &self.sidebar
+    }
+
     fn new(
         workspace: Entity<Workspace>,
         panel: Option<Panel>,

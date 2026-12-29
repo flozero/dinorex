@@ -314,6 +314,7 @@ pub const ACTIONS: &[Action] = &[
     action("dinorex.activity.clear", "Clear Activity", Category::View, "done failed read dismiss all", |w, _, _, cx| w.clear_activity(cx)).needs(&[Activity]),
     action("dinorex.activity.next", "Go to Next Waiting Pane", Category::Pane, "activity attention blocked done agent unread", |w, _, _, cx| w.step_waiting(true, cx)).needs(&[AllTabs]).only_if(|_, w, cx| nothing_waits(w, cx)),
     action("dinorex.activity.previous", "Go to Previous Waiting Pane", Category::Pane, "activity attention blocked done agent unread", |w, _, _, cx| w.step_waiting(false, cx)).needs(&[AllTabs]).only_if(|_, w, cx| nothing_waits(w, cx)),
+    action("dinorex.sidebar.one_host.toggle", "Show or Hide Other Hosts", Category::View, "filter sidebar remote only server", hosts::filter).needs(&[AllTabs]).only_if(hosts::no_others),
     action("client.sidebar.filter.focus", "Focus Tab Filter", Category::View, "search find sidebar", |w, _, window, cx| w.focus_filter(window, cx)).needs(&[AllTabs]),
     action("client.tab_style.toggle", "Toggle Toolbar Layout", Category::View, "tabs bar sidebar above left", |w, _, _, cx| w.toggle_placement(cx)).needs(&[AllTabs]),
     action("client.config.copy_path", "Copy Config File Path", Category::View, "init.lua where file clipboard", copy_config_path).only_if(|_, _, cx| no_config(cx)),

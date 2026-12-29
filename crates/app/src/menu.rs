@@ -155,7 +155,14 @@ pub fn activity_items(workspace: &Workspace, cx: &App) -> Vec<Item> {
 pub fn host_items(host: &HostId, workspace: &Workspace, cx: &App) -> Vec<Item> {
     let menu = Items { workspace, cx };
     let item = |name, label| menu.item(name, label);
-    let mut items = vec![item("session.new.on_host", "New Session")];
+    let filter = match workspace.one_host {
+        true => "Show All Hosts",
+        false => "Show Only This Host",
+    };
+    let mut items = vec![
+        item("session.new.on_host", "New Session"),
+        item("dinorex.sidebar.one_host.toggle", filter),
+    ];
     let Some(found) = hosts::get(host, cx).filter(|host| !host.is_here()) else {
         items.push(item("client.host.add", "Add Remote Host…"));
         return items;

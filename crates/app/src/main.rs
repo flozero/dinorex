@@ -127,6 +127,7 @@ fn open(memory: Memory, server: rex_client::Options, request: Request, cx: &mut 
             core.update(cx, |core, _| core.is_first_run = !memory.welcomed);
             let saved = hosts::File::of_the_user();
             hosts::start(core.clone(), saved, memory.hosts.clone(), cx);
+            hosts::network::follow(cx);
             notify::start(cx);
             agents::init(agents::Tool::default(), kept_files(), cx);
             keymap::start(&core, keymap::own_path(), cx);
