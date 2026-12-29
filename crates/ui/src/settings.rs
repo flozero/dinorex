@@ -164,7 +164,7 @@ impl Default for Settings {
             terminal_font: "JetBrains Mono".into(),
             terminal_font_size: px(13.),
             terminal_padding_x: px(10.),
-            terminal_padding_y: px(6.),
+            terminal_padding_y: px(0.),
             terminal_opening_grace: Duration::from_millis(400),
             terminal_opening_limit: Duration::from_secs(10),
         }
