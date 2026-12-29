@@ -1,6 +1,7 @@
 //! Floating windows: what the actions do, and what another client changes.
 
 use super::*;
+use crate::core::Badge;
 
 const PLACE: Rect = Rect {
     x: 0.2,
@@ -288,4 +289,35 @@ fn the_arrows_move_and_resize_a_window(cx: &mut TestAppContext) {
     let tab = lab.view();
     assert_eq!(floating(&tab).len(), 2);
     assert_eq!(tab.floating().count(), 1);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_minimized_pane_keeps_its_news_until_it_comes_back(cx: &mut TestAppContext) {
+    let lab = lab();
+    let mut app = lab.open(cx);
+    let pane = tiled(&lab.view()).remove(1);
+    app.run(0, "pane.float");
+    app.rest();
+    app.run(0, "pane.minimize_floating");
+    app.rest();
+    assert_eq!(minimized(&lab.view()), 1);
+
+    // `cat` gives it back.
+    let text = serde_json::json!({ "data": "\x1b]7501;state=done\x1b\\\n" });
+    let written = lab.rex.call_block(&lab.session, &pane, "write", text);
+    written.wait().unwrap();
+    app.rest();
+    let badge = |app: &mut TestApp| app.core.read_with(app.cx, |core, _| core.badge(&pane));
+    assert_eq!(badge(&mut app), Some(Badge::Done));
+
+    app.workspace(0, |_, window, _| window.activate_window());
+    app.rest();
+    assert_eq!(badge(&mut app), Some(Badge::Done), "it is not on screen");
+    app.run(0, "client.navigate.back");
+    app.rest();
+    let tab = lab.view();
+    assert_eq!(minimized(&tab), 0);
+    assert_eq!(tab.focused_block.as_ref(), Some(&pane));
+    assert_eq!(badge(&mut app), None);
 }
