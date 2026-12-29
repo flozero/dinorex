@@ -18,6 +18,7 @@ mod held_keys;
 mod hints;
 mod keys;
 mod palette;
+mod quick_terminal;
 mod remote;
 mod settings;
 mod sound;
