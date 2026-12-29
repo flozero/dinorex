@@ -49,7 +49,7 @@ use gpui::{
     Window,
 };
 use held_key::HeldKey;
-use rename::known_tab;
+pub use rename::known_tab;
 use rex_client::{BlockId, BlockSpec, Made, Server, Session, SessionId, Window as Tab, WindowId};
 use selection::Selection;
 use std::collections::BTreeSet;

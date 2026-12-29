@@ -2,6 +2,7 @@
 //! when the user closes that pane: a tab does not stay empty under floating windows.
 
 use super::Core;
+use crate::workspace::known_tab;
 use gpui::Context;
 use rex_client::{BlockId, Session, WindowId};
 use std::collections::HashMap;
@@ -12,12 +13,22 @@ pub struct Layouts {
     seen: HashMap<WindowId, Vec<BlockId>>,
     /// The tab that took the place of another one.
     renewed: HashMap<WindowId, WindowId>,
+    /// The new tabs of the muted ones, until the server gives them their id.
+    muted: Vec<WindowId>,
 }
 
 impl Core {
     pub fn fill_layouts(&mut self, session: &Session, cx: &mut Context<Self>) {
         if !session.settled {
             return;
+        }
+        for tab in std::mem::take(&mut self.layouts.muted) {
+            let tab = known_tab(&self.rex, tab);
+            // The marks forget the tabs that are not there.
+            match session.window(&tab).is_some_and(|_| !tab.is_pending()) {
+                true => self.mark(cx, |marks| marks.set_muted(&tab, true)),
+                false => self.layouts.muted.push(tab),
+            }
         }
         let state = self.state.clone();
         let is_open = |tab: &WindowId| state.sessions.iter().any(|it| it.window(tab).is_some());
@@ -39,10 +50,15 @@ impl Core {
     }
 
     fn fill_layout(&mut self, session: &Session, tab: &WindowId, cx: &mut Context<Self>) {
+        // The mark goes away with the old tab.
+        let is_muted = self.marks.is_muted(tab);
         // Without an answer the floating windows stay as they are, and can still be docked.
         if let Ok(new) = self.try_act(cx, |rex| rex.fill_layout(&session.id, tab)) {
             if new.is_pending() {
                 self.created.push(new.clone());
+            }
+            if is_muted {
+                self.layouts.muted.push(new.clone());
             }
             self.layouts.renewed.insert(tab.clone(), new);
         }

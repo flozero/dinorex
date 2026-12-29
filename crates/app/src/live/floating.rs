@@ -163,6 +163,10 @@ fn a_pane_takes_the_place_of_the_last_one_that_ends_by_itself(cx: &mut TestAppCo
         .label_window(&lab.session, &before.id, "mine")
         .unwrap();
 
+    app.core.update(app.cx, |core, cx| {
+        core.mark(cx, |marks| marks.set_muted(&before.id, true))
+    });
+
     // As when its program ends.
     for pane in tiled(&before) {
         lab.rex
@@ -175,6 +179,8 @@ fn a_pane_takes_the_place_of_the_last_one_that_ends_by_itself(cx: &mut TestAppCo
     assert_eq!(floating(&tab), left);
     assert_eq!(minimized(&tab), 1);
     assert_eq!(tab.label, "mine");
+    let is_muted = |core: &Core, _: &gpui::App| core.marks().is_muted(&tab.id);
+    assert!(app.core.read_with(app.cx, is_muted));
     assert_eq!(
         TestApp::server_tabs(&lab.rex, &lab.session).unwrap().len(),
         1
