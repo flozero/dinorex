@@ -17,13 +17,15 @@ pub enum Request {
     OpenFolder(PathBuf),
     ToggleQuickTerminal,
     ToggleVisibility,
+    Quit,
 }
 
 const QUICK_TERMINAL: &[u8] = b"quick-terminal";
 const TOGGLE: &[u8] = b"toggle";
+const QUIT: &[u8] = b"quit";
 
 /// The longest message: a folder and a token.
-pub const LONGEST: u64 = 8 * 1024;
+pub const LONGEST: usize = 8 * 1024;
 const LONGEST_TOKEN: usize = 256;
 
 impl Request {
@@ -33,6 +35,7 @@ impl Request {
             Self::OpenFolder(folder) => open_folder(folder, cx),
             Self::ToggleQuickTerminal => quick_terminal::toggle(cx),
             Self::ToggleVisibility => windows::toggle_visibility(cx),
+            Self::Quit => cx.quit(),
         }
     }
 }
@@ -79,6 +82,7 @@ impl Message {
             Request::OpenFolder(folder) => folder.as_os_str().as_bytes(),
             Request::ToggleQuickTerminal => QUICK_TERMINAL,
             Request::ToggleVisibility => TOGGLE,
+            Request::Quit => QUIT,
         };
         let token = self.token.as_deref().unwrap_or_default();
         [token.as_bytes(), b"\n", request].concat()
@@ -92,6 +96,7 @@ impl Message {
             b"" => Request::Show,
             QUICK_TERMINAL => Request::ToggleQuickTerminal,
             TOGGLE => Request::ToggleVisibility,
+            QUIT => Request::Quit,
             folder if folder.starts_with(b"/") => {
                 Request::OpenFolder(OsStr::from_bytes(folder).into())
             }
@@ -122,6 +127,7 @@ mod tests {
             Request::OpenFolder("/tmp/a\nb".into()),
             Request::ToggleQuickTerminal,
             Request::ToggleVisibility,
+            Request::Quit,
         ];
         for request in requests {
             for token in [None, Some("a-token_1".to_owned())] {

@@ -8,7 +8,8 @@ pub use memory::{Memory, WindowMemory, is_first_run};
 use crate::core::Core;
 use crate::drag::drag;
 use crate::palette::recent_paths;
-use dinorex_ui::Settings;
+use crate::quick_terminal;
+use dinorex_ui::{Notice, Settings};
 use gpui::{AnyWindowHandle, App, BorrowAppContext, Entity, Global, QuitMode, Window, WindowId};
 use list::WindowList;
 use memory::Saver;
@@ -19,6 +20,10 @@ struct Windows {
     list: WindowList<WindowId>,
     saver: Saver,
     saved: Memory,
+    /// The app goes on when its last window closes.
+    stays: bool,
+    /// What the user has to know, until there is a window to say it.
+    notices: Vec<Notice>,
 }
 
 impl Global for Windows {}
@@ -32,6 +37,8 @@ pub fn init(core: Entity<Core>, memory: Memory, cx: &mut App) {
         list,
         saver: Saver::new(),
         saved: memory.clone(),
+        stays: false,
+        notices: Vec::new(),
     });
     cx.on_window_closed(|cx, id| {
         cx.update_global(|windows: &mut Windows, _| windows.list.close(id, Instant::now()));
@@ -52,14 +59,35 @@ pub fn show(cx: &mut App) {
     if let Some(id) = cx.global::<Windows>().list.last_normal() {
         return activate(id, cx);
     }
-    let waiting = cx.update_global(|windows: &mut Windows, _| windows.list.take_waiting());
-    if waiting.is_empty() {
+    if !open_waiting(cx) {
         open(WindowMemory::default(), cx);
     }
+}
+
+/// False when none waits.
+fn open_waiting(cx: &mut App) -> bool {
+    let waiting = cx.update_global(|windows: &mut Windows, _| windows.list.take_waiting());
+    let any = !waiting.is_empty();
     for window in waiting {
         open(window, cx);
     }
-    cx.set_quit_mode(QuitMode::Default);
+    any
+}
+
+/// The panel of the Quick Terminal comes and goes: from its first use, the app goes on without
+/// windows, with its copies, its tunnels and its notifications, until the user quits.
+pub fn stay_running(cx: &mut App) {
+    cx.update_global(|windows: &mut Windows, _| windows.stays = true);
+    follow_quit_mode(cx);
+}
+
+fn follow_quit_mode(cx: &mut App) {
+    let windows = cx.global::<Windows>();
+    let mode = match windows.stays || windows.list.has_waiting() {
+        true => QuitMode::Explicit,
+        false => QuitMode::Default,
+    };
+    cx.set_quit_mode(mode);
 }
 
 /// Hides the app when it is in front, else shows it. Wayland cannot hide a window: they close, and
@@ -72,8 +100,8 @@ pub fn toggle_visibility(cx: &mut App) {
     }
     let open: Vec<_> = list.normal().cloned().collect();
     let (ids, memories) = open.into_iter().unzip::<_, _, Vec<_>, _>();
-    cx.set_quit_mode(QuitMode::Explicit);
     cx.update_global(|windows: &mut Windows, _| windows.list.wait(memories));
+    follow_quit_mode(cx);
     for id in ids {
         close(id, cx);
     }
@@ -88,15 +116,21 @@ pub fn core(cx: &App) -> Entity<Core> {
     cx.global::<Windows>().core.clone()
 }
 
+/// The hidden windows come back with a new one: the app is not hidden any more.
 fn open(memory: WindowMemory, cx: &mut App) {
+    open_waiting(cx);
+    quick_terminal::give_way(cx);
     let core = cx.global::<Windows>().core.clone();
     crate::shell::open(core, memory, cx);
+    follow_quit_mode(cx);
 }
 
-/// Opens a window that shows the same as this one.
+/// Opens a window that shows the same as this one. The panel of the Quick Terminal keeps its
+/// session for itself.
 pub fn open_beside(id: WindowId, cx: &mut App) {
     let list = &cx.global::<Windows>().list;
-    let memory = list.memory(id).cloned().unwrap_or_default();
+    let memory = list.memory(id).filter(|memory| !memory.quick);
+    let memory = memory.cloned().unwrap_or_default();
     open(
         WindowMemory {
             fullscreen: false,
@@ -137,6 +171,9 @@ pub fn count(cx: &App) -> usize {
 }
 
 pub fn activate(id: WindowId, cx: &mut App) {
+    if quick(cx) != Some(id) {
+        quick_terminal::give_way(cx);
+    }
     later(id, cx, |window| window.activate_window());
 }
 
@@ -161,7 +198,7 @@ fn tell_all(cx: &mut App) {
     cx.defer(move |cx| core.update(cx, |_, cx| cx.notify()));
 }
 
-/// The window used last.
+/// The window used last. It can be the panel of the Quick Terminal.
 pub fn last(cx: &App) -> Option<AnyWindowHandle> {
     let id = cx.global::<Windows>().list.last()?;
     handle(id, cx)
@@ -183,6 +220,36 @@ pub fn used(id: WindowId, cx: &mut App) {
     cx.update_global(|windows: &mut Windows, _| windows.list.used(id));
     save(cx);
     crate::notify::tidy(cx);
+}
+
+/// The user leaves this window, which closes soon.
+pub fn left(id: WindowId, cx: &mut App) {
+    cx.update_global(|windows: &mut Windows, _| windows.list.left(id));
+}
+
+/// Keeps a notice for the next window.
+pub fn keep_notice(notice: Notice, cx: &mut App) {
+    cx.update_global(|windows: &mut Windows, _| {
+        if let Some(topic) = &notice.topic {
+            windows.drop_notices(topic);
+        }
+        windows.notices.push(notice);
+    });
+}
+
+pub fn take_notices(cx: &mut App) -> Vec<Notice> {
+    cx.update_global(|windows: &mut Windows, _| std::mem::take(&mut windows.notices))
+}
+
+pub fn dismiss_kept(topic: &str, cx: &mut App) {
+    cx.update_global(|windows: &mut Windows, _| windows.drop_notices(topic));
+}
+
+impl Windows {
+    fn drop_notices(&mut self, topic: &str) {
+        let is_about = |notice: &Notice| notice.topic.as_deref() == Some(topic);
+        self.notices.retain(|notice| !is_about(notice));
+    }
 }
 
 /// The tab that the user looks at, if the window in front shows one. `None`: no window of the app

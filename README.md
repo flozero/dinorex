@@ -56,6 +56,7 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 | `--remote` | The server of `REX_SOCK` is on another computer: files are copied, and ports forwarded |
 | `--quick-terminal` | Shows the Quick Terminal, or hides it |
 | `--toggle` | Shows dinorex, or hides it when it is in front |
+| `--quit` | Ends dinorex, also when it has no window |
 | `FOLDER` | Opens a new tab there, also when dinorex is already running |
 
 ## Shortcuts
@@ -127,6 +128,8 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 On Wayland, only the desktop can have shortcuts that work everywhere. The page Quick Terminal of the settings has the lines to add for Hyprland. For another desktop, make a shortcut that runs `dinorex --quick-terminal`. The panel needs a desktop with `wlr-layer-shell`, which GNOME does not have.
 
 dinorex hides by closing its windows. It goes on without them, and opens them again at the next `dinorex --toggle`.
+
+Once you have used the Quick Terminal, dinorex also goes on when you close its last window: its copies, forwarded ports and notifications stay. To end it, choose Quit dinorex in the command palette, or run `dinorex --quit`.
 
 ### Your own
 

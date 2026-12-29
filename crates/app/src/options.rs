@@ -5,10 +5,11 @@ use dinorex_ui::{ColorScheme, Stored, ToolbarPlacement};
 
 pub const USAGE: &str =
     "usage: dinorex [--light | --dark] [--tabs above|below|left|right] [--remote]
-               [--quick-terminal | --toggle | FOLDER]
+               [--quick-terminal | --toggle | --quit | FOLDER]
 
   --quick-terminal  show or hide the Quick Terminal
   --toggle          show dinorex, or hide it when it is in front
+  --quit            end dinorex, also when it has no window
   FOLDER            open a new tab there";
 
 #[derive(Debug, Default, PartialEq)]
@@ -30,6 +31,7 @@ impl Options {
             match arg.as_str() {
                 "--quick-terminal" => options.request = Request::ToggleQuickTerminal,
                 "--toggle" => options.request = Request::ToggleVisibility,
+                "--quit" => options.request = Request::Quit,
                 "--remote" => options.remote = true,
                 "--light" => options.color_scheme = Some(ColorScheme::Light),
                 "--dark" => options.color_scheme = Some(ColorScheme::Dark),
@@ -78,6 +80,7 @@ mod tests {
         let request = |arg| parse(&[arg]).unwrap().request;
         assert_eq!(request("/"), Request::OpenFolder("/".into()));
         assert_eq!(request("--toggle"), Request::ToggleVisibility);
+        assert_eq!(request("--quit"), Request::Quit);
         assert_eq!(request("--quick-terminal"), Request::ToggleQuickTerminal);
         assert!(parse(&["/no/such/folder"]).is_err());
     }

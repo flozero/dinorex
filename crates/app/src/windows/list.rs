@@ -61,9 +61,17 @@ impl<Id: Copy + PartialEq> WindowList<Id> {
         self.open.iter().filter(|(_, memory)| !memory.quick)
     }
 
-    /// The window used last, or the panel of the Quick Terminal when it is alone.
+    /// The user leaves this window: the one before it is the one used last.
+    pub fn left(&mut self, id: Id) {
+        if let Some(place) = self.place(id) {
+            let window = self.open.remove(place);
+            self.open.insert(0, window);
+        }
+    }
+
+    /// The window used last. It can be the panel of the Quick Terminal.
     pub fn last(&self) -> Option<Id> {
-        self.last_normal().or(self.quick())
+        self.open.last().map(|(id, _)| *id)
     }
 
     pub fn last_normal(&self) -> Option<Id> {
@@ -84,6 +92,10 @@ impl<Id: Copy + PartialEq> WindowList<Id> {
 
     pub fn take_waiting(&mut self) -> Vec<WindowMemory> {
         std::mem::take(&mut self.waiting)
+    }
+
+    pub fn has_waiting(&self) -> bool {
+        !self.waiting.is_empty()
     }
 
     pub fn memory(&self, id: Id) -> Option<&WindowMemory> {
@@ -224,5 +236,22 @@ mod tests {
 
         assert_eq!(windows.take_waiting(), [showing("a", "a1")]);
         assert_eq!(windows.to_restore(), []);
+    }
+
+    #[test]
+    fn the_quick_terminal_counts_while_the_user_is_in_it() {
+        let mut windows = two();
+        let quick = WindowMemory {
+            quick: true,
+            ..showing("q", "q1")
+        };
+        windows.set(3, quick);
+        assert_eq!(windows.last(), Some(3));
+        windows.left(3);
+        assert_eq!((windows.last(), windows.quick()), (Some(2), Some(3)));
+        windows.used(3);
+        assert_eq!(windows.last(), Some(3));
+        windows.used(1);
+        assert_eq!(windows.last(), Some(1));
     }
 }

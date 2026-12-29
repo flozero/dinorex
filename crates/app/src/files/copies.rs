@@ -167,15 +167,16 @@ impl Copies {
     }
 
     fn show(&mut self, cx: &mut Context<Self>) {
-        if self
-            .notices
-            .as_ref()
-            .is_some_and(|shown| !shown.is_open(cx))
-        {
+        match self.notices.as_ref().map(|shown| shown.is_open(cx)) {
+            Some(Some(true)) | None => {}
+            // Its window has gone: another one goes on with it.
+            Some(None) => self.notices = None,
             // The user has closed it.
-            self.notices = None;
-            for copy in &mut self.running {
-                copy.is_quiet = true;
+            Some(Some(false)) => {
+                self.notices = None;
+                for copy in &mut self.running {
+                    copy.is_quiet = true;
+                }
             }
         }
         let running = self.running.iter();
@@ -252,11 +253,11 @@ impl Notices {
         });
     }
 
-    fn is_open(&self, cx: &App) -> bool {
-        self.0.read(cx).is_ok_and(|shell| {
-            let notices = shell.workspace.read(cx).notices();
-            notices.read(cx).has_topic(TOPIC)
-        })
+    /// `None` when the window has closed.
+    fn is_open(&self, cx: &App) -> Option<bool> {
+        let shell = self.0.read(cx).ok()?;
+        let notices = shell.workspace.read(cx).notices();
+        Some(notices.read(cx).has_topic(TOPIC))
     }
 }
 

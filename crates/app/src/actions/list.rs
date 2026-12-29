@@ -119,6 +119,7 @@ pub const ACTIONS: &[Action] = &[
     action("client.close", "Close", Category::Window, "quit pane tab window", |w, _, window, cx| w.close_current_pane(window, cx)).asks(),
 
     // App
+    action("dinorex.quit", "Quit dinorex", Category::App, "exit stop end close app", |_, _, _, cx| cx.quit()),
     action("client.palette.toggle", "Command Palette", Category::App, "commands actions", toggle_palette).keys_only(),
     action("client.notice.dismiss", "Dismiss Notice", Category::App, "hide close message alert", |w, _, _, cx| w.notices().update(cx, |notices, cx| notices.dismiss(cx))).needs(&[Notice]),
     action("client.server.restart", "Restart Server…", Category::App, "stop start daemon reboot", restart_server),

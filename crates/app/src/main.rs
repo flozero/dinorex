@@ -62,7 +62,11 @@ fn main() {
     };
     gpu::skip_absent_drivers();
     match instance::claim(&options.request) {
+        Instance::AlreadyRunning if options.request == Request::Quit => {}
         Instance::AlreadyRunning => println!("dinorex is already running."),
+        Instance::First(_) if options.request == Request::Quit => {
+            println!("dinorex is not running.")
+        }
         Instance::First(launches) => start(options, launches),
     }
 }
