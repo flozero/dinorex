@@ -36,11 +36,12 @@ use futures::StreamExt;
 use gpui::{App, AppContext, Context, Entity, Global, Task};
 use merged::{DEFAULT, MAC, Merged, or_default};
 use own_file::Own;
-use rex_client::{Server, Update};
+use rex_client::{Error, Server, Update};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The mode of the keys of copy mode, as `copy/h` in `init.lua`. The terminal is in it, not the
 /// window.
@@ -48,6 +49,13 @@ pub const COPY_MODE: &str = "copy";
 
 /// The notice about mistakes in the shortcuts.
 pub const TOPIC: &str = "shortcuts";
+
+/// Before asking the server again, when it has not answered or cannot be understood.
+const PAUSES: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(5),
+    Duration::from_secs(30),
+];
 
 pub struct Shortcuts {
     core: Entity<Core>,
@@ -232,35 +240,58 @@ impl Shortcuts {
     }
 
     /// Asks the server for the merged shortcuts. A newer question takes the place of this one.
+    /// While there is no good answer, the shortcuts stay as they are.
     fn ask(&mut self, cx: &mut Context<Self>) {
-        let answer = self.core.read(cx).rex().call("client.keymap", self.offer());
         self.asking = Some(cx.spawn(async move |this, cx| {
-            let answer = match answer.await {
-                Ok(answer) => serde_json::from_value::<Answer>(answer).map_err(|e| e.to_string()),
-                // Without connection there is nothing to use instead: the next one asks again.
-                Err(error) if error.code().is_none() => return,
-                Err(error) => Err(error.to_string()),
-            };
-            // It fails only when the app is closing.
-            let _ = this.update(cx, |this, cx| this.take(answer, cx));
+            let mut pauses = PAUSES.into_iter();
+            // It ends early when the app is closing.
+            while let Ok(answer) = this.update(cx, |this, cx| this.question(cx)) {
+                let error = match answer.await {
+                    Ok(answer) => {
+                        let _ = this.update(cx, |this, cx| this.take(answer, cx));
+                        return;
+                    }
+                    // The next connection asks again.
+                    Err(error) if error.is_connection() => return,
+                    Err(error) => error,
+                };
+                eprintln!("dinorex: the server does not merge the shortcuts: {error}");
+                if error.is_unsupported() {
+                    let _ = this.update(cx, |this, cx| this.do_without_server(cx));
+                    return;
+                }
+                let Some(pause) = pauses.next() else { return };
+                cx.background_executor().timer(pause).await;
+            }
         }));
     }
 
-    fn take(&mut self, answer: Result<Answer, String>, cx: &mut Context<Self>) {
-        match answer {
-            Ok(answer) => {
-                self.keymap = Arc::new(answer.merged.into());
-                self.server_actions = answer.actions;
-                self.server_actions.retain(|action| action.kind != "client");
-                self.diagnostics = answer.diagnostics;
-                self.config = answer.config;
-            }
-            // A server from before `client.keymap`.
-            Err(error) => {
-                eprintln!("dinorex: the server does not merge the shortcuts: {error}");
-                self.keymap = Arc::new(Merged::without_server(&self.own).into());
-            }
+    fn question(&self, cx: &App) -> impl Future<Output = Result<Answer, Error>> + use<> {
+        const METHOD: &str = "client.keymap";
+        let answer = self.core.read(cx).rex().call(METHOD, self.offer());
+        async move {
+            serde_json::from_value(answer.await?).map_err(|_| Error::BadAnswer {
+                method: METHOD.to_owned(),
+            })
         }
+    }
+
+    fn take(&mut self, answer: Answer, cx: &mut Context<Self>) {
+        self.keymap = Arc::new(answer.merged.into());
+        self.server_actions = answer.actions;
+        self.server_actions.retain(|action| action.kind != "client");
+        self.diagnostics = answer.diagnostics;
+        self.config = answer.config;
+        self.changed(cx);
+    }
+
+    /// For a server from before `client.keymap`.
+    fn do_without_server(&mut self, cx: &mut Context<Self>) {
+        self.keymap = Arc::new(Merged::without_server(&self.own).into());
+        self.changed(cx);
+    }
+
+    fn changed(&mut self, cx: &mut Context<Self>) {
         self.tell(cx);
         // The tooltips show shortcuts.
         cx.refresh_windows();

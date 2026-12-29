@@ -30,6 +30,13 @@ impl TerminalView {
         if self.is_copying() {
             return self.copy_mode_key(&event.keystroke, window, cx);
         }
+        if let Some(raw) = gpui::raw_key()
+            && event.is_held
+            && !self.pressed_keys.contains(&raw.code)
+        {
+            // It was pressed for something else: another pane, a question, a field.
+            return;
+        }
         if self.has_failed() && event.keystroke.key == "enter" {
             return self.retry(cx);
         }
@@ -72,6 +79,12 @@ impl TerminalView {
         for input in kept {
             self.send(input);
         }
+    }
+
+    /// Something else than a key comes: the keys that were kept are not a shortcut.
+    pub(crate) fn end_sequence(&mut self, cx: &mut Context<Self>) {
+        self.release_keys(true);
+        cx.emit(TerminalEvent::Written);
     }
 
     /// Whether input methods write nothing here.
@@ -184,9 +197,7 @@ impl EntityInputHandler for TerminalView {
             return cx.notify();
         }
         if !text.is_empty() && self.question.is_none() && !self.ignores_text {
-            // It is not a part of a shortcut.
-            self.release_keys(true);
-            cx.emit(TerminalEvent::Written);
+            self.end_sequence(cx);
             self.type_input(Input::Text(text.to_string()), cx);
         }
         cx.notify();

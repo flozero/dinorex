@@ -150,7 +150,7 @@ pub const ACTIONS: &[Action] = &[
     action("pane.resize", "Resize Pane", Category::Pane, "divider larger smaller wider taller", resize).takes(&[SIDE, may_have("amount", Kind::Size)]).needs(&[Server, Panes, NoZoom]).only_if(no_divider).repeats(),
     action("pane.balance", "Balance Splits", Category::Pane, "even equal size", |w, _, _, cx| w.balance(cx)).needs(&[Server, Panes, NoZoom]),
     action("pane.zoom", "Zoom Pane", Category::Pane, "maximize fill restore", |w, _, _, cx| w.with_pane(cx, Workspace::toggle_zoom)).needs(&[Server, Panes]),
-    action("pane.rename", "Rename Pane", Category::Pane, "name title label", rename_pane).needs(&[Server, Pane]),
+    action("pane.rename", "Rename Pane", Category::Pane, "name title label", rename_pane).needs(&[Server, Pane]).only_if(hidden_pane),
     action("pane.copy_id", "Copy Block ID", Category::Pane, "identifier clipboard", |w, _, _, cx| w.with_pane(cx, |w, _, block, cx| w.copy_pane_id(block, cx))).needs(&[Pane]),
     action("pane.close", "Close Pane", Category::Pane, "remove end", |w, _, window, cx| w.close_current_pane(window, cx)).needs(&[Server, Pane]).asks(),
     action("pane.close_others", "Close Other Panes", Category::Pane, "keep only this", |w, _, window, cx| w.close_other_panes(window, cx)).needs(&[Server, Panes]).asks(),

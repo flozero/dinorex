@@ -1,7 +1,7 @@
 //! Changing the name of a tab, a session or a pane where it is written.
 
 use super::Workspace;
-use gpui::{AppContext, Context, Entity, Subscription, Window};
+use gpui::{App, AppContext, Context, Entity, Subscription, Window};
 use gpui_base::input::{InputEvent, InputState};
 use rex_client::{BlockId, Made, Rex, SessionId, WindowId};
 
@@ -79,6 +79,19 @@ impl Workspace {
             _events: events,
         });
         cx.notify();
+    }
+
+    /// Why nothing can be done about this: it is not there any more.
+    pub(super) fn missing(&self, named: &Named, cx: &App) -> Option<&'static str> {
+        let Some(session) = self.find(named.session(), cx) else {
+            return Some("There is no such session.");
+        };
+        let (is_there, why) = match named {
+            Named::Session(_) => return None,
+            Named::Tab(_, tab) => (session.window(tab).is_some(), "There is no such tab."),
+            Named::Pane(_, pane) => (session.block(pane).is_some(), "There is no such pane."),
+        };
+        (!is_there).then_some(why)
     }
 
     fn name_of(&self, what: &Named, cx: &Context<Self>) -> Option<String> {

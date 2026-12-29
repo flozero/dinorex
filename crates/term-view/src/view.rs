@@ -47,7 +47,7 @@ pub enum TerminalEvent {
         position: Point<Pixels>,
         link: Option<dinorex_term::Target>,
     },
-    /// An input method wrote something: the keys before it are not a shortcut.
+    /// An input method wrote something, or a paste came: the keys before are not a shortcut.
     Written,
     /// An input method wrote this in copy mode, and the keys of the mode are shortcuts of the app.
     CopyModeCharacter(char),
