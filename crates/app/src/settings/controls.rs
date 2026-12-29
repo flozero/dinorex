@@ -1,5 +1,7 @@
 //! The control of each setting, whatever page or search shows it.
 
+use super::pickers::{folder_button, font_menu, shell_menu};
+use dinorex_term_view::styles;
 use dinorex_ui::controls::{
     NumberChanged, NumberField, TextChanged, TextLine, menu_button, segmented, slider, swatches,
     switch,
@@ -10,8 +12,8 @@ use dinorex_ui::{
     preview_settings, try_theme,
 };
 use gpui::{
-    AnyElement, App, AppContext, Context, Entity, IntoElement, SharedString, Subscription, Window,
-    px,
+    AnyElement, App, AppContext, Context, Entity, IntoElement, ParentElement, SharedString, Styled,
+    Subscription, Window, div, px,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -69,8 +71,20 @@ pub fn names(setting: &Setting, cx: &App) -> Vec<SharedString> {
             let others = fonts.iter().filter(|name| **name != default).cloned();
             std::iter::once(default.clone()).chain(others).collect()
         }
+        Control::FontStyle => {
+            let styles = styles(Settings::get(cx), cx.text_system());
+            let styles = styles.into_iter().map(SharedString::from);
+            std::iter::once(SharedString::default())
+                .chain(styles)
+                .collect()
+        }
         _ => Vec::new(),
     }
+}
+
+fn beside(helper: impl IntoElement, field: Entity<TextLine>) -> AnyElement {
+    let both = div().flex().items_center().gap(px(8.));
+    both.child(helper).child(field).into_any_element()
 }
 
 impl Fields {
@@ -106,7 +120,16 @@ impl Fields {
                 .number(setting, range, &value, window, cx)
                 .into_any_element(),
             Control::Text => self.text(setting, &value, window, cx).into_any_element(),
-            Control::Font | Control::Theme { .. } => list(setting, &value, cx),
+            Control::Folder => beside(
+                folder_button(setting),
+                self.text(setting, &value, window, cx),
+            ),
+            Control::Shell => beside(
+                shell_menu(setting, value.as_str().unwrap_or_default()),
+                self.text(setting, &value, window, cx),
+            ),
+            Control::Fonts => font_menu(setting, cx).into_any_element(),
+            Control::Font | Control::FontStyle | Control::Theme { .. } => list(setting, &value, cx),
         }
     }
 

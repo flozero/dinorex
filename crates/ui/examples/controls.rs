@@ -131,7 +131,7 @@ impl Controls {
                     })
                     .into_any_element()
             }
-            Control::Text | Control::Font => div().child("(a text)").into_any_element(),
+            _ => div().child("(a text)").into_any_element(),
         }
     }
 

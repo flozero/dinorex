@@ -97,6 +97,7 @@ mod scroll;
 mod selection;
 mod shape;
 mod sprite;
+mod styles;
 #[cfg(test)]
 mod tests;
 mod typed_path;
@@ -112,6 +113,7 @@ pub use grid::Padding;
 pub use input::server_key;
 pub use keys::place_name;
 pub use runnable::could_run;
+pub use styles::styles;
 pub use typed_path::shell_word;
 pub use view::{TerminalEvent, TerminalView};
 

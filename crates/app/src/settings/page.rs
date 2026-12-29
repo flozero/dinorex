@@ -1,6 +1,7 @@
 //! The cards of a page: its settings, and what some pages have around them.
 
 use super::files;
+use super::pickers::font_rows;
 use super::route::Route;
 use super::screen::{Question, Screen, row_button};
 use super::themes;
@@ -70,6 +71,10 @@ impl Screen {
             Control::Theme { dark } if search.is_empty() => {
                 row.below(themes::gallery(setting, dark, cx))
             }
+            Control::Fonts => match font_rows(setting, cx) {
+                Some(rows) => row.below(rows),
+                None => row,
+            },
             _ => row,
         };
         match can_reset(setting, cx) {

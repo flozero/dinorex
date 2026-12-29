@@ -152,8 +152,16 @@ pub enum Control {
     /// A number from 0 to 1, shown as a percentage.
     Share,
     Text,
+    /// The path of a folder, or nothing.
+    Folder,
+    /// A command, or nothing for the shell of the user.
+    Shell,
     /// The name of a font family, or nothing.
     Font,
+    /// The name of a face of the terminal font, or nothing.
+    FontStyle,
+    /// Names of font families with commas, the first ones first.
+    Fonts,
     /// The name of a theme.
     Theme {
         dark: bool,
@@ -357,7 +365,11 @@ impl Control {
             Self::Number(range) => format!("a number from {} to {}", range.min, range.max),
             Self::Share => "a number from 0 to 1".to_owned(),
             Self::Text => "a text".to_owned(),
+            Self::Folder => "the path of a folder".to_owned(),
+            Self::Shell => "a command".to_owned(),
             Self::Font => "the name of a font".to_owned(),
+            Self::FontStyle => "the name of a style, such as Light".to_owned(),
+            Self::Fonts => "names of fonts with commas".to_owned(),
             Self::Theme { .. } => "the name of a theme".to_owned(),
         }
     }

@@ -155,6 +155,8 @@ pub struct Settings {
     pub terminal_font: SharedString,
     pub terminal_font_size: Pixels,
     /// 400 is regular, 700 is bold.
+    /// The name of a face, such as `Light`. Empty: the weight chooses.
+    pub terminal_font_style: SharedString,
     pub terminal_font_weight: f32,
     /// Added between the lines, as a part of their height.
     pub terminal_line_spacing: f32,
@@ -279,6 +281,7 @@ impl Default for Settings {
 
             terminal_font: "JetBrains Mono".into(),
             terminal_font_size: px(13.),
+            terminal_font_style: SharedString::default(),
             terminal_font_weight: 400.,
             terminal_line_spacing: 0.,
             terminal_letter_spacing: 0.,

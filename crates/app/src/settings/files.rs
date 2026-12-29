@@ -144,7 +144,9 @@ fn debug_info(core: &Core, cx: &App) -> String {
     for setting in changed.filter(|setting| setting.is_changed(now)) {
         // A text of the user can be private.
         let value = match setting.control {
-            list::Control::Text => "changed".to_owned(),
+            list::Control::Text | list::Control::Folder | list::Control::Shell => {
+                "changed".to_owned()
+            }
             _ => setting.value(now).unwrap_or_default().to_string(),
         };
         // Writing to a string cannot fail.

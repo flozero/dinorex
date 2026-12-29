@@ -20,6 +20,7 @@ mod files;
 mod mistakes;
 mod nav;
 mod page;
+mod pickers;
 mod route;
 mod screen;
 mod search;

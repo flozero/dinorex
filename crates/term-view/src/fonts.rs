@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use crate::cell::Spacing;
 use crate::faces::Face;
+use crate::styles::Style;
 
 /// Not axes nor features: the renderer thickens or slants the glyphs of a face that has no such
 /// style.
@@ -39,9 +40,15 @@ impl Fonts {
         let fallbacks = users.chain(FALLBACKS).map(str::to_owned).collect();
         let fallbacks = FontFallbacks::from_fonts(fallbacks);
         let styles = settings.terminal_font_styles;
+        let chosen = Style::named(&settings.terminal_font_style);
+        let regular = chosen.unwrap_or(Style {
+            weight: settings.terminal_font_weight,
+            is_italic: false,
+        });
         let face = |family: &SharedString, bold: bool, italic: bool| {
-            let (bold, italic) = (bold && styles.bold(), italic && styles.italic());
-            let weight = settings.terminal_font_weight;
+            let bold = bold && styles.bold();
+            let italic = italic && styles.italic() || regular.is_italic;
+            let weight = regular.weight;
             let weight = if bold { weight.max(700.0) } else { weight };
             let mut font = Font {
                 family: family.clone(),
