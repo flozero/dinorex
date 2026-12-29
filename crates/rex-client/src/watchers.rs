@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::ids::BlockId;
+use crate::ids::{BlockId, ClientId};
 
 /// Someone connected to a tunnel that listens on the server.
 pub(crate) const CONNECTION: &str = "connection_requested";
@@ -42,11 +42,13 @@ impl Watchers {
         })
     }
 
-    /// Gives the event to who watches the block. Gives it back when nobody does.
-    pub fn send(&mut self, block: &BlockId, name: String, payload: Value) -> Option<News> {
+    /// Gives the event to who watches the block. Gives it back when nobody does. `me` is this
+    /// client: the tunnels of the others tell about their connections too.
+    pub fn send(&mut self, me: Option<&ClientId>, block: &BlockId, news: News) -> Option<News> {
+        let (name, payload) = news;
         // Someone can connect to a new tunnel before the answer says which block it is.
-        if name == CONNECTION && !self.0.contains_key(block) {
-            self.0.insert(block.clone(), Watcher::new());
+        if name == CONNECTION && me.is_some_and(|me| payload["client"] == *me.as_str()) {
+            self.0.entry(block.clone()).or_insert_with(Watcher::new);
         }
         match self.0.get(block) {
             Some(watcher) => watcher
@@ -65,17 +67,25 @@ impl Watchers {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
     fn a_connection_before_the_watch_is_kept() {
         let mut watchers = Watchers::default();
         let block = BlockId::new("block:1");
-        let bell = watchers.send(&block, "bell".into(), Value::Null);
-        assert_eq!(bell, Some(("bell".into(), Value::Null)));
-        assert_eq!(watchers.send(&block, CONNECTION.into(), Value::Null), None);
+        let me = ClientId::new("client:me");
+        let mut send = |name: &str, client: &str| {
+            let news = (name.to_owned(), json!({ "client": client }));
+            watchers.send(Some(&me), &block, news).is_none()
+        };
+        assert!(!send("bell", "client:me"));
+        assert!(!send(CONNECTION, "client:other"));
+        assert!(send(CONNECTION, "client:me"));
         let mut news = watchers.watch(&block);
-        assert_eq!(watchers.send(&block, "bell".into(), Value::Null), None);
+        let bell = ("bell".to_owned(), Value::Null);
+        assert_eq!(watchers.send(Some(&me), &block, bell), None);
         assert_eq!(news.try_recv().unwrap().0, CONNECTION);
         assert_eq!(news.try_recv().unwrap().0, "bell");
         watchers.closed(&block);

@@ -63,7 +63,9 @@ fn handle_event(shared: &Arc<Shared>, seq: u64, event: Event) {
             name,
             payload,
         } => {
-            let news = lock(&shared.watchers).send(&block, name, payload);
+            let state = shared.model().state();
+            let me = state.server.as_ref().map(|server| &server.client_id);
+            let news = lock(&shared.watchers).send(me, &block, (name, payload));
             let Some((name, payload)) = news else {
                 return;
             };
