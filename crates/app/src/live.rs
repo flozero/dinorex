@@ -15,6 +15,7 @@ mod files;
 mod find_and_copy;
 mod held_keys;
 mod hints;
+mod hosts;
 mod keys;
 mod palette;
 mod remote;

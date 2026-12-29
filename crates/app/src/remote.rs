@@ -14,7 +14,7 @@ use crate::shell::Shell;
 use crate::workspace::{Named, Workspace};
 use crate::{failure, hosts, tunnels, windows};
 use dinorex_ui::{Notice, NoticeKind, Settings};
-use gpui::{App, ClipboardItem, Context, Entity, Window};
+use gpui::{App, Context, Entity, Window};
 use rex_client::{BlockId, Input, KeyAction, Origin, Perform, Refusal, SessionId, Update};
 use serde_json::Value;
 
@@ -248,17 +248,10 @@ fn propose(core: &Entity<Core>, asked: &Perform, cx: &mut App) -> Result<(), Ref
     let sessions = &core.read(cx).state().sessions;
     let session = session.or_else(|| Some(sessions.first()?.id.clone()));
     let name = hosts::name_of(core.read(cx).host(), cx);
-    let detail = match port {
-        Some(port) => format!("{url}\nPort {port} will be open here, for the way back."),
-        None => url.to_owned(),
-    };
-    let (link, copied, from) = (url.to_owned(), url.to_owned(), core.clone());
+    let (link, from) = (url.to_owned(), core.clone());
     let notice = Notice::new(NoticeKind::Info, format!("{name} Wants to Open a Link"))
-        .detail(detail)
+        .detail(url.to_owned())
         .about(format!("open:{}", core.read(cx).host()))
-        .button("Copy Link", move |_, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
-        })
         .button("Open", move |_, cx| match (port, session.clone()) {
             (Some(port), Some(session)) => tunnels::sign_in(&from, session, port, link.clone(), cx),
             _ => cx.open_url(&link),
@@ -270,7 +263,13 @@ fn propose(core: &Entity<Core>, asked: &Perform, cx: &mut App) -> Result<(), Ref
 fn can_propose(url: &str) -> bool {
     const LONGEST: usize = 8192;
     let start = url.to_ascii_lowercase();
-    let is_web = start.starts_with("https://") || start.starts_with("http://");
+    let rest = start
+        .strip_prefix("https://")
+        .or(start.strip_prefix("http://"));
+    // The notice shows the start of the address. `https://known.example@other.example` goes to
+    // the other one.
+    let place = rest.and_then(|rest| rest.split(['/', '?', '#', '\\']).next());
+    let is_web = place.is_some_and(|place| !place.is_empty() && !place.contains('@'));
     is_web && url.len() <= LONGEST && !url.contains(|letter: char| letter.is_control())
 }
 
