@@ -1,0 +1,5 @@
+/target
+__pycache__/
+# Texts of the Rex docs and changelog: features/inventory.py downloads them.
+/features/features.json
+/features/FEATURES.md
