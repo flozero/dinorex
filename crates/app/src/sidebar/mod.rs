@@ -25,7 +25,12 @@ pub struct Sidebar {
     /// The width when the edge was pressed, and where the pointer was.
     resize: Option<(Pixels, Pixels)>,
     scroll: ScrollHandle,
+    /// The tab that was last scrolled into view.
+    revealed: Option<SharedString>,
 }
+
+/// How much of the list fades out at its top and at its bottom.
+const FADE: Pixels = px(18.);
 
 impl Sidebar {
     pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
@@ -37,6 +42,7 @@ impl Sidebar {
             drag: None,
             resize: None,
             scroll: ScrollHandle::new(),
+            revealed: None,
         }
     }
 
@@ -87,7 +93,6 @@ impl Sidebar {
 
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const FADE: Pixels = px(18.);
         let metrics = Metrics::get(cx);
         let width = Settings::get(cx).sidebar_width;
         let workspace = self.workspace.clone();

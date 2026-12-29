@@ -1,8 +1,10 @@
 //! Which rows the sidebar has, and where. Only numbers here.
 
+use super::FADE;
 use crate::drag::{Spot, spot};
 use dinorex_ui::Metrics;
 use gpui::{Pixels, px};
+use std::ops::Range;
 
 /// What the list knows of a session to place its rows.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -115,6 +117,13 @@ pub fn place(
     (placed, (y - metrics.sidebar_session_gap).max(px(0.)))
 }
 
+/// How far to scroll a list of this height to see the whole row, clear of the faded edges.
+pub fn reveal(row: Range<Pixels>, list: Pixels, scrolled: Pixels) -> Pixels {
+    let lowest = (row.start - FADE).max(px(0.));
+    let highest = row.end + FADE - list;
+    scrolled.max(highest).min(lowest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,5 +208,15 @@ mod tests {
         assert_eq!(placed[0].tabs, [px(37.), px(69.)]);
         placed[0].reorder(&[1, 0], &metrics());
         assert_eq!(placed[0].tabs, [px(69.), px(37.)]);
+    }
+
+    #[test]
+    fn the_list_scrolls_only_to_a_row_that_is_hidden() {
+        let list = px(200.);
+        let to = |top: f32, scrolled: f32| reveal(px(top)..px(top + 30.), list, px(scrolled));
+        assert_eq!(to(100., 0.), px(0.), "it is on screen");
+        assert_eq!(to(300., 0.), px(148.), "below");
+        assert_eq!(to(300., 290.), px(282.), "under the fade of the top");
+        assert_eq!(to(10., 120.), px(0.), "the first row");
     }
 }

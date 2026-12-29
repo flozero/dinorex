@@ -3,12 +3,12 @@
 use super::Sidebar;
 use super::mouse::Dragged;
 use super::row_view::RowState;
-use super::rows::{Group, Held, Placed, place};
+use super::rows::{Group, Held, Placed, place, reveal};
 use crate::core::Tab;
 use crate::drag::{LIFTED_OPACITY, drag};
 use crate::workspace::matches;
 use dinorex_ui::{Metrics, Motion, Settings};
-use gpui::{AnyElement, App, Context, Pixels, SharedString, Window, div, prelude::*};
+use gpui::{AnyElement, App, Context, Pixels, SharedString, Window, div, point, prelude::*, px};
 use gpui_base::motion::{spring, transition};
 use rex_client::Session;
 use std::sync::Arc;
@@ -77,6 +77,8 @@ impl Sidebar {
         };
         let (placed, height) = place(&groups, &order, !filter.is_empty(), &metrics);
 
+        self.reveal_selected(&listed, &placed, window, cx);
+
         let mut views = Vec::new();
         let mut on_top = Vec::new();
         let marked = placed.clone();
@@ -108,6 +110,36 @@ impl Sidebar {
         views.extend(on_top);
         views.extend(self.drop_mark(&listed, &marked, width, window, cx));
         (views, height)
+    }
+
+    /// Scrolls to the selected tab when it is another one than before.
+    fn reveal_selected(
+        &mut self,
+        listed: &[Listed],
+        placed: &[Placed],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selected = self.workspace.read(cx).tab_id();
+        let row = listed.iter().zip(placed).find_map(|(listed, placed)| {
+            let mut tabs = listed.tabs.iter();
+            let index = tabs.position(|tab| Some(&tab.id) == selected)?;
+            Some((&listed.tabs[index].key, placed.tabs[index]))
+        });
+        let Some((key, y)) = row.filter(|(key, _)| self.revealed.as_ref() != Some(*key)) else {
+            return;
+        };
+        let list = self.scroll.bounds().size.height;
+        if list <= px(0.) {
+            // The height is only known once it is drawn.
+            return cx.on_next_frame(window, |_, _, cx| cx.notify());
+        }
+        self.revealed = Some(key.clone());
+        let metrics = Metrics::get(cx);
+        let top = y + metrics.sidebar_list_top - metrics.sidebar_header;
+        let row = top..top + metrics.sidebar_row_height;
+        let scrolled = reveal(row, list, -self.scroll.offset().y);
+        self.scroll.set_offset(point(px(0.), -scrolled));
     }
 
     /// The heading and the tabs of one session. True for what the mouse holds.

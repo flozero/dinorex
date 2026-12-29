@@ -69,7 +69,11 @@ pub fn window_frame(content: impl IntoElement, window: &mut Window, cx: &App) ->
     // GPUI leaves out the tiled sides itself. Told before the window floats again, it asks for
     // enough room for the shadow. A window tiled on some sides only has no shadow at all.
     let is_partly_tiled = !floating && tiling(window) != Tiling::tiled();
-    window.set_client_inset(if is_partly_tiled { px(0.) } else { FLOATING_INSET });
+    window.set_client_inset(if is_partly_tiled {
+        px(0.)
+    } else {
+        FLOATING_INSET
+    });
     window.set_client_corner_radii(Corners::all(radius));
 
     let theme = Theme::get(cx);

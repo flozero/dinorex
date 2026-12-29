@@ -89,6 +89,10 @@ impl Sidebar {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        if !event.dragging() {
+            // The release went to nobody.
+            return self.release_mouse_outside(cx);
+        }
         if let Some((width, pressed_at)) = self.resize {
             let right = Settings::get(cx).toolbar_placement == ToolbarPlacement::Right;
             let moved = event.position.x - pressed_at;
@@ -96,11 +100,6 @@ impl Sidebar {
             let width = clamp_sidebar(width, crate::window_frame::content_size(window).width);
             self.workspace
                 .update(cx, |workspace, cx| workspace.set_sidebar_width(width, cx));
-            return;
-        }
-        if !event.dragging() {
-            // The release went to nobody.
-            self.drag = None;
             return;
         }
         if !self.workspace.read(cx).filter_text(cx).is_empty() {
@@ -189,10 +188,20 @@ impl Sidebar {
         }
     }
 
-    pub(super) fn release_mouse(&mut self, cx: &mut Context<Self>) {
+    fn release_mouse_outside(&mut self, cx: &mut Context<Self>) {
+        self.drag = None;
+        self.end_resize(cx);
+        cx.notify();
+    }
+
+    fn end_resize(&mut self, cx: &mut App) {
         if self.resize.take().is_some() {
             crate::windows::save(cx);
         }
+    }
+
+    pub(super) fn release_mouse(&mut self, cx: &mut Context<Self>) {
+        self.end_resize(cx);
         let Some((_, drag)) = self.drag.take() else {
             return;
         };
