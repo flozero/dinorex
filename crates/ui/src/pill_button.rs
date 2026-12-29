@@ -8,6 +8,8 @@ use gpui::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PillKind {
     Quiet,
+    /// Beside the main one.
+    Tinted,
     /// What most people want.
     Main,
     /// Something is lost.
@@ -30,6 +32,10 @@ pub fn pill_button(
         PillKind::Main => {
             let fill = theme.palette.accent_solid;
             (fill, fill.opacity(0.9), theme.surfaces.on_selection)
+        }
+        PillKind::Tinted => {
+            let accent = theme.palette.accent;
+            (accent.opacity(0.18), accent.opacity(0.26), accent)
         }
         PillKind::Danger => (danger.opacity(0.18), danger.opacity(0.28), danger),
     };

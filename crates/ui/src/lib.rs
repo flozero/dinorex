@@ -3,6 +3,7 @@
 mod assets;
 mod callout;
 pub mod color;
+pub mod controls;
 mod fading_edges;
 mod fading_text;
 mod icon;

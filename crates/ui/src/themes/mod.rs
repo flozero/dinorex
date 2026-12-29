@@ -21,6 +21,8 @@ mod extended;
 mod ghostty;
 mod iterm;
 
+pub(crate) use ghostty::color_of;
+
 use crate::color::{hue, is_dark};
 use crate::settings::files;
 use crate::{Settings, TerminalColors, Theme};

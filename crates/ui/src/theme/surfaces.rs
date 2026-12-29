@@ -44,6 +44,13 @@ pub struct Surfaces {
     /// The selected row of a popup.
     pub selection: Hsla,
     pub on_selection: Hsla,
+    /// A page of settings: its background, the list of pages beside it, its cards.
+    pub page: Hsla,
+    pub page_side: Hsla,
+    pub page_card: Hsla,
+    pub page_card_edge: Hsla,
+    /// Behind the text of a field.
+    pub page_field: Hsla,
     pub find_bar: Hsla,
     pub find_bar_edge: Hsla,
     /// The match that the find bar is on, and its text.
@@ -102,6 +109,11 @@ impl Surfaces {
                 selection,
                 4.5,
             ),
+            page: palette.surface_subtle,
+            page_side: palette.surface_raised,
+            page_card: palette.surface,
+            page_card_edge: palette.stroke_subtle,
+            page_field: dark_line(0.3),
             find_bar: palette.surface,
             find_bar_edge: light_line(0.2),
             match_current: hex(0xe4dc1c),
@@ -137,6 +149,10 @@ impl Surfaces {
             card_edge: hex(0x6a6a68),
             notice: hex(0x212121),
             notice_edge: hex(0x4c4c4c),
+            page: hex(0x363636),
+            page_side: hex(0x464644),
+            page_card: hex(0x323232),
+            page_card_edge: hex(0x535353),
             selection: hex(0x1359bc),
             on_selection: white(),
             ..Self::dark(palette)
@@ -174,6 +190,11 @@ impl Surfaces {
             notice_edge: dark_line(0.14),
             selection: palette.accent_solid,
             on_selection: palette.accent_on_solid,
+            page: palette.canvas,
+            page_side: palette.surface_raised,
+            page_card: palette.content.opacity(0.03),
+            page_card_edge: palette.stroke_subtle,
+            page_field: palette.surface_raised,
             find_bar: palette.surface,
             find_bar_edge: dark_line(0.18),
             match_current: hex(0xffe63d),

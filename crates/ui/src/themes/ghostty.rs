@@ -91,7 +91,7 @@ pub fn parse(name: &str, text: &str) -> Result<ThemeFile, String> {
 }
 
 /// `#rgb` or `#rrggbb`, with or without the `#`.
-fn color_of(text: &str) -> Option<u32> {
+pub fn color_of(text: &str) -> Option<u32> {
     let text = text.trim().trim_start_matches('#');
     let value = u32::from_str_radix(text, 16).ok()?;
     match text.len() {
