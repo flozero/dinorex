@@ -343,7 +343,7 @@ impl Notifier {
             _ => NoticeKind::Info,
         };
         let notice = Notice::new(icon, title)
-            .detail(body.replace('\n', " · "))
+            .detail(body)
             .about(notice_topic(&topic))
             .button("Show", move |_, cx| open(topic.clone(), cx));
         shell::notify(notice, cx);
