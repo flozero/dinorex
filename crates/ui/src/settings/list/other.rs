@@ -20,10 +20,13 @@ pub const SECTIONS: &[Section] = &[
             switch("interface.launch.login", "Open at login")
                 .words("startup autostart")
                 .feature("startup-open-rex-at-login")
-                .later(4),
-            switch("interface.launch.show_window", "Show a window at start")
-                .words("startup launch hidden")
-                .feature("startup-show-a-window-when-rex-opens"),
+                .ready(field!(open_at_login)),
+            switch("interface.launch.show_window", "Show a window at login")
+                .about("Without it, dinorex waits for the Quick Terminal or for the launcher.")
+                .words("startup launch hidden background")
+                .feature("startup-show-a-window-when-rex-opens")
+                .ready(field!(window_at_login))
+                .only_if(|settings| settings.open_at_login),
         ],
         more: None,
     },

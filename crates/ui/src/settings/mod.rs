@@ -145,6 +145,10 @@ pub struct Settings {
     /// Closes a session with its last tab, instead of keeping it empty.
     pub close_empty_sessions: bool,
 
+    /// The desktop starts dinorex.
+    pub open_at_login: bool,
+    /// It then shows a window, instead of waiting for the Quick Terminal or another launch.
+    pub window_at_login: bool,
     /// Lets `rex do` and scripts run the actions of the app.
     pub allow_remote_control: bool,
 
@@ -292,6 +296,8 @@ impl Default for Settings {
             undo_close_limit: Duration::from_secs(60),
             close_empty_sessions: true,
 
+            open_at_login: false,
+            window_at_login: true,
             allow_remote_control: false,
 
             notice_position: NoticePosition::default(),

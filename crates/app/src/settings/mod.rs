@@ -35,6 +35,7 @@ mod theme_editor;
 mod themes;
 
 pub use controls::{change, names, theme_setting, try_value};
+pub use desktop_shortcuts::program;
 pub use files::{copy_debug_info, import_theme, open_file, short};
 pub use mistakes::follow as follow_mistakes;
 pub use route::Route;

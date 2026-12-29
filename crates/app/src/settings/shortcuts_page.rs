@@ -339,10 +339,7 @@ impl ShortcutsPage {
                         });
                     }),
                 };
-                let screen = this.screen.clone();
-                window.defer(cx, move |window, cx| {
-                    let _ = screen.update(cx, |screen, cx| screen.ask(question, window, cx));
-                });
+                this.ask(question, window, cx);
             }));
         div()
             .flex()
@@ -478,9 +475,7 @@ impl ShortcutsPage {
                 }));
         let reset = button("reset", "Reset to Default", PillKind::Quiet)
             .disabled(!keymap::get(cx).is_changed(&call.name))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.act(cx, |shortcuts, cx| shortcuts.reset(&reset, cx))
-            }));
+            .on_click(cx.listener(move |this, _, window, cx| this.reset(&reset, window, cx)));
         let card = card()
             .children(rows)
             .when(is_empty, |card| card.child(setting_row("No shortcut")));
@@ -510,6 +505,39 @@ impl ShortcutsPage {
             .child(card)
             .children(note)
             .child(div().flex().gap(px(8.)).pt(px(12.)).child(add).child(reset))
+    }
+
+    fn ask(&self, question: Question, window: &mut Window, cx: &mut Context<Self>) {
+        let screen = self.screen.clone();
+        window.defer(cx, move |window, cx| {
+            // It fails when the window has closed.
+            let _ = screen.update(cx, |screen, cx| screen.ask(question, window, cx));
+        });
+    }
+
+    /// Asks first when its keys do something else now.
+    fn reset(&mut self, action: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let others = keymap::get(cx).in_the_way(action);
+        let Some(other) = others.first() else {
+            return self.act(cx, |shortcuts, cx| shortcuts.reset(action, cx));
+        };
+        let (keys, title) = (
+            readable_keys(&other.keys),
+            actions::title(&other.call(), cx),
+        );
+        let (page, action) = (cx.weak_entity(), action.clone());
+        let question = Question {
+            title: "Reset This Shortcut?".into(),
+            text: format!("{keys} runs \"{title}\" now. It will no longer.").into(),
+            button: "Reset".into(),
+            act: Rc::new(move |_, cx| {
+                // It fails when the window has closed.
+                let _ = page.update(cx, |page, cx| {
+                    page.act(cx, |shortcuts, cx| shortcuts.take_back(&action, cx))
+                });
+            }),
+        };
+        self.ask(question, window, cx);
     }
 
     fn act(

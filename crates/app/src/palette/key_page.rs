@@ -122,7 +122,14 @@ impl Content for ActionKeys {
         };
         let reset = Item::new(RESET, "Reset to Default").icon(Icon::Retry);
         let reset = match keymap::get(cx).is_changed(&self.call.name) {
-            true => reset,
+            true => match keymap::get(cx).in_the_way(&self.call.name).first() {
+                Some(other) => reset.subtitle(format!(
+                    "Takes {} back from {}",
+                    readable_keys(&other.keys),
+                    actions::title(&other.call(), cx)
+                )),
+                None => reset,
+            },
             false => reset.disabled("Nothing was changed."),
         };
         let sections = vec![
@@ -146,7 +153,7 @@ impl Content for ActionKeys {
                 return Then::Record(Box::new(Recorder::new(self.call.clone(), None, cx)));
             }
             Choice::Item(item) if item == RESET => {
-                shortcuts.update(cx, |shortcuts, cx| shortcuts.reset(&self.call.name, cx))
+                shortcuts.update(cx, |shortcuts, cx| shortcuts.take_back(&self.call.name, cx))
             }
             Choice::Item(item) => {
                 return match binding(&item, cx) {

@@ -4,7 +4,7 @@ use super::compatibility::{Version, words};
 use super::files::{copy_debug_info, open_file, short};
 use super::route::Route;
 use super::screen::row_button;
-use crate::actions::{self, Call};
+use crate::actions;
 use crate::core::Core;
 use crate::keymap;
 use crate::workspace::Workspace;
@@ -105,6 +105,17 @@ impl ServerPage {
         })
     }
 
+    /// These actions ask their own question.
+    fn run(&self, action: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let workspace = self.workspace.clone();
+        window.defer(cx, move |window, cx| {
+            // It fails when the window has closed.
+            let _ = workspace.update(cx, |workspace, cx| {
+                actions::perform(workspace, &action.into(), window, cx)
+            });
+        });
+    }
+
     fn state(&self, cx: &mut Context<Self>) -> AnyElement {
         let core = self.core.read(cx);
         let is_connected = core.state().is_connected();
@@ -130,22 +141,19 @@ impl ServerPage {
                 if !is_connected {
                     return core.update(cx, |core, cx| core.start_server(cx));
                 }
-                let restart = Call::from("client.server.restart");
-                let workspace = this.workspace.clone();
-                window.defer(cx, move |window, cx| {
-                    // It fails when the window has closed. The action asks its own question.
-                    let _ = workspace.update(cx, |workspace, cx| {
-                        actions::perform(workspace, &restart, window, cx)
-                    });
-                });
+                this.run("client.server.restart", window, cx);
             },
         ));
+        let stop = button("stop", "Stop…", PillKind::Quiet).on_click(
+            cx.listener(|this, _, window, cx| this.run("dinorex.server.stop", window, cx)),
+        );
         let row = setting_row(title).about(about).control(
             div()
                 .flex()
                 .items_center()
                 .gap(px(12.))
                 .child(dot)
+                .children(is_connected.then_some(stop))
                 .child(restart),
         );
         let mut card = card().child(row);

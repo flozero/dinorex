@@ -315,7 +315,7 @@
  "action:action-client-setting-interface-launch-show-window": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "action:action-client-setting-interface-pane-padding-color": {
   "lot": 4,
@@ -1267,7 +1267,7 @@
   "lot": 4,
   "same_as": "setting:setting-startup-open-rex-at-login",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:00ff6f1010": {
   "lot": "server",
@@ -1300,7 +1300,7 @@
   "lot": 4,
   "same_as": "setting:setting-startup-show-a-window-when-rex-opens",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:02fff7b8c7": {
   "lot": 1,
@@ -1607,7 +1607,7 @@
   "lot": 4,
   "same_as": "setting:setting-rex-server-compatibility",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:1401875226": {
   "lot": 2,
@@ -1668,7 +1668,7 @@
   "lot": 4,
   "same_as": "setting:setting-rex-server-server-status",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:1821f2d664": {
   "lot": 4,
@@ -2283,7 +2283,7 @@
  "log:mac:3963f45f71": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:39a93904d2": {
   "lot": 4,
@@ -2820,7 +2820,7 @@
  "log:mac:59d23e2a7f": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:59e945e115": {
   "lot": 4,
@@ -4117,9 +4117,10 @@
   "status": "done"
  },
  "log:mac:9ff0f5cc0e": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the file dialog of the desktop opens where it was last; Ghostty themes come with Bring Over Ghostty Settings"
  },
  "log:mac:a07dc9584d": {
   "lot": 5,
@@ -4468,9 +4469,10 @@
   "why": "Mac app only, it uses a macOS system feature"
  },
  "log:mac:b602bfce9a": {
-  "lot": 4,
+  "lot": "skip",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "the colors 16 to 255 always go from the background to the text, also on a light theme"
  },
  "log:mac:b62ea0856f": {
   "lot": "skip",
@@ -4492,7 +4494,7 @@
  "log:mac:b7dc6411f7": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:b9275a9598": {
   "lot": 2,
@@ -4913,7 +4915,7 @@
  "log:mac:d2f36a9bc7": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:d317b86aae": {
   "lot": 4,
@@ -10081,12 +10083,12 @@
  "setting:setting-startup-open-rex-at-login": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-startup-show-a-window-when-rex-opens": {
   "lot": 4,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "setting:setting-system-notifications-tailscale-device-approval": {
   "lot": 5,

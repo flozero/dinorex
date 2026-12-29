@@ -1,5 +1,6 @@
 //! What the user hears when the server refuses something.
 
+use crate::actions::{Call, dispatch};
 use dinorex_ui::{Notice, NoticeKind};
 use gpui::{App, SharedString};
 use rex_client::Error;
@@ -35,10 +36,16 @@ pub fn say(why: impl Into<SharedString>, cx: &mut App) {
 }
 
 pub fn notice(error: &Error) -> Notice {
+    if error.is_unsupported() {
+        let why = "The Rex server may be too old for this.";
+        let notice = Notice::new(NoticeKind::Error, "Action Failed").detail(why);
+        // This page compares the versions, and restarts the server.
+        return notice.button("See Server", |window, cx| {
+            let page = Call::from("client.settings").with("page", "server");
+            dispatch(page, window, cx)
+        });
+    }
     let why = match error {
-        error if error.is_unsupported() => {
-            "The Rex server may be too old for this. Settings, Server says more.".into()
-        }
         Error::TooLarge { .. } => "The text is too large for the Rex server.".into(),
         Error::Server { message, .. } if !message.is_empty() => sentence(message),
         error => sentence(error),

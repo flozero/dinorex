@@ -475,6 +475,33 @@ impl Shortcuts {
         self.change_own(|own| own.reset(action), cx)
     }
 
+    /// What runs now on the default keys that a reset would give back to this action.
+    pub fn in_the_way(&self, action: &str) -> Vec<Binding> {
+        let mut own = self.own.clone();
+        own.reset(action);
+        let after = Keymap::from(Merged::without_server(&own));
+        let now = &self.keymap.bindings;
+        let others = now.iter().filter(|other| {
+            let is_same = |it: &&Binding| it.keys == other.keys && it.mode == other.mode;
+            let has_key = |bindings: &[Binding]| {
+                let mut same = bindings.iter().filter(is_same);
+                same.any(|it| it.action == action)
+            };
+            other.action != action && has_key(&after.bindings) && !has_key(now)
+        });
+        others.cloned().collect()
+    }
+
+    /// Resets the action, and takes its keys back from the others.
+    pub fn take_back(&mut self, action: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let others = self.in_the_way(action);
+        let change = |own: &mut Own| {
+            others.iter().for_each(|other| own.remove(other));
+            own.reset(action);
+        };
+        self.change_own(change, cx)
+    }
+
     /// Forgets everything that the user has changed.
     pub fn reset_all(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         self.change_own(Own::reset_all, cx)

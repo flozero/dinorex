@@ -42,6 +42,19 @@ pub fn restart_server(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
     w.notify(notice, cx);
 }
 
+/// Nothing starts it again by itself.
+pub fn stop_server(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {
+    let core = w.core().clone();
+    let stop = move |_: &mut Window, cx: &mut App| core.update(cx, Core::stop_server);
+    let notice = Notice::new(NoticeKind::Warning, "Stop the Rex Server?")
+        .detail("Every program running in your sessions will stop.")
+        .button("Stop", stop)
+        .about("restart");
+    w.notify(notice, cx);
+}
+
+pub const DOCUMENTATION: &str = "https://www.superlogical.com/rex/docs";
+
 /// The system opens it: a file or a program must not start that way.
 pub fn no_address(args: &Args, _: &Workspace, _: &App) -> WhyNot {
     const KINDS: [&str; 3] = ["http://", "https://", "mailto:"];

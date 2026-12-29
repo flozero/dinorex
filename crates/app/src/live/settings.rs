@@ -514,3 +514,36 @@ fn the_menus_of_the_settings_and_of_the_buttons(cx: &mut TestAppContext) {
     let has_editor = test.screen_of_settings(|screen, _| screen.editor.is_some());
     assert_eq!(has_editor, Some(true));
 }
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn stopping_the_server_asks_and_tells_why_not(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.perform(Call::from("dinorex.server.stop"));
+    test.app.rest();
+    let question = test.app.notice(0);
+    assert_eq!(question.as_deref(), Some("Stop the Rex Server?"));
+    assert!(test.app.state().is_connected());
+
+    // The command only stops a server that it has started: the one of the test goes on.
+    test.app.workspace(0, |workspace, _, cx| {
+        let core = workspace.core().clone();
+        core.update(cx, |core, cx| core.stop_server(cx))
+    });
+    let end = Instant::now() + PATIENCE;
+    while test.app.notice(0).as_deref() != Some("Action Failed") {
+        assert!(Instant::now() < end, "nothing tells why");
+        test.app.rest();
+    }
+    assert!(test.app.state().is_connected());
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_documentation_opens_in_the_browser(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.perform(Call::from("dinorex.help"));
+    // The test platform only notes the address.
+    let address = test.app.cx.opened_url();
+    assert!(address.is_some_and(|address| address.ends_with("/rex/docs")));
+}

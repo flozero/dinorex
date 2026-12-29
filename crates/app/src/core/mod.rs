@@ -384,6 +384,10 @@ impl Core {
         self.run_server(server::restart, cx);
     }
 
+    pub fn stop_server(&mut self, cx: &mut Context<Self>) {
+        self.run_server(server::stop, cx);
+    }
+
     fn run_server(
         &mut self,
         command: fn(&Path) -> std::result::Result<(), String>,
@@ -399,6 +403,11 @@ impl Core {
             let _ = core.update(cx, |core, cx| {
                 core.server_start = match result {
                     Ok(()) => ServerStart::NotAsked,
+                    // It still runs, so nothing else in the window would say it.
+                    Err(message) if core.state.is_connected() => {
+                        failure::say(failure::sentence(message), cx);
+                        ServerStart::NotAsked
+                    }
                     Err(message) => ServerStart::Failed(message.into()),
                 };
                 core.rex.retry_now();

@@ -67,7 +67,7 @@ pub fn desktop_shortcuts() -> AnyElement {
 }
 
 /// The desktop may look for programs in fewer folders than a shell: the whole path is safer.
-fn program() -> String {
+pub fn program() -> String {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut found = std::env::split_paths(&path).map(|folder| folder.join("dinorex"));
     let installed = found.find(|program| program.is_file());
