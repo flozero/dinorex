@@ -30,6 +30,13 @@ impl TerminalView {
         if self.is_copying() {
             return self.copy_mode_key(&event.keystroke, window, cx);
         }
+        if let Some(raw) = gpui::raw_key()
+            && event.is_held
+            && !self.pressed_keys.contains(&raw.code)
+        {
+            // It was pressed for something else: another pane, a question, a field.
+            return;
+        }
         if self.has_failed() && event.keystroke.key == "enter" {
             return self.retry(cx);
         }

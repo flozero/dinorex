@@ -2,6 +2,7 @@
 
 mod copy_mode;
 mod find;
+mod held_keys;
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
