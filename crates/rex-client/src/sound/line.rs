@@ -276,7 +276,7 @@ fn place(sound: &mut SoundInUse, kind: Kind) -> &mut Option<SessionId> {
 async fn connect(helper: &Helper, kind: Kind) -> Result<Data> {
     let (session, block) = (&helper.session, &helper.block);
     let mut data = Data::open(&helper.shared, session, block, SOUND, kind.protocol()).await?;
-    data.set_ping_every(PING_EVERY);
+    data.be_strict(PING_EVERY);
     Ok(data)
 }
 

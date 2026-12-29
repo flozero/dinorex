@@ -21,9 +21,11 @@ use crate::{Error, Result, connection, outbox};
 
 /// The API revision this client is written for.
 pub const API_REVISION: u32 = 69;
-/// How long closing waits for the last actions, then for the server, then for what the copies
-/// have to remove.
+/// How long closing waits for the last actions, then for the server.
 const CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
+/// How long closing waits for what the stopped copies have to remove: many files, or a slow disk.
+/// The next copy to the same folder removes what is left after that.
+const CLEAN_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -131,7 +133,8 @@ impl Rex {
     }
 
     /// Leaves the server: our blocks go to the other clients at once, and copies stop. Waits less
-    /// than a second. Dropping the last `Rex` does the same.
+    /// than a second, or up to ten more when a download has many files to remove. Dropping the last
+    /// `Rex` does the same.
     pub fn close(&self) {
         self.client.close();
     }
@@ -161,7 +164,7 @@ impl Client {
             self.shared.closing.send_replace(true);
             let _ = ended.recv_timeout(CLOSE_TIMEOUT);
         }
-        self.shared.transfers.wait(CLOSE_TIMEOUT);
+        self.shared.transfers.wait(CLEAN_TIMEOUT);
     }
 }
 

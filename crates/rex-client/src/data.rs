@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::{FutureExt, SinkExt, StreamExt};
+use tokio::sync::watch;
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 
 use crate::ids::*;
-use crate::shared::Shared;
+use crate::shared::{Link, Shared};
 use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
 use crate::terminal::{frames, ticket};
 use crate::{Error, Result};
@@ -23,10 +24,24 @@ const LARGEST: usize = 4 * PART;
 
 pub(crate) struct Data {
     pub socket: Socket,
-    /// A quiet connection gets a ping this often. After a few without an answer, it is lost.
+    /// A quiet connection gets a ping this often. After a few without an answer, it is lost,
+    /// unless `control` says that the server is only slow.
     pub ping_every: Duration,
+    /// `None`: a silence is enough.
+    pub control: Option<Links>,
     next_ping: Instant,
     unanswered: u32,
+}
+
+/// The control connection. It counts as changed once it is not the one of the start any more.
+pub(crate) type Links = watch::Receiver<Option<Link>>;
+
+/// Whether the server is still there. It has its own time limits, and only answers a ping when its
+/// disk or a program took what came before.
+pub(crate) fn is_there(control: &Option<Links>) -> bool {
+    control
+        .as_ref()
+        .is_some_and(|links| matches!(links.has_changed(), Ok(false)))
 }
 
 #[derive(Debug, PartialEq)]
@@ -39,17 +54,19 @@ pub(crate) enum Received {
 }
 
 impl Data {
-    pub fn new(socket: Socket, ping_every: Duration) -> Self {
+    pub fn new(socket: Socket, ping_every: Duration, control: Option<Links>) -> Self {
         Data {
             socket,
             ping_every,
+            control,
             next_ping: Instant::now() + ping_every,
             unanswered: 0,
         }
     }
 
-    /// Finds a lost connection sooner, or later.
-    pub fn set_ping_every(&mut self, ping_every: Duration) {
+    /// For what must not go on in a silence, whatever its reason.
+    pub fn be_strict(&mut self, ping_every: Duration) {
+        self.control = None;
         self.ping_every = ping_every;
         self.next_ping = Instant::now() + ping_every;
     }
@@ -75,6 +92,7 @@ impl Data {
     }
 
     async fn greet(shared: &Shared, hello: Vec<u8>, protocol: &'static str) -> Result<Data> {
+        let control = shared.link.subscribe();
         let limits = WebSocketConfig::default()
             .max_message_size(Some(LARGEST))
             .max_frame_size(Some(LARGEST));
@@ -86,7 +104,7 @@ impl Data {
             return Err(Error::ConnectionLost);
         };
         match frames::parse_reply(&frame) {
-            Some(frames::Reply::Welcome { .. }) => Ok(Data::new(socket, PING_EVERY)),
+            Some(frames::Reply::Welcome { .. }) => Ok(Data::new(socket, PING_EVERY, Some(control))),
             Some(frames::Reply::Rejected(reason)) => {
                 Err(Error::Stopped(format!("it refused the stream ({reason})")))
             }
@@ -145,19 +163,25 @@ impl Data {
     async fn ping(&mut self) -> Result<()> {
         self.unanswered += 1;
         self.next_ping = Instant::now() + self.ping_every;
-        if self.unanswered > MAX_SILENCE || !self.write(Message::Ping(Bytes::new())).await? {
+        let is_lost = self.unanswered > MAX_SILENCE && !is_there(&self.control);
+        if is_lost || !self.write(Message::Ping(Bytes::new())).await? {
             return Err(Error::ConnectionLost);
         }
         Ok(())
     }
 
-    /// Returns false when the connection is closed. A server that has no room for all this time
-    /// is lost too.
+    /// Returns false when the connection is closed. One that has no room for all this time is lost
+    /// too, unless the server is only slow.
     async fn write(&mut self, message: Message) -> Result<bool> {
         let patience = self.ping_every * (MAX_SILENCE + 1);
-        let sent = timeout(patience, self.socket.send(message)).await;
-        sent.map(|sent| sent.is_ok())
-            .map_err(|_| Error::ConnectionLost)
+        let mut sending = self.socket.send(message);
+        loop {
+            match timeout(patience, &mut sending).await {
+                Ok(sent) => return Ok(sent.is_ok()),
+                Err(_) if is_there(&self.control) => {}
+                Err(_) => return Err(Error::ConnectionLost),
+            }
+        }
     }
 }
 
@@ -203,7 +227,7 @@ pub(crate) mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let client = WebSocketStream::from_raw_socket(ours, Role::Client, None).await;
         let server = WebSocketStream::from_raw_socket(theirs, Role::Server, None).await;
-        (Data::new(client, ping_every), server)
+        (Data::new(client, ping_every, None), server)
     }
 
     const OFTEN: Duration = Duration::from_millis(20);
@@ -219,6 +243,29 @@ pub(crate) mod tests {
         };
         let ended: Result<()> = timeout(SOON, sending).await.unwrap();
         assert_eq!(ended, Err(Error::ConnectionLost));
+    }
+
+    #[tokio::test]
+    async fn a_slow_server_is_not_lost_while_its_control_connection_is_there() {
+        for says_all in [false, true] {
+            let (mut data, _slow) = pair(OFTEN).await;
+            let (link, control) = watch::channel(None);
+            data.control = Some(control);
+            let copy = async {
+                // Until there is no room, or only a small file.
+                if !says_all {
+                    loop {
+                        data.send(vec![0; PART].into()).await?;
+                    }
+                }
+                data.finish().await
+            };
+            tokio::pin!(copy);
+            assert!(timeout(OFTEN * 20, &mut copy).await.is_err(), "{says_all}");
+            link.send_replace(None);
+            let ended = timeout(SOON, copy).await.unwrap();
+            assert_eq!(ended, Err(Error::ConnectionLost));
+        }
     }
 
     #[tokio::test]

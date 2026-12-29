@@ -1,41 +1,34 @@
 //! One connection through the tunnel.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use bytes::{BufMut, Bytes, BytesMut};
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::watch;
 use tokio::time::{Instant, interval_at, timeout};
 use tokio_tungstenite::tungstenite::Message;
 
 use super::local::Stream;
 use crate::data::{self, Data, PART, Received};
-use crate::shared::Link;
 use crate::socket::MAX_SILENCE;
 use crate::{Error, Result};
-
-/// The control connection, as it was when this one began.
-pub(super) type Links = watch::Receiver<Option<Link>>;
 
 /// Carries bytes both ways until both sides have no more to say. Each direction waits for its
 /// own reader, so one that is full does not stop the other.
 ///
 /// When it fails, or is dropped, both sides see a broken connection, and not a normal end: what
 /// was cut must not look complete.
-pub(super) async fn relay(data: Data, stream: Stream, links: Links) -> Result<()> {
+pub(super) async fn relay(data: Data, stream: Stream) -> Result<()> {
     match stream {
         Stream::Tcp(mut stream) => {
             // Until the end, closing it is a reset.
             stream.set_zero_linger()?;
-            let ended = carry(data, &mut stream, links).await?;
+            let ended = carry(data, &mut stream).await?;
             if ended == Ended::Whole {
                 let linger = rustix::net::sockopt::set_socket_linger(&stream, None);
                 linger.map_err(std::io::Error::from)?;
             }
             Ok(())
         }
-        Stream::Unix(mut stream) => carry(data, &mut stream, links).await.map(|_| ()),
+        Stream::Unix(mut stream) => carry(data, &mut stream).await.map(|_| ()),
     }
 }
 
@@ -46,16 +39,10 @@ enum Ended {
     ProgramLeft,
 }
 
-async fn carry<S: AsyncRead + AsyncWrite + Unpin>(
-    data: Data,
-    stream: &mut S,
-    links: Links,
-) -> Result<Ended> {
-    let ping_every = data.ping_every;
+async fn carry<S: AsyncRead + AsyncWrite + Unpin>(data: Data, stream: &mut S) -> Result<Ended> {
+    let (ping_every, control) = (data.ping_every, data.control);
     let (mut to_server, mut from_server) = data.socket.split();
     let (mut reader, mut writer) = tokio::io::split(stream);
-    // The server takes no more for now, so it cannot answer a ping.
-    let is_full = AtomicBool::new(false);
     // Ends only when the program left.
     let up = async {
         let mut buffer = BytesMut::new();
@@ -75,10 +62,7 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin>(
                 }
                 _ = pings.tick() => Message::Ping(Bytes::new()),
             };
-            is_full.store(true, Ordering::Relaxed);
-            let sent = to_server.send(message).await;
-            is_full.store(false, Ordering::Relaxed);
-            if sent.is_err() {
+            if to_server.send(message).await.is_err() {
                 // The other direction knows why the server left.
                 std::future::pending::<()>().await;
             }
@@ -90,11 +74,9 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin>(
         loop {
             let Ok(message) = timeout(ping_every, from_server.next()).await else {
                 silence += 1;
-                // The program at the other end can take all its time to read. The server is still
-                // there as long as its control connection is.
-                let may_wait =
-                    is_full.load(Ordering::Relaxed) && matches!(links.has_changed(), Ok(false));
-                if silence > MAX_SILENCE && !may_wait {
+                // The program at the other end can take all its time to read, and the pings wait
+                // behind what it did not take.
+                if silence > MAX_SILENCE && !data::is_there(&control) {
                     return Err(Some(Error::ConnectionLost));
                 }
                 continue;
@@ -130,9 +112,11 @@ mod tests {
     use std::time::Duration;
 
     use tokio::io::DuplexStream;
+    use tokio::sync::watch;
 
     use super::*;
     use crate::data::tests::pair;
+    use crate::shared::Link;
     use crate::socket::Socket;
 
     const OFTEN: Duration = Duration::from_millis(20);
@@ -147,11 +131,12 @@ mod tests {
     }
 
     async fn start() -> Test {
-        let (data, server) = pair(OFTEN).await;
+        let (mut data, server) = pair(OFTEN).await;
         let (program, mut stream) = tokio::io::duplex(PART);
-        let (links, follow) = watch::channel(None);
+        let (links, control) = watch::channel(None);
+        data.control = Some(control);
         let relay = tokio::spawn(async move {
-            let ended = carry(data, &mut stream, follow).await;
+            let ended = carry(data, &mut stream).await;
             ended.map(|ended| ended == Ended::Whole)
         });
         Test {
@@ -165,6 +150,7 @@ mod tests {
     #[tokio::test]
     async fn a_quiet_connection_lives_as_long_as_the_server_answers() {
         let mut test = start().await;
+        test.links.send_replace(None);
         let answering = timeout(OFTEN * 10, async {
             while test.server.next().await.is_some() {}
         });

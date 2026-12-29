@@ -192,9 +192,8 @@ impl Running {
     fn dial(&mut self, stream: Stream) {
         let helper = self.helper.clone();
         self.connections.spawn(async move {
-            let links = helper.shared.link.subscribe();
             let data = open(&helper, &new_connection()?).await?;
-            relay(data, stream, links).await
+            relay(data, stream).await
         });
         self.count(Ok(()));
     }
@@ -217,10 +216,9 @@ impl Running {
         }
         let (helper, target) = (self.helper.clone(), target.clone());
         self.connections.spawn(async move {
-            let links = helper.shared.link.subscribe();
             let (data, stream) = tokio::join!(open(&helper, &asked.data), local::connect(&target));
             // Without a target, dropping the stream tells the one who connected.
-            relay(data?, stream?, links).await
+            relay(data?, stream?).await
         });
         self.count(Ok(()));
     }
