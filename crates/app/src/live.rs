@@ -72,6 +72,13 @@ impl<'a> TestApp<'a> {
         self.cx.run_until_parked();
     }
 
+    pub fn rest_for(&mut self, time: Duration) {
+        let end = Instant::now() + time;
+        while Instant::now() < end {
+            self.settle();
+        }
+    }
+
     /// Long enough for the server to have answered everything.
     pub fn rest(&mut self) {
         for _ in 0..60 {

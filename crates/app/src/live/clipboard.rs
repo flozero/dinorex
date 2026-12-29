@@ -19,11 +19,9 @@ fn say_yes(script: &str, cx: &mut TestAppContext) -> (String, Option<String>) {
     window
         .update(app.cx, |_, window, _| window.activate_window())
         .unwrap();
-    app.rest();
-    // The question comes one second after the start, and Enter counts a moment later.
-    std::thread::sleep(Duration::from_millis(1000));
-    app.rest();
-    std::thread::sleep(Duration::from_millis(600));
+    // The question comes one second after the start, and Enter counts a moment later. The app works
+    // meanwhile: it looks at once for the program that asks.
+    app.rest_for(Duration::from_millis(2000));
     app.key(0, "enter");
     app.rest();
     let written = std::fs::read_to_string(&answer).unwrap_or_default();
