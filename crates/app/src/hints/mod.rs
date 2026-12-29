@@ -210,11 +210,11 @@ impl Workspace {
 /// The key that goes to this tab, when these are its modifiers.
 fn tab_key(index: i64, mods: Mods, cx: &App) -> Option<SharedString> {
     let call = Call::from("client.tab.goto").with("index", index);
-    let keys = keymap::get(cx).keymap().keys_of(&call)?;
-    match keys {
+    let mut keys = keymap::get(cx).keymap().keys_of(&call);
+    keys.find_map(|keys| match keys {
         [key] if key.mods == mods && mods != Mods::default() => Some(key.name.readable().into()),
         _ => None,
-    }
+    })
 }
 
 fn is_escape(binding: &Binding, pressed: usize) -> bool {

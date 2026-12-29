@@ -120,25 +120,25 @@ impl Keymap {
         self.bindings.iter().filter(is_on)
     }
 
-    /// The keys to show for an action. A key that a higher layer uses for something else does not
-    /// count.
+    /// The keys to show for an action.
     pub fn shortcut(&self, call: &Call) -> Option<String> {
-        self.keys_of(call).map(readable)
+        self.keys_of(call).next().map(readable)
     }
 
-    pub fn keys_of(&self, call: &Call) -> Option<&[Key]> {
+    /// The keys of an action, the main ones first. A key that a higher layer uses for something
+    /// else does not count.
+    pub fn keys_of(&self, call: &Call) -> impl Iterator<Item = &[Key]> {
         let is_hidden = |binding: &Binding| {
             let above = self.bindings.iter().take_while(|other| *other != binding);
             let mut above = above.filter(|other| other.mode.is_none());
             above
                 .any(|other| other.source != binding.source && are_same(&other.keys, &binding.keys))
         };
-        let mut bindings = self.bindings.iter();
-        let found = bindings.find(|binding| {
+        let found = self.bindings.iter().filter(move |binding| {
             let is_it = binding.action == *call.name && binding.args == call.args;
             is_it && binding.mode.is_none() && !is_hidden(binding)
         });
-        Some(&found?.keys)
+        found.map(|binding| binding.keys.as_slice())
     }
 }
 

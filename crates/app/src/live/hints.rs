@@ -123,7 +123,10 @@ fn a_mode_shows_its_name_and_its_keys(cx: &mut TestAppContext) {
 #[gpui::test]
 #[ignore = "needs the rex command"]
 fn the_tabs_show_their_shortcuts(cx: &mut TestAppContext) {
-    let init = "rex.bind('ctrl+shift+2', 'pane.zoom')";
+    let init = "
+        rex.bind('ctrl+shift+2', 'pane.zoom')
+        rex.bind('ctrl+b>1', 'client.tab.goto', { index = 1 })
+    ";
     let mut test = Keyboard::start(init, 3, cx);
     let held = Modifiers::control_shift();
     let shown = |keys: [Option<&str>; 3]| keys.map(|key| key.map(str::to_owned)).to_vec();

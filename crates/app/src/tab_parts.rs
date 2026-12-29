@@ -94,7 +94,12 @@ pub fn shown_shortcut(
     let target = if keys.is_some() { 1. } else { 0. };
     let policy = Motion::Shortcut.transition(Settings::get(cx).animation);
     let shown = transition(id, target, policy, window, cx);
-    Some(keycap(keys?, cx).opacity(shown).into_any_element())
+    Some(
+        keycap(keys?, cx)
+            .mr(px(6.))
+            .opacity(shown)
+            .into_any_element(),
+    )
 }
 
 pub fn close_button(id: ElementId, size: Pixels, color: Hsla, cx: &App) -> Stateful<Div> {
