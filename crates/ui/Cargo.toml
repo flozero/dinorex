@@ -9,6 +9,9 @@ publish.workspace = true
 anyhow = "1"
 gpui.workspace = true
 gpui-base.workspace = true
+nucleo-matcher = "0.3"
+unicode-segmentation = "1"
 
 [dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
 gpui_platform.workspace = true
