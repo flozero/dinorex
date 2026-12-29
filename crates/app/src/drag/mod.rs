@@ -25,7 +25,8 @@ use crate::reorder;
 use crate::workspace::Workspace;
 use dinorex_ui::Tile;
 use gpui::{
-    App, AppContext, Context, Entity, Global, Pixels, Point, SharedString, Task, WeakEntity, Window,
+    App, AppContext, Bounds, Context, Entity, Global, Pixels, Point, SharedString, Task,
+    WeakEntity, Window,
 };
 use rex_client::{BlockId, SessionId, WindowId};
 use std::time::Duration;
@@ -103,6 +104,8 @@ struct Held {
     /// The tab under the pointer, and the one that opens soon.
     over: Option<WindowId>,
     opening: Option<(WindowId, Task<()>)>,
+    /// Where the chip is in the last frame.
+    drawn: Option<Bounds<Pixels>>,
     /// The compositor carries it.
     out: bool,
 }
@@ -156,6 +159,7 @@ impl Drag {
             target: None,
             over: None,
             opening: None,
+            drawn: None,
             out: false,
         });
         cx.notify();

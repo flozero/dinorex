@@ -94,10 +94,10 @@ fn follow(event: &MouseMoveEvent, window: &mut Window, cx: &mut App) {
     if held.out || inside || held.from != id || !matches!(held.phase, Phase::Carried) {
         return;
     }
-    let size = chip::size_of(&held.load.chip, window, cx);
-    let last = chip::place(size, event.position, content_bounds(window));
+    // The first move can be out already, before anything is drawn.
+    let Some(drawn) = held.drawn else { return };
     let radius = Metrics::get(cx).tab_height / 2.;
-    let picture = window.drag_picture(last, radius, chip::FROM_POINTER);
+    let picture = window.drag_picture(drawn, radius, chip::FROM_POINTER);
     let picture =
         picture.inspect_err(|error| eprintln!("dinorex: a drag without picture: {error}"));
     let out = window.start_window_drag(picture.ok());
@@ -185,7 +185,13 @@ fn chip_view(state: &Entity<Drag>, window: &mut Window, cx: &mut App) -> Option<
             if held.out || over != id {
                 return None;
             }
-            (chip::place(size, at, room), 1.)
+            let place = chip::place(size, at, room);
+            state.update(cx, |drag, _| {
+                if let Some(held) = &mut drag.held {
+                    held.drawn = Some(place);
+                }
+            });
+            (place, 1.)
         }
         Phase::Returning(from) => {
             let (home, is_here) = (held.load.pressed_at, held.from == id);

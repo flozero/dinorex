@@ -52,6 +52,11 @@ impl TerminalView {
         self.paste_from(cx.read_from_primary_async(), None, cx);
     }
 
+    /// Pastes what was dropped here: text, files or an image.
+    pub fn drop_item(&mut self, item: ClipboardItem, cx: &mut Context<Self>) {
+        self.paste_from(Task::ready(Some(item)), None, cx);
+    }
+
     /// Pastes when the other program has given its text. Without one the program gets `key`: it
     /// may know what to do with the clipboard.
     pub(crate) fn paste_from(

@@ -1,11 +1,16 @@
 //! What a release does among the panes.
 
 use super::PaneArea;
+use super::content::PaneContent;
 use crate::drag::{self, Carried, Target, Zone, drop_area, pane_spot};
-use dinorex_ui::{Metrics, Motion, Settings};
-use gpui::{AnyElement, Bounds, Context, Pixels, Point, Size, Window, point, prelude::*};
+use dinorex_ui::{Metrics, Motion, Settings, Theme};
+use gpui::{
+    AnyElement, Bounds, ClipboardEntry, ClipboardItem, Context, Entity, ExternalItem,
+    ExternalPaths, Pixels, Point, Size, Window, div, point, prelude::*,
+};
 use gpui_base::motion::{Presence, transition};
 use rex_client::BlockId;
+use std::rc::Rc;
 
 impl PaneArea {
     /// The panes on screen. A zoomed one is alone.
@@ -17,6 +22,34 @@ impl PaneArea {
             Some(block) => vec![(block.clone(), Bounds::new(Point::default(), target.area))],
             None => target.places.panes.clone(),
         })
+    }
+
+    /// Over a pane: it takes files, text and images from other programs.
+    pub(super) fn drop_target(
+        &self,
+        block: &BlockId,
+        content: &Entity<PaneContent>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (block, content) = (block.clone(), content.clone());
+        let paste = cx.listener(move |this, item: &ClipboardItem, window, cx| {
+            this.focus(&block, window, cx);
+            content.update(cx, |content, cx| content.drop_item(item.clone(), cx));
+        });
+        let paste = Rc::new(paste);
+        let paste_files = paste.clone();
+        let fill = Theme::get(cx).palette.accent.opacity(0.1);
+        div()
+            .id("drop-target")
+            .absolute()
+            .inset_0()
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(fill))
+            .drag_over::<ExternalItem>(move |style, _, _, _| style.bg(fill))
+            .on_drop(move |files: &ExternalPaths, window, cx| {
+                let entries = vec![ClipboardEntry::ExternalPaths(files.clone())];
+                paste_files(&ClipboardItem { entries }, window, cx);
+            })
+            .on_drop(move |dropped: &ExternalItem, window, cx| paste(&dropped.0, window, cx))
     }
 
     /// The part of the area that a release would fill. It glides from one place to the next.

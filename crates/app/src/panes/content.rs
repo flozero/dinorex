@@ -13,7 +13,10 @@ use crate::core::Core;
 use crate::workspace::{Named, Workspace};
 use dinorex_term_view::{Target, TerminalEvent, TerminalView};
 use dinorex_ui::{Notice, NoticeKind};
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Subscription, Window, div, prelude::*};
+use gpui::{
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Subscription, Window, div,
+    prelude::*,
+};
 use rex_client::{BlockId, SessionId, Update};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +79,13 @@ impl PaneContent {
     /// Where the keys go when the pane has the focus.
     pub fn focus_handle(&self, cx: &App) -> Option<FocusHandle> {
         Some(self.terminal.as_ref()?.focus_handle(cx))
+    }
+
+    /// Another program has dropped this on the pane.
+    pub fn drop_item(&self, item: ClipboardItem, cx: &mut Context<Self>) {
+        if let Some(terminal) = &self.terminal {
+            terminal.update(cx, |terminal, cx| terminal.drop_item(item, cx));
+        }
     }
 
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {

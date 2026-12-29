@@ -268,6 +268,7 @@ impl PaneArea {
                 hovered.update(cx, |header, cx| header.set_pane_hovered(*is_hovered, cx))
             })
             .on_mouse_down(MouseButton::Left, self.press(&frame.block, false, cx));
+        let place = place.child(self.drop_target(&state.block, &pane.content, cx));
         let follows = settings_follow_mouse(cx) && !state.focused;
         let block = frame.block.clone();
         Some(
