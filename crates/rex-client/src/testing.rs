@@ -1,0 +1,100 @@
+//! A fake server, for the unit tests.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::Value;
+use tokio::net::UnixListener;
+use tokio::runtime::Handle;
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+use tokio_tungstenite::tungstenite::http::header::SEC_WEBSOCKET_PROTOCOL;
+
+use crate::control;
+use crate::hello::Hello;
+use crate::outbox::Task;
+use crate::shared::{Link, Shared, Update};
+use crate::socket::Socket;
+
+pub const WELCOME: &str = r#"{"type":"welcome","protocol":"rex.control.v1",
+    "limits":{"max_message_bytes":65536}}"#;
+
+/// A socket of our own, removed at the end.
+pub struct Place(pub PathBuf);
+
+impl Place {
+    pub fn new(name: &str) -> (Self, UnixListener) {
+        let name = format!("dinorex-{name}-{}.sock", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let listener = UnixListener::bind(&path).unwrap();
+        (Place(path), listener)
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+pub async fn accept(listener: &UnixListener) -> Socket {
+    let (stream, _) = listener.accept().await.unwrap();
+    let protocol = |request: &Request, mut response: Response| {
+        let protocol = request.headers()[SEC_WEBSOCKET_PROTOCOL].clone();
+        response
+            .headers_mut()
+            .insert(SEC_WEBSOCKET_PROTOCOL, protocol);
+        Ok(response)
+    };
+    tokio_tungstenite::accept_hdr_async(stream, protocol)
+        .await
+        .unwrap()
+}
+
+pub async fn read(socket: &mut Socket) -> Value {
+    let message = socket.next().await.unwrap().unwrap();
+    serde_json::from_str(message.to_text().unwrap()).unwrap()
+}
+
+/// The parts of a client that is not connected.
+pub struct Parts {
+    pub shared: Arc<Shared>,
+    pub updates: mpsc::UnboundedReceiver<Update>,
+    pub tasks: mpsc::UnboundedReceiver<Task>,
+}
+
+pub fn parts(place: &Place) -> Parts {
+    let (update_sender, updates) = mpsc::unbounded_channel();
+    let (outbox, tasks) = mpsc::unbounded_channel();
+    let shared = Shared::new(Handle::current(), place.0.clone(), update_sender, outbox);
+    Parts {
+        shared: Arc::new(shared),
+        updates,
+        tasks,
+    }
+}
+
+/// Connects the client. Returns the server's side.
+pub async fn connect(shared: &Shared, listener: &UnixListener) -> Socket {
+    let hello = Hello {
+        name: "test".into(),
+        version: "0".into(),
+        api_revision: Some(69),
+        token: None,
+    };
+    let server = async {
+        let mut socket = accept(listener).await;
+        read(&mut socket).await;
+        socket.send(Message::text(WELCOME)).await.unwrap();
+        socket
+    };
+    let (client, socket) = tokio::join!(control::connect(&shared.socket, &hello), server);
+    let (control, _, _) = client.unwrap();
+    shared.link.send_replace(Some(Link {
+        control,
+        instance_id: "run:1".into(),
+    }));
+    socket
+}

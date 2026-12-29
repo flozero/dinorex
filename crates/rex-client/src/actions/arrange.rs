@@ -145,8 +145,8 @@ impl Rex {
         }
         let mut op = self.op("session.move", payload);
         op.hold = true;
-        self.shared.act(session, op, |model, _| {
-            model.move_session(session, before);
+        self.shared.act(session, op, |model, id| {
+            model.show_move(id, session, before);
         })
     }
 }

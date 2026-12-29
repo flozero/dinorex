@@ -58,8 +58,10 @@ pub(crate) struct Shared {
     /// Ends the wait before the next attempt to connect.
     pub retry: Notify,
     pub closing: watch::Sender<bool>,
-    /// What we last asked for each terminal, to ask again when the server forgot us.
+    /// What we last asked for each terminal, to ask again on each new connection.
     pub wishes: Mutex<HashMap<BlockId, Wish>>,
+    /// How many copies came, for each kind of event.
+    copies: Mutex<HashMap<String, u64>>,
     next_op: AtomicU64,
 }
 
@@ -89,6 +91,7 @@ impl Shared {
             retry: Notify::new(),
             closing: watch::Sender::new(false),
             wishes: Mutex::default(),
+            copies: Mutex::default(),
             next_op: AtomicU64::new(1),
         }
     }
@@ -105,6 +108,22 @@ impl Shared {
     pub fn update(&self, update: Update) {
         // Nobody reads the updates any more: nothing to tell.
         let _ = self.updates.send(update);
+    }
+
+    /// Notes a new copy. Returns its number.
+    pub fn count_copy(&self, kind: &str) -> u64 {
+        let mut copies = lock(&self.copies);
+        let count = copies.entry(kind.to_owned()).or_default();
+        *count += 1;
+        *count
+    }
+
+    /// Tells the app about a copy that took time to read, unless a newer one came meanwhile.
+    pub fn late_copy(&self, kind: &str, number: u64, update: Update) {
+        let copies = lock(&self.copies);
+        if copies.get(kind) == Some(&number) {
+            self.update(update);
+        }
     }
 
     pub fn changed(&self) {
@@ -132,17 +151,18 @@ impl Shared {
         mut op: Op,
         change: impl FnOnce(&mut Model, OpId),
     ) -> Result<()> {
-        self.link()?;
+        let link = self.link()?;
         op.session = Some(session.clone());
         self.edit(|model| {
             change(model, op.id);
             // Sent under the lock, so requests leave in the order of the changes.
-            self.queue(op)
+            self.queue(link, op)
         })
     }
 
-    /// Sends a request after the ones before it.
-    pub fn queue(&self, op: Op) -> Result<()> {
+    /// Sends a request after the ones before it, if this connection is still there then.
+    pub fn queue(&self, link: Link, mut op: Op) -> Result<()> {
+        op.link = Some(link);
         let task = Task::Send(Box::new(op));
         self.outbox.send(task).map_err(|_| Error::Closed)
     }

@@ -115,8 +115,9 @@ impl Serving {
         }));
         self.backoff.reset();
         if !resumed {
-            ask_again(shared, &self.owned);
+            claim_again(shared, &self.owned);
         }
+        send_wishes(shared);
         set_connection(shared, ConnectionState::Connected);
         Ok((control, events))
     }
@@ -136,9 +137,9 @@ fn owned_blocks(shared: &Shared) -> Vec<(SessionId, BlockId)> {
     owned
 }
 
-/// A restarted server forgets its clients: asks again for the blocks this one owned, and for the
-/// sizes and themes it wanted. `request` leaves alone a block that another device took meanwhile.
-fn ask_again(shared: &Arc<Shared>, owned: &[(SessionId, BlockId)]) {
+/// A restarted server forgets its clients: asks again for the blocks this one owned. `request`
+/// leaves alone a block that another device took meanwhile.
+fn claim_again(shared: &Shared, owned: &[(SessionId, BlockId)]) {
     let Ok(link) = shared.link() else {
         return;
     };
@@ -146,6 +147,11 @@ fn ask_again(shared: &Arc<Shared>, owned: &[(SessionId, BlockId)]) {
         let request = json!({"session_id": session, "block_ids": [block], "mode": "request"});
         let _ = link.control.send("session.own_block", &request);
     }
+}
+
+/// Asks again for the sizes and themes this client wants. The server may have forgotten them, or
+/// the last ones may have been lost with the connection.
+fn send_wishes(shared: &Arc<Shared>) {
     let state = shared.model().state();
     let wishes = lock(&shared.wishes).clone();
     for (block, wish) in wishes {

@@ -193,6 +193,9 @@ Start with `session.bootstrap {event_scope:"session", attach_session_ids:[…], 
 - `idempotency_key` works across a dropped connection: the same key gives the first answer again.
 
 **Undo close** (P): `block.close {undoable_for_secs:30}`, then `client.undo_close`. Reopen the data stream after (D).
+`block_closed` only comes when that time is over; a session closed this way never sends it (D).
+
+**After a reconnect**: the OSC 9;4 progress has an event but no method to read it, so it stays unknown until the next report (P). A call that was lost with the connection is not repeated by the server's resume: ask for sizes and themes again (P).
 
 ## 7. Checklist for a full client
 

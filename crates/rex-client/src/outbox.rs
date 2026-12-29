@@ -13,7 +13,7 @@ use tokio::time::timeout;
 use crate::control::{Answer, CALL_TIMEOUT, Pending};
 use crate::ids::*;
 use crate::model::OpId;
-use crate::shared::{RETRY_TIMEOUT, Shared, Update, lock};
+use crate::shared::{Link, RETRY_TIMEOUT, Shared, Update, lock};
 use crate::view::or_default;
 use crate::{Error, Result};
 
@@ -23,6 +23,8 @@ const CREATE_TIMEOUT: Duration = Duration::from_secs(30);
 /// A request that may have changed the screen already.
 pub(crate) struct Op {
     pub id: OpId,
+    /// The connection it was asked on. Set when it enters the queue.
+    pub link: Option<Link>,
     /// The session whose revision the answer gives.
     pub session: Option<SessionId>,
     pub method: &'static str,
@@ -55,6 +57,7 @@ impl Op {
     pub fn new(id: OpId, method: &'static str, payload: Value) -> Self {
         Op {
             id,
+            link: None,
             session: None,
             method,
             payload,
@@ -80,8 +83,7 @@ pub(crate) async fn run(shared: Arc<Shared>, mut tasks: mpsc::UnboundedReceiver<
             return;
         };
         if fill_ids(&shared, &mut op.payload).await.is_err() {
-            // The app was told that the creation failed: this only follows from it.
-            shared.edit(|model| model.cancel(op.id));
+            forget(&shared, &op);
             continue;
         }
         // Sent here, and not in the task, to keep the order.
@@ -96,14 +98,31 @@ pub(crate) async fn run(shared: Arc<Shared>, mut tasks: mpsc::UnboundedReceiver<
     }
 }
 
+/// Drops a request about something that was not created. The app knows that the creation failed:
+/// this only follows from it. What the request was to create will not come either.
+fn forget(shared: &Shared, op: &Op) {
+    shared.edit(|model| model.cancel(op.id));
+    if let Some(creates) = &op.creates {
+        name_created(shared, creates, None);
+    }
+}
+
 /// A request on its way, and the run of the server that got it.
 struct Sent {
     answer: Pending,
     instance_id: String,
 }
 
+/// Only what creates something may leave on a later connection than its own: typed keys must not
+/// reach a program long after they were typed.
 fn send(shared: &Shared, op: &Op) -> Result<Sent> {
-    let link = shared.link()?;
+    let link = match &op.link {
+        Some(link) if op.creates.is_none() => link.clone(),
+        _ => shared.link()?,
+    };
+    if !link.control.is_open() {
+        return Err(Error::NotConnected);
+    }
     Ok(Sent {
         answer: link.control.send(op.method, &op.payload)?,
         instance_id: link.instance_id,
@@ -215,6 +234,7 @@ fn finish(shared: &Arc<Shared>, mut op: Op, result: Result<Answer>) {
         name_created(shared, creates, Some(&done));
     }
     shared.edit(|model| {
+        model.confirm_move(op.id);
         if let (Some(session), Some(revision)) = (&op.session, done.revision) {
             model.confirm(op.id, session, revision);
         }
@@ -277,6 +297,8 @@ impl Latest {
                 if fill_ids(&shared, &mut op.payload).await.is_ok() {
                     let result = shared.call(op.method, &op.payload).await;
                     finish(&shared, op, result);
+                } else {
+                    forget(&shared, &op);
                 }
                 next = shared.latest.next(&key);
             }
@@ -294,19 +316,4 @@ impl Latest {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn finds_ids_but_not_typed_text() {
-        let mut payload = json!({
-            "block_id": "pending:1",
-            "block_ids": ["pending:2", "block:3"],
-            "event": {"type": "paste", "payload": {"text": "pending:4", "x_id": "pending:5"}},
-        });
-        let ids = ids_in(payload.as_object_mut().unwrap());
-        assert_eq!(ids, ["pending:1", "pending:2", "block:3"]);
-    }
-}
+mod tests;

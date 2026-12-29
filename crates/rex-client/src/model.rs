@@ -4,7 +4,8 @@
 //! What the app sees is the view with the changes applied on top. A change goes away when a view
 //! with its revision arrives, or when the server refuses it.
 
-use std::collections::HashMap;
+use std::borrow::Borrow;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -24,7 +25,10 @@ pub(crate) type OpId = u64;
 
 #[derive(Default)]
 pub(crate) struct Model {
+    /// In the order of the server.
     sessions: Vec<Entry>,
+    /// The moves of sessions the server has not answered, oldest first.
+    moves: Vec<Move>,
     blocks: HashMap<BlockId, Tracked>,
     pub names: Names,
     state: Arc<State>,
@@ -47,6 +51,34 @@ struct Entry {
     stale: bool,
     /// Being closed by this client.
     closing: Option<OpId>,
+}
+
+struct Move {
+    op: OpId,
+    session: SessionId,
+    before: Option<SessionId>,
+}
+
+impl Move {
+    fn apply<T: Borrow<Entry>>(&self, sessions: &mut Vec<T>) {
+        move_before(sessions, &self.session, self.before.as_ref());
+    }
+}
+
+/// Moves a session just before another one, or to the end.
+fn move_before<T: Borrow<Entry>>(
+    sessions: &mut Vec<T>,
+    id: &SessionId,
+    before: Option<&SessionId>,
+) {
+    let place =
+        |sessions: &[T], id: &SessionId| sessions.iter().position(|entry| entry.borrow().id == *id);
+    let Some(from) = place(sessions, id) else {
+        return;
+    };
+    let entry = sessions.remove(from);
+    let to = before.and_then(|before| place(sessions, before));
+    sessions.insert(to.unwrap_or(sessions.len()), entry);
 }
 
 struct Pending {
@@ -117,8 +149,12 @@ impl Model {
 
     /// Makes the state again from the parts. True when it changed.
     pub fn publish(&mut self) -> bool {
+        let mut entries: Vec<&Entry> = self.sessions.iter().collect();
+        for change in &self.moves {
+            change.apply(&mut entries);
+        }
         let mut sessions = Vec::new();
-        for entry in &self.sessions {
+        for entry in entries {
             if entry.closing.is_none() {
                 sessions.extend(entry.shown.clone());
             }
@@ -174,6 +210,10 @@ impl Model {
         for tracked in self.blocks.values_mut() {
             tracked.reconnected();
         }
+        let blocks: Vec<BlockId> = self.blocks.keys().cloned().collect();
+        for block in &blocks {
+            self.publish_block(block);
+        }
         self.state_mut().server = Some(Arc::new(server));
     }
 
@@ -183,6 +223,7 @@ impl Model {
             entry.pending.retain(|pending| pending.change.creates());
             entry.rebuild();
         }
+        self.moves.clear();
         self.publish();
     }
 
@@ -207,18 +248,25 @@ impl Model {
         }
     }
 
-    /// Puts the session just before another one, or at the end.
+    /// The server moved a session just before another one, or to the end.
     pub fn move_session(&mut self, id: &SessionId, before: Option<&SessionId>) {
-        let Some(from) = self.sessions.iter().position(|entry| entry.id == *id) else {
-            return;
-        };
-        let entry = self.sessions.remove(from);
-        let to = self
-            .sessions
-            .iter()
-            .position(|other| Some(&other.id) == before);
-        self.sessions
-            .insert(to.unwrap_or(self.sessions.len()), entry);
+        move_before(&mut self.sessions, id, before);
+    }
+
+    /// Shows a move the server has not made yet.
+    pub fn show_move(&mut self, op: OpId, session: &SessionId, before: Option<&SessionId>) {
+        self.moves.push(Move {
+            op,
+            session: session.clone(),
+            before: before.cloned(),
+        });
+    }
+
+    /// The server accepted the request: if it was a move, it is made.
+    pub fn confirm_move(&mut self, op: OpId) {
+        if let Some(at) = self.moves.iter().position(|change| change.op == op) {
+            self.moves.remove(at).apply(&mut self.sessions);
+        }
     }
 
     /// Hides a session while the server closes it.
@@ -257,6 +305,7 @@ impl Model {
     pub fn view_failed(&mut self, id: &SessionId) {
         if let Some(entry) = self.entry(id) {
             entry.refreshing = false;
+            entry.stale = true;
         }
     }
 
@@ -311,6 +360,7 @@ impl Model {
 
     /// The server refused the request, or a newer one replaced it: its changes go away.
     pub fn cancel(&mut self, op: OpId) {
+        self.moves.retain(|change| change.op != op);
         for entry in &mut self.sessions {
             if entry.closing == Some(op) {
                 entry.closing = None;
@@ -371,6 +421,15 @@ impl Model {
         let status = Arc::new(tracked.status.clone());
         self.state_mut().blocks.insert(block.clone(), status);
         true
+    }
+
+    /// Forgets the blocks that closed while the client was not connected.
+    pub fn keep_shown_blocks(&mut self) {
+        let views = self.sessions.iter().filter_map(|entry| entry.base.as_ref());
+        let shown: HashSet<&BlockId> = views.flat_map(Session::blocks).map(|b| &b.id).collect();
+        self.blocks.retain(|block, _| shown.contains(block));
+        let state = Arc::make_mut(&mut self.state);
+        state.blocks.retain(|block, _| shown.contains(block));
     }
 
     pub fn remove_block(&mut self, block: &BlockId) {

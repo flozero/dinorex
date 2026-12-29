@@ -364,3 +364,92 @@ fn a_session_being_closed_is_hidden_until_the_server_refuses() {
     test.model.cancel(1);
     assert_eq!(test.shown().id, session);
 }
+
+/// Three sessions, `1` to `3`, each with one block of its own.
+fn three_sessions() -> Model {
+    let mut model = Model::default();
+    connect(&mut model, &["1", "2", "3"]);
+    model
+}
+
+fn connect(model: &mut Model, sessions: &[&str]) {
+    let infos = sessions.iter().map(|id| SessionInfo {
+        session_id: SessionId::new(id),
+        label: String::new(),
+    });
+    let server = Server {
+        client_id: ClientId::new("client:1"),
+        host_id: None,
+        instance_id: "run:1".into(),
+        api_revision: 69,
+    };
+    model.connected(server, infos.collect());
+    for id in sessions {
+        let mut view = view(1, &[&format!("block:{id}")], "z");
+        view.id = SessionId::new(id);
+        model.set_view(view);
+    }
+    model.keep_shown_blocks();
+    model.publish();
+}
+
+fn order(model: &mut Model) -> String {
+    model.publish();
+    let state = model.state();
+    state.sessions.iter().map(|it| it.id.to_string()).collect()
+}
+
+#[test]
+fn a_refused_session_move_goes_back() {
+    let mut model = three_sessions();
+    let id = SessionId::new;
+    model.show_move(1, &id("3"), Some(&id("1")));
+    model.show_move(2, &id("3"), Some(&id("2")));
+    assert_eq!(order(&mut model), "132");
+    model.cancel(1);
+    assert_eq!(order(&mut model), "132");
+    model.cancel(2);
+    assert_eq!(order(&mut model), "123");
+}
+
+#[test]
+fn an_accepted_session_move_stays() {
+    let mut model = three_sessions();
+    let id = SessionId::new;
+    model.show_move(1, &id("3"), Some(&id("1")));
+    model.confirm_move(1);
+    assert_eq!(order(&mut model), "312");
+    // The server's event for the same move, then one of another client.
+    model.move_session(&id("3"), Some(&id("1")));
+    assert_eq!(order(&mut model), "312");
+    model.move_session(&id("3"), None);
+    assert_eq!(order(&mut model), "123");
+}
+
+#[test]
+fn a_failed_read_of_a_view_is_tried_again() {
+    let mut test = Test::new(view(3, &["a"], "a"));
+    let session = test.session.clone();
+    test.model.view_changed(&session, None);
+    assert!(test.model.start_refresh(&session));
+    test.model.view_failed(&session);
+    assert!(test.model.start_refresh(&session));
+}
+
+#[test]
+fn a_new_connection_forgets_what_ended_during_the_cut() {
+    let mut model = three_sessions();
+    let progress = json!({"state": "set", "progress": 42});
+    let title = json!({"title": "mine"});
+    for name in ["block:1", "block:2"] {
+        model.status_event(&block(name), "progress_report", 1, &progress);
+        model.status_event(&block(name), "title_changed", 2, &title);
+    }
+    model.disconnected();
+    assert_eq!(model.state().blocks.len(), 2);
+    connect(&mut model, &["1", "3"]);
+    let state = model.state();
+    assert_eq!(state.blocks.len(), 1);
+    let status = &state.blocks[&block("block:1")];
+    assert_eq!((status.title.as_str(), &status.progress), ("mine", &None));
+}

@@ -23,7 +23,7 @@ use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};
 use crate::{Error, Result};
 
 const BLOCK_CLOSED: u16 = 4000;
-/// Failures in a row, without a byte in between, before the stream gives up. A lost connection
+/// Failures in a row, without a byte in between, that are tried again. A lost connection
 /// is not a failure: it is tried again for as long as it takes.
 const MAX_FAILURES: u32 = 6;
 
@@ -35,14 +35,10 @@ pub(super) async fn run(shared: Arc<Shared>, session: SessionId, block: BlockId,
         session,
         block,
         place: None,
-        failures: Backoff::default(),
+        waits: Backoff::default(),
+        failures: 0,
     };
-    let end = tokio::select! {
-        end = stream.read(&output) => end,
-        // The reader left while there was no connection to close.
-        _ = output.closed() => return,
-    };
-    if let End::Finished(error) = end {
+    if let End::Finished(error) = stream.read(&output).await {
         let _ = output.send(TerminalOutput::Ended(error)).await;
     }
 }
@@ -53,7 +49,10 @@ struct Stream {
     block: BlockId,
     /// Where the stream is. `None`: it must start over.
     place: Option<Place>,
-    failures: Backoff,
+    /// The time between two attempts, whatever ended the last one.
+    waits: Backoff,
+    /// How many times in a row the server was there and the stream did not work.
+    failures: u32,
 }
 
 struct Place {
@@ -80,10 +79,15 @@ enum Stop {
 
 impl Stream {
     async fn read(&mut self, output: &Output) -> End {
+        let shared = self.shared.clone();
         let mut told = false;
         loop {
             let resuming = self.place.is_some();
-            let stop = match self.open().await {
+            let opened = tokio::select! {
+                opened = self.open() => opened,
+                end = over(&shared, output) => return end,
+            };
+            let stop = match opened {
                 Ok(socket) => {
                     if resuming && output.send(TerminalOutput::Resumed).await.is_err() {
                         return End::ReaderLeft;
@@ -96,22 +100,34 @@ impl Stream {
                 Err(error) if is_final(&error) => Stop::End(End::Finished(Some(error))),
                 Err(error) => Stop::StartOver(error),
             };
-            match stop {
-                Stop::End(end) => return end,
-                Stop::Lost => {}
-                Stop::StartOver(error) => {
-                    self.place = None;
-                    // A refused resume is normal after a long cut, or a new server.
-                    if !resuming && self.failures.attempts() >= MAX_FAILURES {
-                        return End::Finished(Some(error));
-                    }
-                }
+            if let Some(end) = self.stopped(stop, resuming) {
+                return end;
             }
             if !told && output.send(TerminalOutput::Reconnecting).await.is_err() {
                 return End::ReaderLeft;
             }
             told = true;
-            sleep(self.failures.next()).await;
+            tokio::select! {
+                _ = sleep(self.waits.next()) => {}
+                end = over(&shared, output) => return end,
+            }
+        }
+    }
+
+    /// Prepares the next attempt, or says how the stream ends.
+    fn stopped(&mut self, stop: Stop, resuming: bool) -> Option<End> {
+        match stop {
+            Stop::End(end) => Some(end),
+            Stop::Lost => None,
+            Stop::StartOver(error) => {
+                self.place = None;
+                // A refused resume is normal after a long cut, or a new server.
+                if resuming {
+                    return None;
+                }
+                self.failures += 1;
+                (self.failures > MAX_FAILURES).then_some(End::Finished(Some(error)))
+            }
         }
     }
 
@@ -177,9 +193,9 @@ impl Stream {
         loop {
             let message = tokio::select! {
                 message = timeout(PING_EVERY, socket.next()) => message,
-                _ = output.closed() => {
+                end = over(&self.shared, output) => {
                     leave(socket).await;
-                    return Stop::End(End::ReaderLeft);
+                    return Stop::End(end);
                 }
             };
             let Ok(message) = message else {
@@ -208,7 +224,8 @@ impl Stream {
     async fn receive(&mut self, data: Bytes, output: &Output) -> Option<Stop> {
         let place = self.place.as_mut()?;
         place.received += data.len() as u64;
-        self.failures.reset();
+        self.waits.reset();
+        self.failures = 0;
         let mut parts = Vec::new();
         if let Err(error) = place.decoder.push(data, &mut parts) {
             return Some(Stop::End(End::Finished(Some(error))));
@@ -219,6 +236,15 @@ impl Stream {
             }
         }
         None
+    }
+}
+
+/// Waits until nobody needs the stream any more.
+async fn over(shared: &Shared, output: &Output) -> End {
+    let mut closing = shared.closing.subscribe();
+    tokio::select! {
+        _ = output.closed() => End::ReaderLeft,
+        _ = closing.wait_for(|closing| *closing) => End::Finished(Some(Error::Closed)),
     }
 }
 
@@ -256,43 +282,4 @@ fn is_final(error: &Error) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn close(code: u16) -> Stop {
-        closed(Some(CloseFrame {
-            code: code.into(),
-            reason: Default::default(),
-        }))
-    }
-
-    #[test]
-    fn a_closed_block_ends_the_stream() {
-        assert!(matches!(close(4000), Stop::End(End::Finished(None))));
-    }
-
-    #[test]
-    fn a_stopping_server_leaves_the_stream_to_resume() {
-        assert!(matches!(close(1001), Stop::Lost));
-        assert!(matches!(closed(None), Stop::Lost));
-    }
-
-    #[test]
-    fn other_closes_need_a_new_ticket() {
-        assert!(matches!(close(1013), Stop::StartOver(_)));
-        assert!(matches!(close(4006), Stop::StartOver(_)));
-    }
-
-    #[test]
-    fn a_missing_block_is_final_but_a_conflict_is_not() {
-        let server = |code: &str| Error::Server {
-            method: "data.connect".into(),
-            code: code.into(),
-            status: 404,
-            message: String::new(),
-        };
-        assert!(is_final(&server("not_found")));
-        // Not attached to the session yet.
-        assert!(!is_final(&server("conflict")));
-    }
-}
+mod tests;
