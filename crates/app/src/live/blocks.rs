@@ -273,3 +273,35 @@ fn the_actions_of_a_block_are_for_its_type(cx: &mut TestAppContext) {
     test.app.rest();
     assert!(Path::new(&home).join(".secreta").exists());
 }
+
+/// Another client can put them in a tab. The pane is there, says why it is empty, and closes.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn blocks_without_a_window_can_be_shown_and_closed(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let options = [
+        ("com.superlogical.fs.fs", json!({})),
+        (
+            "com.superlogical.tunnel.dial",
+            json!({ "host": "localhost", "port": 9 }),
+        ),
+        ("com.superlogical.tunnel.listen", json!({ "port": 0 })),
+        ("com.superlogical.audio.microphone", json!({})),
+        ("com.superlogical.audio.speaker", json!({})),
+    ];
+    for (flavor, options) in options {
+        let mut spec = BlockSpec::new(flavor);
+        spec.options = options.as_object().unwrap().clone();
+        test.rex.new_window(&test.session, &spec, true).unwrap();
+        test.app.rest_for(Duration::from_secs(1));
+        let block = test
+            .app
+            .workspace(0, |workspace, _, cx| workspace.current_block(cx).unwrap());
+        assert_eq!(block.flavor, flavor);
+        test.press("alt-a x enter");
+        test.press("ctrl-alt-w");
+        test.app.animate(0);
+    }
+    test.press("o k");
+    assert_eq!(test.text(), "ok");
+}

@@ -1,12 +1,12 @@
 //! What covers a terminal without its output: a quiet word while it opens, then an error with a
 //! button to try again.
 
-use dinorex_term::{CursorDefaults, Status, Terminal};
+use dinorex_term::{Status, Terminal};
 use dinorex_ui::{Settings, TextRole, Theme, Typography, working};
 use gpui::{AnyElement, Context, IntoElement, Task, Window, div, prelude::*, px};
 
 use crate::prompt::{button, card};
-use crate::view::TerminalView;
+use crate::view::{TerminalView, cursor_defaults};
 
 #[derive(Default)]
 pub struct Opening {
@@ -115,7 +115,7 @@ impl TerminalView {
 
     /// Opens the stream again. The server sends the whole screen.
     pub(crate) fn retry(&mut self, cx: &mut Context<Self>) {
-        let defaults = CursorDefaults::default();
+        let defaults = cursor_defaults(cx);
         match Terminal::open(&self.rex, &self.session, &self.block, defaults) {
             Ok(terminal) => {
                 self.opening = Opening::default();

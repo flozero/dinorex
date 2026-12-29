@@ -51,6 +51,8 @@ pub struct Run {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Style {
     pub foreground: RgbColor,
+    /// For bold text in one of the first eight colors: the bright one. The drawing decides.
+    pub bright: Option<RgbColor>,
     /// `None`: the background of the terminal.
     pub background: Option<RgbColor>,
     pub bold: bool,
@@ -68,6 +70,7 @@ impl Style {
     fn plain(foreground: RgbColor) -> Self {
         Style {
             foreground,
+            bright: None,
             background: None,
             bold: false,
             italic: false,
@@ -237,6 +240,12 @@ fn resolve_style(cell: &CellIteration, colors: &Colors) -> Result<(Style, bool)>
         background = Some(foreground);
         foreground = below;
     }
+    let bright = match style.fg_color {
+        StyleColor::Palette(index) if style.bold && !style.inverse && index.0 < 8 => {
+            Some(colors.palette[usize::from(index.0) + 8])
+        }
+        _ => None,
+    };
     let underline_color = match style.underline_color {
         StyleColor::None => None,
         StyleColor::Palette(index) => Some(colors.palette[usize::from(index.0)]),
@@ -244,6 +253,7 @@ fn resolve_style(cell: &CellIteration, colors: &Colors) -> Result<(Style, bool)>
     };
     let resolved = Style {
         foreground,
+        bright,
         background,
         bold: style.bold,
         italic: style.italic,

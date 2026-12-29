@@ -35,7 +35,7 @@ mod windows;
 mod workspace;
 
 use crate::core::Core;
-use dinorex_ui::{Assets, Settings};
+use dinorex_ui::{Assets, Settings, force_settings};
 use gpui::{App, AsyncApp};
 use instance::{Instance, Launches};
 use options::Options;
@@ -63,16 +63,19 @@ fn start(options: Options, launches: Launches) {
     app.run(move |cx| {
         let remembered = Memory::load();
         let defaults = Settings::default();
-        let place = remembered.tabs.as_deref().and_then(options::placement);
         let settings = Settings {
-            color_scheme: options.color_scheme,
-            toolbar_placement: options.tabs.or(place).unwrap_or_default(),
             sidebar_width: remembered
                 .sidebar_width
                 .map_or(defaults.sidebar_width, gpui::px),
             ..defaults
         };
         dinorex_ui::init(settings, cx);
+        dinorex_ui::follow_user_files(cx);
+        remembered.keep_tabs_place(cx);
+        force_settings(cx, |settings| {
+            settings.color_scheme = options.color_scheme.unwrap_or(settings.color_scheme);
+            settings.toolbar_placement = options.tabs.unwrap_or(settings.toolbar_placement);
+        });
         dinorex_term_view::init(cx);
         let server = rex_client::Options {
             same_computer: !options.remote,

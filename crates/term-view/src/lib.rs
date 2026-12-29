@@ -76,8 +76,10 @@ mod drawing;
 mod files;
 mod find_bar;
 mod font_size;
+mod fonts;
 mod grid;
 mod images;
+mod ink;
 mod input;
 mod keys;
 mod leader;
@@ -90,6 +92,7 @@ mod prompt;
 mod row;
 mod runnable;
 mod scroll;
+mod selection;
 mod shape;
 mod sprite;
 #[cfg(test)]

@@ -6,11 +6,11 @@ use gpui::{Context, Task};
 
 use crate::view::TerminalView;
 
-const HALF: Duration = Duration::from_millis(600);
-
 #[derive(Default)]
 pub struct Blink {
     hidden: bool,
+    /// How long the cursor is shown, then hidden.
+    half: Duration,
     timer: Option<Task<()>>,
 }
 
@@ -19,11 +19,14 @@ impl Blink {
         !self.hidden
     }
 
-    /// Starts or stops with what is on screen.
-    pub fn set_needed(&mut self, needed: bool, cx: &mut Context<TerminalView>) {
-        if !needed {
+    /// Starts or stops with what is on screen. `half` is `None` when nothing blinks.
+    pub fn set_needed(&mut self, half: Option<Duration>, cx: &mut Context<TerminalView>) {
+        let Some(half) = half else {
             *self = Self::default();
-        } else if self.timer.is_none() {
+            return;
+        };
+        if self.timer.is_none() || self.half != half {
+            self.half = half;
             self.start(cx);
         }
     }
@@ -37,9 +40,10 @@ impl Blink {
 
     fn start(&mut self, cx: &mut Context<TerminalView>) {
         self.hidden = false;
+        let half = self.half;
         self.timer = Some(cx.spawn(async move |view, cx| {
             loop {
-                cx.background_executor().timer(HALF).await;
+                cx.background_executor().timer(half).await;
                 let alive = view.update(cx, |view, cx| {
                     view.blink.hidden = !view.blink.hidden;
                     cx.notify();

@@ -1,9 +1,9 @@
 //! Opens one terminal of a Rex server in a window.
 //!
-//! `terminal SOCKET [--light] [--inactive] [--stats] [--block SESSION BLOCK | -- program args…]`
+//! `terminal SOCKET [--light] [--inactive] [--stats] [--files] [--block SESSION BLOCK | -- program args…]`
 //!
 //! Without a block, it creates a session with the program, or with a shell. `--stats` prints how
-//! long drawings take, once a second.
+//! long drawings take, once a second. `--files` follows the settings and the themes of the user.
 //!
 //! Ctrl+Shift+F finds, Alt+G and Ctrl+Shift+G go to the next match, Ctrl+Shift+Up and Down to the
 //! next prompt, and Ctrl+Shift+M is copy mode.
@@ -40,6 +40,7 @@ struct Args {
     light: bool,
     inactive: bool,
     stats: bool,
+    files: bool,
     block: Option<(SessionId, BlockId)>,
     command: Vec<String>,
 }
@@ -55,6 +56,7 @@ fn parse() -> Option<Args> {
             "--light" => args.light = true,
             "--inactive" => args.inactive = true,
             "--stats" => args.stats = true,
+            "--files" => args.files = true,
             "--block" => {
                 let session = SessionId::new(&words.next()?);
                 args.block = Some((session, BlockId::new(&words.next()?)));
@@ -69,7 +71,7 @@ fn parse() -> Option<Args> {
 fn main() {
     let Some(args) = parse() else {
         eprintln!(
-            "usage: terminal SOCKET [--light] [--inactive] [--stats] [--block SESSION BLOCK | -- program args…]"
+            "usage: terminal SOCKET [--light] [--inactive] [--stats] [--files] [--block SESSION BLOCK | -- program args…]"
         );
         exit(2);
     };
@@ -84,6 +86,9 @@ fn main() {
             ..Default::default()
         };
         dinorex_ui::init(settings, cx);
+        if args.files {
+            dinorex_ui::follow_user_files(cx);
+        }
         dinorex_term_view::init(cx);
         dinorex_term_view::bind(cx);
         cx.bind_keys([

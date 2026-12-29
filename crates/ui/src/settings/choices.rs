@@ -1,0 +1,201 @@
+//! The settings with a fixed list of answers.
+//!
+//! Each answer has a name for the file and for scripts, and a label for the user:
+//!
+//! ```ignore
+//! choices! {
+//!     /// What it is about.
+//!     pub enum Density {
+//!         #[default]
+//!         Comfortable = "comfortable", "Comfortable";
+//!         Compact = "compact", "Compact";
+//!     }
+//! }
+//! ```
+
+use super::value::{Choice, Stored};
+use serde_json::Value;
+
+macro_rules! choices {
+    ($(
+        $(#[$about:meta])*
+        pub enum $kind:ident {
+            $($(#[$note:meta])* $variant:ident = $name:literal, $label:literal;)+
+        }
+    )+) => {$(
+        $(#[$about])*
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub enum $kind {
+            $($(#[$note])* $variant,)+
+        }
+
+        impl $kind {
+            pub const CHOICES: &[Choice] = &[$(Choice { name: $name, label: $label },)+];
+
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name,)+
+                }
+            }
+        }
+
+        impl Stored for $kind {
+            fn read(value: &Value) -> Option<Self> {
+                match value.as_str()? {
+                    $($name => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+
+            fn write(&self) -> Value {
+                self.name().into()
+            }
+        }
+    )+};
+}
+
+choices! {
+    pub enum ColorScheme {
+        /// Follows the system.
+        #[default]
+        Auto = "auto", "Automatic";
+        Light = "light", "Light";
+        Dark = "dark", "Dark";
+    }
+
+    pub enum InterfaceStyle {
+        /// Edges that catch the light.
+        #[default]
+        Glass = "glass", "Glass";
+        /// Flat, without them.
+        Classic = "classic", "Classic";
+    }
+
+    pub enum Density {
+        #[default]
+        Comfortable = "comfortable", "Comfortable";
+        Compact = "compact", "Compact";
+    }
+
+    pub enum AnimationStyle {
+        #[default]
+        Snappy = "snappy", "Snappy";
+        /// A spring that goes a little too far and comes back.
+        Natural = "natural", "Natural";
+        Off = "off", "Off";
+    }
+
+    pub enum ToolbarPlacement {
+        #[default]
+        Above = "above", "Above";
+        Below = "below", "Below";
+        Left = "left", "Left";
+        Right = "right", "Right";
+    }
+
+    pub enum HighlightAnimation {
+        #[default]
+        Fade = "fade", "Fade";
+        Move = "move", "Move";
+        Off = "off", "Off";
+    }
+
+    pub enum ConfirmClose {
+        Never = "never", "Never";
+        /// Asks while a program is working, waiting or just finished.
+        #[default]
+        Automatic = "automatic", "Automatic";
+        Always = "always", "Always";
+    }
+
+    pub enum LastTab {
+        #[default]
+        CloseSession = "close_session", "Close the session";
+        KeepSession = "keep_session", "Keep the session";
+    }
+
+    /// Where notices show in the window.
+    pub enum NoticePosition {
+        TopLeft = "top_left", "Top left";
+        TopCenter = "top_center", "Top center";
+        TopRight = "top_right", "Top right";
+        BottomLeft = "bottom_left", "Bottom left";
+        BottomCenter = "bottom_center", "Bottom center";
+        #[default]
+        BottomRight = "bottom_right", "Bottom right";
+    }
+
+    /// Which of the bold and italic text of programs is drawn that way.
+    pub enum FontStyles {
+        #[default]
+        Both = "both", "Bold and italic";
+        BoldOnly = "bold_only", "Only bold";
+        ItalicOnly = "italic_only", "Only italic";
+        Neither = "neither", "Neither";
+    }
+
+    /// When bold text takes the bright version of its color.
+    pub enum BoldBright {
+        #[default]
+        Off = "off", "Never";
+        Always = "always", "Always";
+        LightThemes = "light_themes", "In light themes";
+        DarkThemes = "dark_themes", "In dark themes";
+    }
+
+    pub enum CursorBlink {
+        Off = "off", "Off";
+        Slow = "slow", "Slow";
+        #[default]
+        Normal = "normal", "Normal";
+        Fast = "fast", "Fast";
+        /// As long as the interval of the settings.
+        Custom = "custom", "Custom";
+    }
+
+    pub enum CursorStyle {
+        #[default]
+        Block = "block", "Block";
+        Bar = "bar", "Bar";
+        Underline = "underline", "Underline";
+    }
+
+    /// Where a color of the selection comes from.
+    pub enum SelectionColor {
+        #[default]
+        Theme = "theme", "Theme";
+        CellForeground = "cell_foreground", "Text color";
+        CellBackground = "cell_background", "Background color";
+    }
+}
+
+impl FontStyles {
+    pub fn bold(self) -> bool {
+        matches!(self, Self::Both | Self::BoldOnly)
+    }
+
+    pub fn italic(self) -> bool {
+        matches!(self, Self::Both | Self::ItalicOnly)
+    }
+}
+
+impl NoticePosition {
+    /// The corner or edge, from (0, 0) at the top left to (1, 1) at the bottom right.
+    pub fn anchor(self) -> (f32, f32) {
+        match self {
+            Self::TopLeft => (0., 0.),
+            Self::TopCenter => (0.5, 0.),
+            Self::TopRight => (1., 0.),
+            Self::BottomLeft => (0., 1.),
+            Self::BottomCenter => (0.5, 1.),
+            Self::BottomRight => (1., 1.),
+        }
+    }
+}
+
+impl ToolbarPlacement {
+    /// Whether the tabs are in a sidebar.
+    pub fn is_sidebar(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+}

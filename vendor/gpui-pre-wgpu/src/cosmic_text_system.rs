@@ -78,6 +78,8 @@ struct LoadedFont {
     font: Arc<CosmicTextFont>,
     empty_color_glyphs: HashMap<(u16, u32), bool>,
     features: CosmicFontFeatures,
+    // DINOREX: the axes of a variable font.
+    variations: Vec<(swash::Tag, f32)>,
     is_known_emoji_font: bool,
     color_fallback_alias: Option<FontId>,
     foreground_glyphs: HashMap<(u32, u32), bool>,
@@ -522,6 +524,7 @@ impl CosmicTextSystemState {
                 font,
                 empty_color_glyphs: HashMap::default(),
                 features: cosmic_features.clone(),
+                variations: font_variations(features),
                 is_known_emoji_font: check_is_known_emoji_font(&postscript_name),
                 color_fallback_alias: None,
                 foreground_glyphs: HashMap::default(),
@@ -672,6 +675,7 @@ impl CosmicTextSystemState {
             .builder(font_ref)
             .size(pixel_size * params.scale_factor)
             .hint(true)
+            .variations(loaded_font.variations.iter().copied())
             .build();
 
         let sources: &[Source] = if params.is_emoji {
@@ -730,6 +734,7 @@ impl CosmicTextSystemState {
                 font,
                 empty_color_glyphs: HashMap::default(),
                 features: CosmicFontFeatures::new(),
+                variations: Vec::new(),
                 is_known_emoji_font: check_is_known_emoji_font(&face.post_script_name),
                 color_fallback_alias: None,
                 foreground_glyphs: HashMap::default(),
@@ -1579,6 +1584,9 @@ fn charmap_covers(loaded_fonts: &[LoadedFont], id: FontId, ch: char) -> bool {
 fn cosmic_font_features(features: &FontFeatures) -> Result<CosmicFontFeatures> {
     let mut result = CosmicFontFeatures::new();
     for feature in features.0.iter() {
+        if feature.0.starts_with('@') {
+            continue;
+        }
         let name_bytes: [u8; 4] = feature
             .0
             .as_bytes()
@@ -1590,6 +1598,16 @@ fn cosmic_font_features(features: &FontFeatures) -> Result<CosmicFontFeatures> {
         result.set(tag, feature.1);
     }
     Ok(result)
+}
+
+// DINOREX: `FontFeatures` also carries the axes of a variable font, such as `@wght`. The value is
+// the bits of an `f32`.
+fn font_variations(features: &FontFeatures) -> Vec<(swash::Tag, f32)> {
+    let axis = |(name, value): &(String, u32)| {
+        let name: [u8; 4] = name.strip_prefix('@')?.as_bytes().try_into().ok()?;
+        Some((swash::tag_from_bytes(&name), f32::from_bits(*value)))
+    };
+    features.0.iter().filter_map(axis).collect()
 }
 
 #[cfg(feature = "font-kit")]

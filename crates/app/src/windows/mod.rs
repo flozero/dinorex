@@ -7,7 +7,6 @@ pub use memory::{Memory, WindowMemory};
 
 use crate::core::Core;
 use crate::drag::drag;
-use crate::options::placement_name;
 use crate::palette::recent_paths;
 use dinorex_ui::Settings;
 use gpui::{AnyWindowHandle, App, BorrowAppContext, Entity, Global, Window, WindowId};
@@ -168,7 +167,6 @@ pub fn shows_session(session: &rex_client::SessionId, cx: &App) -> bool {
 /// Saves what the next run needs, when it has changed.
 pub fn save(cx: &mut App) {
     let settings = Settings::get(cx);
-    let tabs = placement_name(settings.toolbar_placement).to_owned();
     let sidebar_width = settings.sidebar_width.into();
     let recent_paths = recent_paths::get(cx).to_vec();
     cx.update_global(|windows: &mut Windows, _| {
@@ -181,7 +179,7 @@ pub fn save(cx: &mut App) {
         }
         let memory = Memory {
             windows: restored,
-            tabs: Some(tabs),
+            tabs: None,
             sidebar_width: Some(sidebar_width),
             recent_paths,
         };

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use dinorex_term::ScrollTo;
+use dinorex_ui::Settings;
 use futures::channel::oneshot;
 use futures::future::select;
 use gpui::{AppContext, ClipboardItem, Context, Keystroke, Pixels, Point, Task, Window};
@@ -28,22 +29,34 @@ impl TerminalView {
             };
             let _ = view.update(cx, |view, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
-                view.copied = Some(Instant::now());
-                cx.notify();
+                view.flash_copy(cx);
             });
         })
         .detach();
     }
 
-    /// The end of a selection with the mouse: a middle click pastes it anywhere.
-    pub(crate) fn copy_to_primary(&self, cx: &mut Context<Self>) {
+    /// The end of a selection with the mouse: a middle click pastes it anywhere, and the settings
+    /// can put it in the clipboard too.
+    pub(crate) fn copy_selected(&self, cx: &mut Context<Self>) {
         let text = self.terminal.selected_text();
-        cx.spawn(async move |_, cx| {
-            if let Some(text) = text.await {
-                cx.update(|cx| cx.write_to_primary(ClipboardItem::new_string(text)));
+        let to_clipboard = Settings::get(cx).copy_on_selection;
+        cx.spawn(async move |view, cx| {
+            let Some(text) = text.await else {
+                return;
+            };
+            cx.update(|cx| cx.write_to_primary(ClipboardItem::new_string(text.clone())));
+            if to_clipboard {
+                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+                let _ = view.update(cx, |view, cx| view.flash_copy(cx));
             }
         })
         .detach();
+    }
+
+    /// Shows for a moment what was copied.
+    fn flash_copy(&mut self, cx: &mut Context<Self>) {
+        self.copied = Settings::get(cx).copy_animation.then(Instant::now);
+        cx.notify();
     }
 
     pub(crate) fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {

@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dinorex_term::{CursorDefaults, Frame, ScrollTo, Status, Terminal, Toward};
-use dinorex_ui::{TerminalColors, Theme};
+use dinorex_term::{CursorDefaults, CursorShape, Frame, ScrollTo, Status, Terminal, Toward};
+use dinorex_ui::{CursorStyle, Settings, TerminalColors, Theme};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyContext,
     ParentElement, Pixels, Point, Render, Styled, Subscription, Task, Window, canvas, div,
@@ -22,8 +22,10 @@ use crate::drag_out::DragOut;
 use crate::files::ServerFiles;
 use crate::find_bar::FindBar;
 use crate::font_size;
+use crate::fonts::Fonts;
 use crate::grid::{Grid, Padding};
 use crate::images::ImageCache;
+use crate::ink::Ink;
 use crate::leader::{leader, set_leader};
 use crate::links::Links;
 use crate::mouse::Mouse;
@@ -103,6 +105,7 @@ pub struct TerminalView {
     /// When we last asked for the block.
     claimed: Option<Instant>,
 
+    cursor_defaults: CursorDefaults,
     pub(crate) blink: Blink,
     pub(crate) glide: Glide,
     pub(crate) scrollbar: Scrollbar,
@@ -152,7 +155,7 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut App,
     ) -> rex_client::Result<Entity<Self>> {
-        let terminal = Terminal::open(rex, session, block, CursorDefaults::default())?;
+        let terminal = Terminal::open(rex, session, block, cursor_defaults(cx))?;
         Ok(cx.new(|cx| Self::new(terminal, rex, session, block, window, cx)))
     }
 
@@ -187,8 +190,9 @@ impl TerminalView {
             cx.observe_global::<Theme>(|view, cx| {
                 view.send_theme(cx);
                 view.rows.clear();
-                cx.notify();
+                view.follow_settings(cx);
             }),
+            cx.observe_global::<Settings>(Self::follow_settings),
             Self::follow_font_size(cx),
         ];
         let mut view = TerminalView {
@@ -211,6 +215,7 @@ impl TerminalView {
             font_change: 0.0,
             told_focus: false,
             claimed: None,
+            cursor_defaults: cursor_defaults(cx),
             blink: Blink::default(),
             glide: Glide::default(),
             scrollbar: Scrollbar::default(),
@@ -235,6 +240,7 @@ impl TerminalView {
             _subscriptions: subscriptions,
         };
         view.wait_for_output(cx);
+        view.follow_settings(cx);
         view
     }
 
@@ -275,7 +281,7 @@ impl TerminalView {
             self.wait_for_output(cx);
         } else {
             self.let_go();
-            self.blink.set_needed(false, cx);
+            self.blink.set_needed(None, cx);
             self.glide.stop();
             self.images.clear(window);
         }
@@ -390,6 +396,21 @@ impl TerminalView {
 
 /// Size, colors and ownership.
 impl TerminalView {
+    /// Takes what is new in the settings: fonts, colors of text, cursor. The drawing reads the
+    /// others each time.
+    fn follow_settings(&mut self, cx: &mut Context<Self>) {
+        let settings = Settings::get(cx);
+        self.rows.set_ink(Ink::new(settings, Theme::get(cx)));
+        let fonts = Fonts::new(settings, cx.text_system());
+        self.shaper.take_if(|shaper| *shaper.fonts() != fonts);
+        let cursor = cursor_defaults(cx);
+        if self.cursor_defaults != cursor {
+            self.cursor_defaults = cursor;
+            self.terminal.set_cursor_defaults(cursor);
+        }
+        cx.notify();
+    }
+
     /// Makes the block follow the size and the colors of this window.
     pub(crate) fn claim(&mut self, cx: &mut Context<Self>) {
         set_leader(&self.block, cx.weak_entity(), cx);
@@ -425,7 +446,7 @@ impl TerminalView {
 
     fn send_theme(&self, cx: &App) {
         let theme = Theme::get(cx);
-        let theme = server_theme(&theme.terminal, theme.dark);
+        let theme = server_theme(&theme.terminal, theme.is_terminal_dark());
         let sent = self.rex.set_theme(&self.session, &self.block, &theme);
         report(sent, "set the colors");
     }
@@ -535,15 +556,32 @@ fn follow_frames(terminal: &Terminal, cx: &Context<TerminalView>) -> Task<()> {
     })
 }
 
+/// The cursor of programs that do not ask for one.
+pub(crate) fn cursor_defaults(cx: &App) -> CursorDefaults {
+    let settings = Settings::get(cx);
+    CursorDefaults {
+        shape: Some(cursor_shape(settings.cursor_style)),
+        blinking: Some(settings.blink_interval().is_some()),
+    }
+}
+
+pub(crate) fn cursor_shape(style: CursorStyle) -> CursorShape {
+    match style {
+        CursorStyle::Block => CursorShape::Block,
+        CursorStyle::Bar => CursorShape::Bar,
+        CursorStyle::Underline => CursorShape::Underline,
+    }
+}
+
 fn server_theme(colors: &TerminalColors, dark: bool) -> rex_client::Theme {
     let hex = |color: u32| format!("{color:06X}");
-    let palette = colors.ansi.iter().enumerate();
+    let palette = (0..=u8::MAX).filter_map(|index| Some((index, colors.numbered(index)?)));
     rex_client::Theme {
         foreground: hex(colors.foreground),
         background: hex(colors.background),
         cursor: hex(colors.cursor),
         palette: palette
-            .map(|(index, color)| format!("{index}={}", hex(*color)))
+            .map(|(index, color)| format!("{index}={}", hex(color)))
             .collect(),
         scheme: if dark { "dark" } else { "light" }.to_string(),
     }

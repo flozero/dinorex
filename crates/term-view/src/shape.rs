@@ -4,19 +4,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use dinorex_term::{Cell, Row, Style};
-use dinorex_ui::ICON_FONT;
-use gpui::{
-    Font, FontFallbacks, FontId, GlyphId, Pixels, ShapedLine, SharedString, TextRun,
-    WindowTextSystem, px,
-};
+use gpui::{FontId, GlyphId, Pixels, ShapedLine, SharedString, TextRun, WindowTextSystem, px};
 
 use crate::cell::CellMetrics;
+use crate::fonts::Fonts;
 use crate::sprite::Shape;
 
 /// The file of `ICON_FONT`.
 pub const ICONS: &[u8] = include_bytes!("../assets/symbols-nerd-font/SymbolsNerdFont-Regular.ttf");
-/// Where the characters come from that the font of the user does not have.
-const FALLBACKS: [&str; 3] = ["JetBrains Mono", ICON_FONT, "Noto Color Emoji"];
 /// More words than a few full screens. Above it, start again.
 const MOST_WORDS: usize = 20_000;
 
@@ -54,7 +49,7 @@ struct WordKey {
 }
 
 pub struct Shaper {
-    family: SharedString,
+    fonts: Fonts,
     font_size: Pixels,
     pub metrics: CellMetrics,
     main: FontId,
@@ -65,16 +60,11 @@ pub struct Shaper {
 }
 
 impl Shaper {
-    pub fn new(
-        family: SharedString,
-        font_size: Pixels,
-        scale: f32,
-        text: &WindowTextSystem,
-    ) -> Self {
-        let main = text.resolve_font(&font(&family, false, false));
+    pub fn new(fonts: Fonts, font_size: Pixels, scale: f32, text: &WindowTextSystem) -> Self {
+        let main = text.resolve_font(fonts.of(false, false));
         Shaper {
-            metrics: CellMetrics::new(text, main, font_size, scale),
-            family,
+            metrics: CellMetrics::new(text, main, font_size, scale, fonts.spacing),
+            fonts,
             font_size,
             main,
             icons: ttf_parser::Face::parse(ICONS, 0).ok(),
@@ -84,8 +74,12 @@ impl Shaper {
         }
     }
 
-    pub fn fits(&self, family: &SharedString, font_size: Pixels, scale: f32) -> bool {
-        self.family == *family && self.font_size == font_size && self.metrics.scale == scale
+    pub fn fits(&self, font_size: Pixels, scale: f32) -> bool {
+        self.font_size == font_size && self.metrics.scale == scale
+    }
+
+    pub fn fonts(&self) -> &Fonts {
+        &self.fonts
     }
 
     /// The shape of a character that we draw ourselves. `None` if it comes from a font.
@@ -180,7 +174,7 @@ impl Shaper {
     fn line(&self, content: &str, style: &Style, text: &WindowTextSystem) -> ShapedLine {
         let run = TextRun {
             len: content.len(),
-            font: font(&self.family, style.bold, style.italic),
+            font: self.fonts.of(style.bold, style.italic).clone(),
             ..Default::default()
         };
         let size = px(self.font_size.as_f32() * self.metrics.scale);
@@ -291,19 +285,6 @@ fn cell_end(row: &Row, index: usize) -> usize {
         Some(next) => next.byte as usize,
         None => row.text.len(),
     }
-}
-
-fn font(family: &SharedString, bold: bool, italic: bool) -> Font {
-    let fallbacks = FALLBACKS.map(str::to_string).to_vec();
-    let mut font = gpui::font(family.clone());
-    font.fallbacks = Some(FontFallbacks::from_fonts(fallbacks));
-    if bold {
-        font = font.bold();
-    }
-    if italic {
-        font = font.italic();
-    }
-    font
 }
 
 /// The private characters that icon fonts use.

@@ -47,6 +47,7 @@ svg_set! { Icon in "icons" {
     ChevronDown => "chevron-down",
     ChevronRight => "chevron-right",
     ChevronUp => "chevron-up",
+    ChevronsUpDown => "chevrons-up-down",
     ClearText => "circle-x",
     Clock => "clock",
     Close => "x",

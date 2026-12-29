@@ -1,32 +1,8 @@
-//! The colors of the interface, for dark and light.
+//! The color of each part of the window.
 
-use crate::{ColorScheme, Settings, TerminalColors};
-use gpui::{App, Global, Hsla, WindowAppearance, black, hsla, rgb, transparent_black, white};
-
-/// The colors a theme chooses.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Palette {
-    /// Window background.
-    pub canvas: Hsla,
-    /// Window background while another window is active.
-    pub surface_subtle: Hsla,
-    /// Popups and the selected tab.
-    pub surface_raised: Hsla,
-    /// Focused pane and terminal.
-    pub surface: Hsla,
-    pub stroke: Hsla,
-    pub stroke_subtle: Hsla,
-    pub content: Hsla,
-    pub content_secondary: Hsla,
-    pub content_tertiary: Hsla,
-    pub accent: Hsla,
-    pub accent_solid: Hsla,
-    pub accent_on_solid: Hsla,
-    pub danger: Hsla,
-    pub success: Hsla,
-    pub warning: Hsla,
-    pub info: Hsla,
-}
+use super::Palette;
+use crate::color::{hue as hex, mix, most_readable, readable};
+use gpui::{Hsla, black, transparent_black, white};
 
 /// The colors of each part of the window, worked out from the palette.
 #[derive(Clone, Debug, PartialEq)]
@@ -68,6 +44,13 @@ pub struct Surfaces {
     /// The selected row of a popup.
     pub selection: Hsla,
     pub on_selection: Hsla,
+    /// A page of settings: its background, the list of pages beside it, its cards.
+    pub page: Hsla,
+    pub page_side: Hsla,
+    pub page_card: Hsla,
+    pub page_card_edge: Hsla,
+    /// Behind the text of a field.
+    pub page_field: Hsla,
     pub find_bar: Hsla,
     pub find_bar_edge: Hsla,
     /// The match that the find bar is on, and its text.
@@ -87,58 +70,6 @@ pub struct Surfaces {
     pub on_key_mode: Hsla,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Theme {
-    pub dark: bool,
-    pub palette: Palette,
-    pub surfaces: Surfaces,
-    pub terminal: TerminalColors,
-}
-
-impl Global for Theme {}
-
-impl Theme {
-    pub fn get(cx: &App) -> &Self {
-        cx.global::<Self>()
-    }
-
-    pub fn new(settings: &Settings, system: WindowAppearance) -> Self {
-        let dark = match settings.color_scheme {
-            ColorScheme::Light => false,
-            ColorScheme::Dark => true,
-            ColorScheme::Auto => matches!(
-                system,
-                WindowAppearance::Dark | WindowAppearance::VibrantDark
-            ),
-        };
-        let palette = if dark {
-            Palette::dark()
-        } else {
-            Palette::light()
-        };
-        let surfaces = match (dark, settings.tint_with_theme) {
-            (true, true) => Surfaces::dark(&palette),
-            (true, false) => Surfaces::dark_neutral(&palette),
-            (false, _) => Surfaces::light(&palette),
-        };
-        let terminal = if dark {
-            TerminalColors::DARK
-        } else {
-            TerminalColors::LIGHT
-        };
-        Self {
-            dark,
-            palette,
-            surfaces,
-            terminal,
-        }
-    }
-}
-
-fn hex(value: u32) -> Hsla {
-    rgb(value).into()
-}
-
 fn light_line(alpha: f32) -> Hsla {
     white().opacity(alpha)
 }
@@ -147,52 +78,8 @@ fn dark_line(alpha: f32) -> Hsla {
     black().opacity(alpha)
 }
 
-impl Palette {
-    pub fn dark() -> Self {
-        Self {
-            canvas: hex(0x0a0d12),
-            surface_subtle: hex(0x131519),
-            surface_raised: hex(0x1e2023),
-            surface: hex(0x0d1117),
-            stroke: hex(0x424549),
-            stroke_subtle: hex(0x2e3135),
-            content: hex(0xe6edf3),
-            content_secondary: hex(0x82878c),
-            content_tertiary: hex(0x666a6f),
-            accent: hex(0x3485fa),
-            accent_solid: hex(0x2f81f7),
-            accent_on_solid: hex(0x0d1117),
-            danger: hex(0xff7b72),
-            success: hex(0x3fb950),
-            warning: hex(0xd29922),
-            info: hex(0x58a6ff),
-        }
-    }
-
-    pub fn light() -> Self {
-        Self {
-            canvas: hex(0xf9f9f9),
-            surface_subtle: hex(0xeceef2),
-            surface_raised: hex(0xffffff),
-            surface: hex(0xffffff),
-            stroke: hex(0xd1d2d5),
-            stroke_subtle: hex(0xe7e9eb),
-            content: hex(0x1f2328),
-            content_secondary: hex(0x696d71),
-            content_tertiary: hex(0x878a8e),
-            accent: hex(0x0667d8),
-            accent_solid: hex(0x0969da),
-            accent_on_solid: white(),
-            danger: hex(0xcf222e),
-            success: hex(0x116329),
-            warning: hex(0x9d5c00),
-            info: hex(0x0969da),
-        }
-    }
-}
-
 impl Surfaces {
-    fn dark(palette: &Palette) -> Self {
+    pub(super) fn dark(palette: &Palette) -> Self {
         let selection = darkened(palette.accent_solid, 0.78);
         Self {
             text: palette.content,
@@ -223,7 +110,16 @@ impl Surfaces {
             notice: palette.surface_raised,
             notice_edge: palette.stroke,
             selection,
-            on_selection: most_readable(selection, [palette.accent_on_solid, white()]),
+            on_selection: readable(
+                most_readable(selection, [palette.accent_on_solid, white()]),
+                selection,
+                4.5,
+            ),
+            page: palette.surface_subtle,
+            page_side: palette.surface_raised,
+            page_card: palette.surface,
+            page_card_edge: palette.stroke_subtle,
+            page_field: dark_line(0.3),
             find_bar: palette.surface,
             find_bar_edge: light_line(0.2),
             match_current: hex(0xe4dc1c),
@@ -240,7 +136,7 @@ impl Surfaces {
     }
 
     /// Greys of the Mac app when the theme does not tint the window.
-    fn dark_neutral(palette: &Palette) -> Self {
+    pub(super) fn dark_neutral(palette: &Palette) -> Self {
         Self {
             text: hex(0xe7e6e4),
             text_secondary: hex(0xa6a5a2),
@@ -252,10 +148,7 @@ impl Surfaces {
             tab_selected: hex(0x474843),
             tab_selected_border: hex(0x60615c),
             button_active: hex(0x3b3c39),
-            pane: hex(0x0d1116),
             pane_border: hex(0x3a3a3a),
-            // #1c1e1f on the screen, at 70% over the window.
-            pane_inactive: hex(0x16181b),
             pane_inactive_border: hex(0x3a3a3a),
             popup: hex(0x2b2b29),
             popup_field: hex(0x323230),
@@ -266,6 +159,10 @@ impl Surfaces {
             card_edge: hex(0x6a6a68),
             notice: hex(0x212121),
             notice_edge: hex(0x4c4c4c),
+            page: hex(0x363636),
+            page_side: hex(0x464644),
+            page_card: hex(0x323232),
+            page_card_edge: hex(0x535353),
             selection: hex(0x1359bc),
             on_selection: white(),
             hint: hex(0x292d34),
@@ -276,7 +173,7 @@ impl Surfaces {
         }
     }
 
-    fn light(palette: &Palette) -> Self {
+    pub(super) fn light(palette: &Palette) -> Self {
         Self {
             text: palette.content,
             text_secondary: palette.content_secondary,
@@ -307,6 +204,11 @@ impl Surfaces {
             notice_edge: dark_line(0.14),
             selection: palette.accent_solid,
             on_selection: palette.accent_on_solid,
+            page: palette.canvas,
+            page_side: palette.surface_raised,
+            page_card: palette.content.opacity(0.03),
+            page_card_edge: palette.stroke_subtle,
+            page_field: palette.surface_raised,
             find_bar: palette.surface,
             find_bar_edge: dark_line(0.18),
             match_current: hex(0xffe63d),
@@ -321,6 +223,38 @@ impl Surfaces {
             on_key_mode: palette.accent,
         }
     }
+
+    /// Panes on the background of the theme, in a window that keeps its greys.
+    pub(super) fn with_pane(self, background: Hsla) -> Self {
+        Self {
+            pane: background,
+            pane_inactive: mix(background, self.window, 0.3),
+            find_bar: background,
+            ..self
+        }
+    }
+
+    /// Without the edges that catch the light.
+    pub(super) fn flat(self) -> Self {
+        Self {
+            window_rim: transparent_black(),
+            window_rim_top: transparent_black(),
+            tab_selected_border: transparent_black(),
+            pane_border: self.pane_inactive_border,
+            ..self
+        }
+    }
+
+    /// Lets the desktop show behind the window and the panes. Text and edges stay.
+    pub(super) fn transparent(self, part: f32) -> Self {
+        let left = 1. - part.clamp(0., 1.);
+        Self {
+            window: self.window.opacity(left),
+            pane: self.pane.opacity(left),
+            pane_inactive: self.pane_inactive.opacity(left),
+            ..self
+        }
+    }
 }
 
 /// Multiplies the red, green and blue of a color.
@@ -330,77 +264,4 @@ fn darkened(color: Hsla, factor: f32) -> Hsla {
     color.g *= factor;
     color.b *= factor;
     color.into()
-}
-
-fn most_readable(background: Hsla, candidates: [Hsla; 2]) -> Hsla {
-    let [first, second] = candidates;
-    if contrast(background, first) >= contrast(background, second) {
-        first
-    } else {
-        second
-    }
-}
-
-/// WCAG contrast ratio, from 1 to 21.
-fn contrast(a: Hsla, b: Hsla) -> f32 {
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-fn luminance(color: Hsla) -> f32 {
-    let linear = |channel: f32| {
-        if channel <= 0.04045 {
-            channel / 12.92
-        } else {
-            ((channel + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let color = color.to_rgb();
-    0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
-}
-
-/// The shade under popups and windows.
-pub(crate) fn shade(alpha: f32) -> Hsla {
-    hsla(0., 0., 0., alpha)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn theme(settings: Settings, system: WindowAppearance) -> Theme {
-        Theme::new(&settings, system)
-    }
-
-    #[test]
-    fn the_system_decides_only_when_the_setting_is_auto() {
-        assert!(theme(Settings::default(), WindowAppearance::Dark).dark);
-        assert!(!theme(Settings::default(), WindowAppearance::Light).dark);
-        let light = Settings {
-            color_scheme: ColorScheme::Light,
-            ..Default::default()
-        };
-        assert!(!theme(light, WindowAppearance::Dark).dark);
-    }
-
-    #[test]
-    fn text_on_the_selection_is_readable() {
-        for tint_with_theme in [false, true] {
-            for system in [WindowAppearance::Dark, WindowAppearance::Light] {
-                let settings = Settings {
-                    tint_with_theme,
-                    ..Default::default()
-                };
-                let surfaces = theme(settings, system).surfaces;
-                let ratio = contrast(surfaces.selection, surfaces.on_selection);
-                assert!(ratio >= 4.5, "{system:?}, tint {tint_with_theme}: {ratio}");
-            }
-        }
-    }
-
-    #[test]
-    fn contrast_goes_from_1_to_21() {
-        assert!((contrast(black(), white()) - 21.).abs() < 0.01);
-        assert!((contrast(white(), white()) - 1.).abs() < 0.01);
-    }
 }

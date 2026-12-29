@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use dinorex_term::{CharacterSearch, Motion, Selecting, Toward};
-use dinorex_ui::{TextRole, Theme, Typography};
+use dinorex_ui::{Settings, TextRole, Theme, Typography};
 use gpui::{
     AnyElement, ClipboardItem, Context, IntoElement, Keystroke, Task, Window, div, prelude::*, px,
 };
@@ -206,6 +206,9 @@ impl TerminalView {
     fn start_flash(&mut self, cx: &mut Context<Self>) {
         if self.leaving_copy_mode.is_none() {
             return;
+        }
+        if !Settings::get(cx).copy_animation {
+            return self.show_live();
         }
         self.copied = Some(Instant::now());
         cx.notify();

@@ -1,0 +1,409 @@
+//! Every setting of the Mac app that makes sense on Linux, by page and by section.
+//!
+//! The names are the ones of the actions `client.setting.*` of the server, without that prefix.
+//! Where the Mac app has no action, the name is ours. The texts are ours too.
+//!
+//! What only shows a state or opens a page is not here: devices, versions, agents, Tailscale.
+
+mod interface;
+mod other;
+mod terminal;
+
+use super::{Choice, Settings};
+use serde_json::Value;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    General,
+    Interface,
+    Themes,
+    Terminal,
+    Notifications,
+    Integrations,
+    RemoteHosts,
+    QuickTerminal,
+    Developer,
+}
+
+impl Page {
+    pub const ALL: [Self; 9] = [
+        Self::General,
+        Self::Interface,
+        Self::Themes,
+        Self::Terminal,
+        Self::Notifications,
+        Self::Integrations,
+        Self::RemoteHosts,
+        Self::QuickTerminal,
+        Self::Developer,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Interface => "Interface",
+            Self::Themes => "Themes",
+            Self::Terminal => "Terminal",
+            Self::Notifications => "Notifications",
+            Self::Integrations => "Integrations",
+            Self::RemoteHosts => "Remote Hosts",
+            Self::QuickTerminal => "Quick Terminal",
+            Self::Developer => "Developer",
+        }
+    }
+}
+
+/// Settings that are together on a page.
+#[derive(Debug)]
+pub struct Section {
+    pub page: Page,
+    pub title: &'static str,
+    pub settings: &'static [Setting],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Setting {
+    /// In the file and in scripts.
+    pub name: &'static str,
+    pub title: &'static str,
+    /// Empty when the title says it all.
+    pub description: &'static str,
+    /// Other words that find it.
+    pub words: &'static str,
+    /// Its entry in `features/`, without `setting:setting-`. Empty for a setting of ours.
+    pub feature: &'static str,
+    pub control: Control,
+    pub checked: Checked,
+    pub field: Field,
+}
+
+/// What the user changes it with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Control {
+    Switch,
+    Choices(&'static [Choice]),
+    Number(Range),
+    /// A number from 0 to 1, shown as a percentage.
+    Share,
+    Text,
+    /// The name of a font family, or nothing.
+    Font,
+    /// The name of a theme.
+    Theme {
+        dark: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Range {
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+    /// `pt`, `s`, `%`, or nothing. With `%` the value is a part: 0.2 is 20%.
+    pub unit: &'static str,
+}
+
+/// Where the default value comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Checked {
+    /// The Mac app has the same, and this says so.
+    By(&'static str),
+    /// To compare with the Mac app.
+    Guess,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Field {
+    Ready {
+        get: fn(&Settings) -> Value,
+        /// False for a value of another kind.
+        set: fn(&mut Settings, &Value) -> bool,
+    },
+    /// Nothing reads it yet: it comes with this lot. Do not show it.
+    Later(u8),
+}
+
+/// The field of [`Settings`] that a setting changes.
+macro_rules! field {
+    ($field:ident) => {
+        crate::settings::list::Field::Ready {
+            get: |settings| crate::settings::Stored::write(&settings.$field),
+            set: |settings, value| match crate::settings::Stored::read(value) {
+                Some(value) => {
+                    settings.$field = value;
+                    true
+                }
+                None => false,
+            },
+        }
+    };
+}
+use field;
+
+const fn setting(name: &'static str, title: &'static str, control: Control) -> Setting {
+    Setting {
+        name,
+        title,
+        description: "",
+        words: "",
+        feature: "",
+        control,
+        checked: Checked::Guess,
+        field: Field::Later(4),
+    }
+}
+
+const fn switch(name: &'static str, title: &'static str) -> Setting {
+    setting(name, title, Control::Switch)
+}
+
+const fn choices(name: &'static str, title: &'static str, all: &'static [Choice]) -> Setting {
+    setting(name, title, Control::Choices(all))
+}
+
+const fn number(name: &'static str, title: &'static str, range: Range) -> Setting {
+    setting(name, title, Control::Number(range))
+}
+
+const fn range(min: f64, max: f64, step: f64, unit: &'static str) -> Range {
+    Range {
+        min,
+        max,
+        step,
+        unit,
+    }
+}
+
+const fn choice(name: &'static str, label: &'static str) -> Choice {
+    Choice { name, label }
+}
+
+impl Setting {
+    const fn about(mut self, description: &'static str) -> Self {
+        self.description = description;
+        self
+    }
+
+    const fn words(mut self, words: &'static str) -> Self {
+        self.words = words;
+        self
+    }
+
+    const fn feature(mut self, feature: &'static str) -> Self {
+        self.feature = feature;
+        self
+    }
+
+    const fn checked(mut self, by: &'static str) -> Self {
+        self.checked = Checked::By(by);
+        self
+    }
+
+    const fn ready(mut self, field: Field) -> Self {
+        self.field = field;
+        self
+    }
+
+    const fn later(mut self, lot: u8) -> Self {
+        self.field = Field::Later(lot);
+        self
+    }
+
+    /// Whether it does something now. The others must not be shown.
+    pub fn is_ready(&self) -> bool {
+        matches!(self.field, Field::Ready { .. })
+    }
+
+    pub fn default(&self) -> Option<Value> {
+        self.value(&Settings::default())
+    }
+
+    /// `None` for a setting that comes later.
+    pub fn value(&self, settings: &Settings) -> Option<Value> {
+        match self.field {
+            Field::Ready { get, .. } => Some(get(settings)),
+            Field::Later(_) => None,
+        }
+    }
+
+    /// Back to the default value.
+    pub fn reset(&self, settings: &mut Settings) {
+        if let (Field::Ready { set, .. }, Some(default)) = (self.field, self.default()) {
+            set(settings, &default);
+        }
+    }
+
+    /// The error is a sentence for the user. The settings are then as before.
+    pub fn set(&self, settings: &mut Settings, value: &Value) -> Result<(), String> {
+        let Field::Ready { set, .. } = self.field else {
+            return Err(format!("dinorex does not have \"{}\" yet.", self.name));
+        };
+        if self.takes(value) && set(settings, value) {
+            return Ok(());
+        }
+        let wanted = self.control.wanted();
+        Err(format!("\"{}\" must be {wanted}, not {value}.", self.name))
+    }
+
+    fn takes(&self, value: &Value) -> bool {
+        let within = |min: f64, max: f64| {
+            let number = value.as_f64();
+            number.is_some_and(|number| (min..=max).contains(&number))
+        };
+        match self.control {
+            Control::Number(range) => within(range.min, range.max),
+            Control::Share => within(0., 1.),
+            Control::Theme { .. } => !value.as_str().is_none_or(str::is_empty),
+            _ => true,
+        }
+    }
+
+    /// Whether the search finds it. Every word must be somewhere.
+    pub fn matches(&self, search: &str) -> bool {
+        let text = format!("{} {} {}", self.title, self.description, self.words).to_lowercase();
+        let search = search.to_lowercase();
+        search.split_whitespace().all(|word| text.contains(word))
+    }
+}
+
+impl Control {
+    fn wanted(&self) -> String {
+        match self {
+            Self::Switch => "true or false".to_owned(),
+            Self::Choices(choices) => {
+                let names: Vec<_> = choices.iter().map(|choice| choice.name).collect();
+                format!("one of {}", names.join(", "))
+            }
+            Self::Number(range) => format!("a number from {} to {}", range.min, range.max),
+            Self::Share => "a number from 0 to 1".to_owned(),
+            Self::Text => "a text".to_owned(),
+            Self::Font => "the name of a font".to_owned(),
+            Self::Theme { .. } => "the name of a theme".to_owned(),
+        }
+    }
+}
+
+/// In the order of the pages.
+pub fn sections() -> impl Iterator<Item = &'static Section> {
+    let groups = [other::SECTIONS, interface::SECTIONS, terminal::SECTIONS];
+    let on = move |page: Page| {
+        let all = groups.into_iter().flatten();
+        all.filter(move |section| section.page == page)
+    };
+    Page::ALL.into_iter().flat_map(on)
+}
+
+pub fn settings() -> impl Iterator<Item = &'static Setting> {
+    sections().flat_map(|section| section.settings)
+}
+
+pub fn find(name: &str) -> Option<&'static Setting> {
+    settings().find(|setting| setting.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::collections::HashSet;
+
+    #[test]
+    fn a_name_is_there_once() {
+        let mut names = HashSet::new();
+        for setting in settings() {
+            assert!(
+                names.insert(setting.name),
+                "{} is there twice",
+                setting.name
+            );
+        }
+    }
+
+    /// Reading back what was written gives the same, and the default is one of the answers.
+    #[test]
+    fn every_default_is_a_good_value() {
+        for setting in settings().filter(|setting| setting.is_ready()) {
+            let default = setting.default().unwrap();
+            let mut settings = Settings::default();
+            assert_eq!(setting.set(&mut settings, &default), Ok(()));
+            assert_eq!(settings, Settings::default(), "{}", setting.name);
+        }
+    }
+
+    #[test]
+    fn a_wrong_value_is_told_and_changes_nothing() {
+        let mut settings = Settings::default();
+        let mut set = |name: &str, value| find(name).unwrap().set(&mut settings, &value);
+        let error = set("interface.panes.density", json!("huge")).unwrap_err();
+        assert!(error.contains("comfortable, compact"), "{error}");
+        assert!(set("interface.panes.density", json!(3)).is_err());
+        assert!(set("terminal.typography.size", json!(1000)).is_err());
+        assert!(set("interface.inactive_panes.content_opacity", json!(70)).is_err());
+        assert!(set("themes.dark.palette", json!("")).is_err());
+        let later = set("developer.mode.enabled", json!(true)).unwrap_err();
+        assert!(later.contains("yet"), "{later}");
+        assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn the_search_takes_words_in_any_order() {
+        let density = find("interface.panes.density").unwrap();
+        assert!(density.matches("compact pane"));
+        assert!(!density.matches("compact font"));
+    }
+
+    /// Entries of the Mac app without a line here, and why.
+    const NOT_HERE: &[(&str, &str)] = &[
+        ("app-icon-", "their icon"),
+        ("app-version-", "the package manager updates the app"),
+        ("keyboard-option-key", "a key of macOS"),
+        ("window-preserve-width", "the compositor sizes the window"),
+        (
+            "override-window-appearance-background-",
+            "the compositor blurs",
+        ),
+        (
+            "override-window-appearance-use-system",
+            "a material of macOS",
+        ),
+        ("advanced-customization-", "opens a page"),
+        (
+            "experimental-features-advanced-appearance",
+            "transparency is always there",
+        ),
+        ("coding-agents-", "a list of agents"),
+        ("rex-server-", "a state"),
+        ("server-version-", "a state"),
+        ("local-api-", "a state"),
+        ("tailscale-", "the server has it"),
+        ("web-client-origins-", "the server has it"),
+        ("pair", "a list of devices"),
+        ("install-rex-", "opens a page"),
+        ("ssh-ssh-agent-status", "a state"),
+        ("permissions-trusted-links", "a list of links"),
+        ("experimental-features-connect-through", "the server has it"),
+        (
+            "experimental-features-use-superlogical",
+            "the server has it",
+        ),
+    ];
+
+    #[test]
+    fn every_setting_of_the_mac_app_is_here_or_has_a_reason() {
+        let triage = concat!(env!("CARGO_MANIFEST_DIR"), "/../../features/triage.json");
+        let triage: Value = serde_json::from_slice(&std::fs::read(triage).unwrap()).unwrap();
+        let entries = triage.as_object().unwrap().keys();
+        let known: HashSet<&str> = entries
+            .filter_map(|id| id.strip_prefix("setting:setting-"))
+            .collect();
+        let here: HashSet<&str> = settings().map(|setting| setting.feature).collect();
+        for feature in here.iter().filter(|feature| !feature.is_empty()) {
+            assert!(known.contains(feature), "{feature} is not an entry");
+        }
+        for feature in known.difference(&here) {
+            let mut reasons = NOT_HERE.iter();
+            let has_reason = reasons.any(|(start, _)| feature.starts_with(start));
+            assert!(has_reason, "{feature} has no line");
+        }
+    }
+}

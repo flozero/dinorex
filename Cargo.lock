@@ -1438,10 +1438,15 @@ name = "dinorex-ui"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "futures",
  "gpui-base",
  "gpui-pre",
  "gpui-pre-platform",
+ "log",
  "nucleo-matcher",
+ "roxmltree",
+ "rustix",
+ "serde_json",
  "unicode-segmentation",
 ]
 

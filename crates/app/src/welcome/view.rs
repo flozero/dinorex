@@ -251,7 +251,7 @@ fn scheme_drawing(scheme: ColorScheme, cx: &App) -> Div {
             color_scheme,
             ..Settings::get(cx).clone()
         };
-        Theme::new(&settings, WindowAppearance::Light)
+        Theme::new(&settings, WindowAppearance::Light, cx.global())
     };
     let (light, dark) = (theme(ColorScheme::Light), theme(ColorScheme::Dark));
     let place = drawing(light.surfaces.pane).flex();

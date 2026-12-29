@@ -8,21 +8,27 @@ use dinorex_term::{Cursor, CursorShape, Frame};
 use dinorex_ui::{Settings, TerminalColors, Theme};
 use gpui::{
     App, Bounds, Context, CursorStyle, ElementInputHandler, Entity, Hitbox, HitboxBehavior, Hsla,
-    Pixels, TextRun, UnderlineStyle, Window, fill, font, px, rgb,
+    Pixels, TextRun, UnderlineStyle, Window, fill, px, rgb,
 };
 
 use crate::find_bar::FOUND_DIM;
+use crate::fonts::Fonts;
 use crate::grid::{Grid, Padding};
 use crate::mouse;
 use crate::paint::{MatchColors, Preedit, Scene, SceneCursor};
 use crate::row::{self, Dim};
 use crate::scroll;
+use crate::selection::Selection;
 use crate::shape::Shaper;
-use crate::view::TerminalView;
+use crate::view::{TerminalView, cursor_shape};
 
 /// How long the selection stays bright after a copy, and how long it takes to fade.
 pub const FLASH: Duration = Duration::from_millis(180);
 const FLASH_FADE: Duration = Duration::from_millis(800);
+/// Text that blinks, when the cursor does not.
+const TEXT_BLINK: Duration = Duration::from_millis(600);
+/// The corners of a round cursor, in points.
+const CURSOR_RADIUS: Pixels = px(2.0);
 const FLASH_COLOR: u32 = 0x2f7cf6;
 
 pub struct Prepared {
@@ -66,11 +72,12 @@ impl TerminalView {
     }
 
     fn update_shaper(&mut self, window: &Window, cx: &App) {
-        let family = &Settings::get(cx).terminal_font;
         let (size, scale) = (self.font_size(cx), window.scale_factor());
-        let fits = |shaper: &Shaper| shaper.fits(family, size, scale);
+        let fits = |shaper: &Shaper| shaper.fits(size, scale);
         if !self.shaper.as_ref().is_some_and(fits) {
-            let shaper = Shaper::new(family.clone(), size, scale, window.text_system());
+            let text = window.text_system();
+            let fonts = Fonts::new(Settings::get(cx), text);
+            let shaper = Shaper::new(fonts, size, scale, text);
             self.shaper = Some(shaper);
             self.rows.clear();
         }
@@ -98,11 +105,16 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Scene {
-        let colors = Theme::get(cx).terminal;
+        let colors = Theme::get(cx).terminal.clone();
+        let settings = Settings::get(cx);
+        let selection = Selection::new(settings, &colors, &frame);
+        let cursor_line = settings.cursor_thickness;
+        let cursor_radius = settings.cursor_rounded.then_some(CURSOR_RADIUS);
         let text = window.text_system().clone();
         let dim = self.inactive.then(|| dim(cx));
         let color = |value: Hsla| dim.map_or(value, |dim| dim.apply(value));
         self.rows.set_dim(found_dim(&frame, dim, cx).or(dim));
+        self.rows.set_background(frame.colors.background);
         let mut rows = Vec::with_capacity(frame.lines.len());
         if let Some(shaper) = &mut self.shaper {
             for line in &frame.lines {
@@ -118,8 +130,9 @@ impl TerminalView {
             grid,
             images: self.images.textures(&frame, window, cx),
             background: changed.then_some(color(background)),
-            selection: color(hue(colors.selection)),
-            selection_text: color(hue(colors.selection_text)),
+            selection: selection.map(color),
+            cursor_line,
+            cursor_radius,
             flash: self.flash(now),
             matches: match_colors(cx, color),
             cursor: self
@@ -146,7 +159,9 @@ impl TerminalView {
     ) -> Option<SceneCursor> {
         let cursor = frame.cursor?;
         let focused = self.has_keyboard(window);
-        if focused && cursor.blinking && !self.blink.is_on() {
+        let settings = Settings::get(cx);
+        let blinks = cursor.blinking && settings.blink_interval().is_some();
+        if focused && blinks && !self.blink.is_on() {
             return None;
         }
         let palette = &Theme::get(cx).palette;
@@ -163,10 +178,12 @@ impl TerminalView {
             column: cursor.column,
             row: cursor.row,
             wide: cursor.wide,
-            shape: if focused {
-                cursor.shape
-            } else {
+            shape: if !focused {
                 CursorShape::BlockHollow
+            } else if settings.force_cursor_style {
+                cursor_shape(settings.cursor_style)
+            } else {
+                cursor.shape
             },
             color,
             text,
@@ -181,7 +198,9 @@ impl TerminalView {
         let foreground = row::color(frame.colors.foreground);
         let run = TextRun {
             len: self.preedit.len(),
-            font: font(Settings::get(cx).terminal_font.clone()),
+            font: Fonts::new(Settings::get(cx), cx.text_system())
+                .of(false, false)
+                .clone(),
             color: foreground,
             underline: Some(UnderlineStyle {
                 thickness: px(1.0),
@@ -198,11 +217,18 @@ impl TerminalView {
 
     fn update_blink(&mut self, window: &Window, cx: &mut Context<Self>) {
         let frame = &self.frame;
+        let interval = Settings::get(cx).blink_interval();
         let cursor = frame.cursor.is_some_and(|cursor| cursor.blinking);
-        let mut runs = frame.lines.iter().flat_map(|line| &line.row.runs);
-        let needed = window.is_window_active()
-            && (cursor && self.has_keyboard(window) || runs.any(|run| run.style.blink));
-        self.blink.set_needed(needed, cx);
+        let cursor = interval.filter(|_| cursor && self.has_keyboard(window));
+        let text = || {
+            let mut runs = frame.lines.iter().flat_map(|line| &line.row.runs);
+            runs.any(|run| run.style.blink).then_some(TEXT_BLINK)
+        };
+        let half = window
+            .is_window_active()
+            .then(|| cursor.or_else(text))
+            .flatten();
+        self.blink.set_needed(half, cx);
     }
 
     pub(crate) fn has_keyboard(&self, window: &Window) -> bool {
@@ -277,7 +303,8 @@ fn hue(value: u32) -> Hsla {
 fn dim(cx: &App) -> Dim {
     let surfaces = &Theme::get(cx).surfaces;
     Dim {
-        behind: surfaces.window.blend(surfaces.pane_inactive),
+        // Text is mixed with a solid color, also over a window that is not.
+        behind: surfaces.window.alpha(1.0).blend(surfaces.pane_inactive),
         opacity: Settings::get(cx).inactive_content_opacity,
     }
 }

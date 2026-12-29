@@ -44,7 +44,7 @@ pub fn open(core: Entity<Core>, memory: WindowMemory, cx: &mut App) {
     let opened = cx.open_window(options, |window, cx| {
         // Before the compositor asks for the first size.
         window.set_client_inset(FLOATING_INSET);
-        follow_system_appearance(window);
+        follow_system_appearance(window, cx);
         let workspace = cx.new(|cx| Workspace::new(core, memory, window, cx));
         cx.new(|cx| Shell::new(workspace, window, cx))
     });

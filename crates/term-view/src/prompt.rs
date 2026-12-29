@@ -9,6 +9,7 @@ use gpui::{
 use std::time::Instant;
 
 use crate::clipboard_read::Request;
+use crate::fonts;
 use crate::links::target_text;
 use crate::view::{TerminalEvent, TerminalView};
 
@@ -193,7 +194,7 @@ pub fn card(
         .bg(theme.surfaces.popup_field)
         .text_color(theme.surfaces.text_secondary)
         .text_role(TextRole::Caption)
-        .font_family(Settings::get(cx).terminal_font.clone())
+        .font_family(fonts::family(Settings::get(cx), cx.text_system()))
         .children(details);
     popup(Elevation::Popup, window, cx)
         .occlude()

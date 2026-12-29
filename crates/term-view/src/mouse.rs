@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use dinorex_term::{MouseReports, ScrollTo};
+use dinorex_ui::Settings;
 use gpui::{
     Bounds, Context, DispatchPhase, Entity, Hitbox, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, TouchPhase, Window,
@@ -22,6 +23,8 @@ pub struct Mouse {
     font_steps: f32,
     /// The left button is down since a press here.
     held: bool,
+    /// A part of a row that was scrolled, when only whole rows move.
+    part_of_row: f32,
 }
 
 /// Listens to the whole window: a drag can go out of the view.
@@ -149,7 +152,7 @@ impl TerminalView {
             return self.release_link(at, event.modifiers.shift, cx);
         }
         if self.terminal.mouse_up(button, at, mods(event.modifiers)) {
-            self.copy_to_primary(cx);
+            self.copy_selected(cx);
         }
     }
 
@@ -232,6 +235,9 @@ impl TerminalView {
                 .wheel(columns.into(), rows.into(), at, modifiers);
             return;
         }
+        if !Settings::get(cx).smooth_scrolling {
+            return self.scroll_rows(rows);
+        }
         let now = Instant::now();
         let was_moving = self.glide.is_moving();
         if event.touch_phase == TouchPhase::Ended {
@@ -244,6 +250,20 @@ impl TerminalView {
         }
         if !was_moving && self.glide.is_moving() {
             self.glide_frame(window, cx);
+        }
+    }
+
+    /// Without smooth scrolling: whole rows, at once.
+    fn scroll_rows(&mut self, rows: f32) {
+        // The other way: forget what is left.
+        if self.mouse.part_of_row * rows < 0.0 {
+            self.mouse.part_of_row = 0.0;
+        }
+        self.mouse.part_of_row += rows;
+        let whole = self.mouse.part_of_row.trunc();
+        self.mouse.part_of_row -= whole;
+        if whole != 0.0 {
+            self.terminal.scroll(ScrollTo::Lines(whole.into()));
         }
     }
 
