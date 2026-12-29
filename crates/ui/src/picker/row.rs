@@ -1,11 +1,12 @@
 //! One row of a picker.
 
 use super::search::{Marks, Place};
+use super::state::RowId;
 use super::{Item, ItemIcon, Mode, Picker, Sizes};
 use crate::{Icon, TextRole, Theme, Typography, fading_text, text_width, tile_deck};
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, Hsla, MouseMoveEvent, Pixels, SharedString, Svg, Window,
-    div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, ElementId, Hsla, MouseMoveEvent, Pixels, SharedString,
+    Svg, Window, div, prelude::*, px,
 };
 
 const ICON: Pixels = px(13.);
@@ -64,7 +65,7 @@ impl Picker {
             .clone()
             .or_else(|| number.map(|number| format!("Ctrl+{number}").into()));
         let checks_on_right = item.checked && !state.has_ticks() && !self.kind.checks_on_left();
-        self.row(index, cx)
+        self.row(index, RowId::Item(item.id.clone()), cx)
             .when(item.disabled.is_some(), |row| row.opacity(DIMMED))
             .child(start_of_row(start, self.sizes(), colors, window, cx))
             .children(icon_after_tick(&item, state.has_ticks(), colors))
@@ -102,19 +103,26 @@ impl Picker {
         };
         let is_invalid = state.invalid.is_some();
         let colors = self.colors(index, cx);
-        self.row(index, cx)
+        self.row(index, RowId::Typed, cx)
             .when(is_invalid, |row| row.opacity(DIMMED))
             .child(start_of_row(start, self.sizes(), colors, window, cx))
             .child(div().flex_1().min_w_0().child(fading_text(title)))
             .into_any_element()
     }
 
-    fn row(&self, index: usize, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+    fn row(&self, index: usize, row: RowId, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let sizes = self.sizes();
         let selected = self.current().selected == Some(index);
         let selection = Theme::get(cx).surfaces.selection;
+        // A press and a release on two items is not a click.
+        let id: ElementId = match &row {
+            RowId::Item(id) => id.clone().into(),
+            RowId::Typed => ("typed", 0usize).into(),
+        };
+        let hovered = self.shown(row);
+        let clicked = hovered.clone();
         div()
-            .id(index)
+            .id(id)
             .flex()
             .size_full()
             .items_center()
@@ -126,11 +134,11 @@ impl Picker {
             .text_color(self.colors(index, cx).text)
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if this.pointer_moved(event.position) {
-                    this.hover(index, cx);
+                    this.hover(&hovered, cx);
                 }
             }))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                this.click(index, event.modifiers(), cx);
+                this.click(&clicked, event.modifiers(), cx);
             }))
     }
 

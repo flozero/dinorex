@@ -74,7 +74,10 @@ impl Recorder {
             return Heard::Nothing;
         }
         self.problem = None;
-        let key = &press.names[0];
+        let Some(key) = press.names.iter().find(|key| key.is_known()) else {
+            self.problem = Some("Shortcuts cannot use this key.".into());
+            return Heard::Nothing;
+        };
         match key.plain_name() {
             Some("esc") => return Heard::Cancel,
             Some("left") if self.keys.is_empty() => return Heard::Cancel,
@@ -241,5 +244,36 @@ impl Workspace {
             palette.picker.focus_handle(cx).focus(window, cx);
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keymap::{Mods, Name};
+    use dinorex_term_view::place_name;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn a_key_that_the_file_cannot_have_is_refused(cx: &mut TestAppContext) {
+        let mut taken = 0;
+        for code in 1..=255 {
+            let mods = Mods {
+                ctrl: true,
+                ..Mods::default()
+            };
+            let name = Name::Place(place_name(code).to_owned());
+            let press = Press {
+                names: vec![Key { mods, name }],
+                held: false,
+            };
+            let call = Call::from("pane.zoom");
+            let mut recorder = cx.update(|cx| Recorder::new(call, None, cx));
+            assert_eq!(recorder.press(&press, false), Heard::Nothing);
+            assert_ne!(recorder.keys.is_empty(), recorder.problem.is_none());
+            assert!(recorder.keys.iter().all(Key::is_known), "{code}");
+            taken += recorder.keys.len();
+        }
+        assert!(taken > 100, "{taken}");
     }
 }

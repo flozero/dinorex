@@ -50,8 +50,24 @@ impl Workspace {
         }
     }
 
+    /// What the actions are about now: the current pane, else the session.
+    pub fn here(&self, cx: &App) -> Option<Named> {
+        match self.current_pane(cx) {
+            Some((session, pane)) => Some(Named::Pane(session, pane)),
+            None => self.current_session().map(Named::Session),
+        }
+    }
+
+    /// Runs this with actions about `target`, wherever the focus is.
+    pub fn with_target<R>(&mut self, target: Named, run: impl FnOnce(&mut Self) -> R) -> R {
+        let before = self.target.replace(target);
+        let result = run(self);
+        self.target = before;
+        result
+    }
+
     /// Why nothing can be done about this: it is not there any more.
-    pub(super) fn missing(&self, named: &Named, cx: &App) -> Option<&'static str> {
+    pub fn missing(&self, named: &Named, cx: &App) -> Option<&'static str> {
         let Some(session) = self.find(named.session(), cx) else {
             return Some("There is no such session.");
         };
@@ -82,8 +98,7 @@ impl Workspace {
     /// An empty name brings the default one back.
     pub fn rename(&mut self, what: &Named, name: &str, cx: &mut Context<Self>) {
         let what = what.clone().known(self.core.read(cx).rex());
-        // A title that nobody changed must go on following the program.
-        if self.name_of(&what, cx).is_none_or(|old| old == name) {
+        if self.missing(&what, cx).is_some() {
             return;
         }
         self.core.update(cx, |core, cx| match &what {

@@ -2,7 +2,7 @@
 
 use super::keys::{self, Command};
 use super::list::{Content, Move};
-use super::state::PageState;
+use super::state::{PageState, RowId};
 use super::{Item, Kind, Mode, Page, Section, Sizes};
 use crate::{Settings, Target};
 use gpui::{
@@ -70,6 +70,13 @@ pub struct Picker {
     pointer: Point<Pixels>,
     dismissed: bool,
     _subscriptions: [Subscription; 2],
+}
+
+/// A row of the last frame. The mouse acts on it when the items may have changed already.
+#[derive(Clone)]
+pub(super) struct Shown {
+    page: SharedString,
+    row: RowId,
 }
 
 impl EventEmitter<PickerEvent> for Picker {}
@@ -294,6 +301,15 @@ impl Picker {
         }
         // A key kept down since another page, or since before the picker, chooses nothing here.
         let (keys, repeats) = (&event.keystroke, event.is_held);
+        let vim = Settings::get(cx).vim_motions_in_lists;
+        let command = keys::command(keys, vim);
+        if self.current_mut().is_hurried() && keys.key == "enter" {
+            return true;
+        }
+        // The field has it, even when it is also the key of an action.
+        if command == Some(Command::Delete) && !self.current().typed.is_empty() {
+            return false;
+        }
         if let Some(action) = self.action(|wanted| keys::are(keys, wanted)) {
             if !repeats {
                 self.act(action, cx);
@@ -314,8 +330,7 @@ impl Picker {
             }
             return true;
         }
-        let vim = Settings::get(cx).vim_motions_in_lists;
-        match keys::command(keys, vim) {
+        match command {
             // With one row at most, Home and End are more useful in the text.
             Some(Command::Move(Move::First | Move::Last)) if self.current().list.rows.len() < 2 => {
                 return false;
@@ -330,7 +345,7 @@ impl Picker {
             Some(Command::Back) if !repeats => self.back(window, cx),
             Some(Command::Choose | Command::Back) => {}
             Some(Command::Delete) => {
-                if !self.current().typed.is_empty() || self.depth() == 1 {
+                if self.depth() == 1 {
                     return false;
                 }
                 if !repeats {
@@ -350,18 +365,24 @@ impl Picker {
     }
 
     fn tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let selected = self.current().selected_item();
-        match selected.and_then(|item| item.completion.clone()) {
+        match self.completion().cloned() {
             Some(text) => self.set_text(text, window, cx),
             None => self.move_by(Move::Down, cx),
         }
     }
 
+    /// An item that cannot be chosen completes nothing.
+    fn completion(&self) -> Option<&SharedString> {
+        let item = self.current().selected_item();
+        item.filter(|item| item.disabled.is_none())?
+            .completion
+            .as_ref()
+    }
+
     /// What Tab would add to the typed text.
     pub(super) fn completed_by(&self) -> Option<SharedString> {
         let state = self.current();
-        let completion = state.selected_item()?.completion.as_ref()?;
-        let rest = completion.strip_prefix(state.typed.as_str())?;
+        let rest = self.completion()?.strip_prefix(state.typed.as_str())?;
         (!rest.is_empty() && !state.typed.is_empty()).then(|| rest.to_owned().into())
     }
 
@@ -394,19 +415,31 @@ impl Picker {
         moved
     }
 
-    pub(super) fn hover(&mut self, row: usize, cx: &mut Context<Self>) {
-        if self.current().selected != Some(row) {
+    pub(super) fn shown(&self, row: RowId) -> Shown {
+        let page = self.page().id.clone();
+        Shown { page, row }
+    }
+
+    fn find(&self, shown: &Shown) -> Option<usize> {
+        let state = self.current();
+        let is_there = state.page.id == shown.page;
+        is_there.then(|| state.find(&shown.row))?
+    }
+
+    pub(super) fn hover(&mut self, shown: &Shown, cx: &mut Context<Self>) {
+        let row = self.find(shown);
+        if let Some(row) = row.filter(|row| self.current().selected != Some(*row)) {
             let before = self.selected_id();
             self.current_mut().select(row);
             self.selection_changed(before, cx);
         }
     }
 
-    pub(super) fn click(&mut self, row: usize, modifiers: Modifiers, cx: &mut Context<Self>) {
-        if self.dismissed {
+    pub(super) fn click(&mut self, shown: &Shown, modifiers: Modifiers, cx: &mut Context<Self>) {
+        let Some(row) = self.find(shown).filter(|_| !self.dismissed) else {
             return;
-        }
-        self.hover(row, cx);
+        };
+        self.hover(shown, cx);
         match self.action(|wanted| keys::are_click(modifiers, wanted)) {
             Some(action) => self.act(action, cx),
             None => self.choose(row, cx),

@@ -34,6 +34,13 @@ pub struct Item {
 }
 
 impl Item {
+    /// About how much its row has to show.
+    pub(super) fn length(&self) -> usize {
+        let length = |text: &Option<SharedString>| text.as_ref().map_or(0, |text| text.len());
+        let texts = self.title.len().max(length(&self.subtitle));
+        texts + length(&self.detail) + length(&self.shortcut)
+    }
+
     pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
@@ -158,7 +165,7 @@ pub struct Action {
     pub id: SharedString,
     pub label: SharedString,
     /// As GPUI writes them, such as `ctrl-enter`. If it ends with `enter`, a click with these
-    /// modifiers does the same.
+    /// modifiers does the same. `backspace` only acts when nothing is typed.
     pub keys: &'static str,
 }
 
@@ -188,6 +195,10 @@ pub struct Page {
     /// What Enter does, for the footer.
     pub enter: Option<SharedString>,
     pub actions: Vec<Action>,
+    /// A few words at the bottom left, such as who asks.
+    pub note: Option<SharedString>,
+    /// It opens by itself, maybe while the user types something else: Enter waits for a [`CALM`](crate::CALM).
+    pub unasked: bool,
 }
 
 impl Page {

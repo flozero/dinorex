@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use dinorex_term::Frame;
-use gpui::{Bounds, Context, Pixels};
+use gpui::{Bounds, Context, Pixels, Window};
 use rex_client::{Input, Key, KeyAction};
 
 use crate::paste::quote;
@@ -17,14 +17,30 @@ impl TerminalView {
         Some(grid.cells(&columns, cursor.row.into()))
     }
 
-    /// The path that ends at the cursor. Empty when there is none.
+    /// The path that ends at the cursor. Empty when there is none, and in copy mode: its cursor is
+    /// not the one of the program.
     pub fn started_path(&self) -> String {
-        started_path(&self.frame)
+        match self.is_copying() || self.frame.copying.is_some() {
+            true => String::new(),
+            false => started_path(&self.frame),
+        }
     }
 
     /// Writes a path in place of the one that was started, so that a shell reads it as one word.
-    pub fn insert_path(&mut self, started: &str, path: &str, cx: &mut Context<Self>) {
+    pub fn insert_path(
+        &mut self,
+        started: &str,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_copy_mode(window, cx);
         self.before_typing(cx);
+        // Only what is still there is erased: the program can have written since.
+        let started = match self.started_path() == started {
+            true => started,
+            false => "",
+        };
         let word = shell_word(path);
         let rest = word.strip_prefix(started);
         if rest.is_none() {
@@ -37,7 +53,7 @@ impl TerminalView {
         }
         let text = rest.unwrap_or(&word).to_owned();
         if !text.is_empty() {
-            self.send(Input::Paste(text));
+            self.paste_checked(text, cx);
         }
     }
 }

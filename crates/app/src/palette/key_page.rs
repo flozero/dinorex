@@ -75,6 +75,16 @@ impl ActionKeys {
     }
 }
 
+/// What a row is about. Its place in the list would be the one of another shortcut once this one is
+/// removed.
+fn id(binding: &Binding) -> String {
+    let Binding {
+        source, mode, args, ..
+    } = binding;
+    let keys = readable_keys(&binding.keys);
+    format!("{source} {mode:?} {keys} {args:?}")
+}
+
 /// Who gave this shortcut.
 fn origin(binding: &Binding) -> String {
     match binding.source.as_str() {
@@ -87,9 +97,8 @@ fn origin(binding: &Binding) -> String {
 impl Content for ActionKeys {
     fn page(&self, _: &Workspace, cx: &App) -> Page {
         let bindings = self.bindings(cx);
-        let item = |(index, binding): (usize, &Binding)| {
-            let item =
-                Item::new(index.to_string(), readable_keys(&binding.keys)).detail(origin(binding));
+        let item = |binding: &Binding| {
+            let item = Item::new(id(binding), readable_keys(&binding.keys)).detail(origin(binding));
             let about = match (&binding.mode, binding.args.is_empty()) {
                 (Some(mode), _) => Some(format!("In the mode {mode}")),
                 (None, false) => Some(actions::title(&binding.call(), cx).to_string()),
@@ -100,7 +109,7 @@ impl Content for ActionKeys {
                 None => item,
             }
         };
-        let shortcuts = bindings.iter().enumerate().map(item).collect();
+        let shortcuts = bindings.iter().map(item).collect();
         let add = Item::new(ADD, "Add Shortcut…").icon(Icon::Plus);
         let add = match self.needs_arguments() {
             true => add.disabled("It needs a value: write its shortcut in init.lua."),
@@ -122,9 +131,9 @@ impl Content for ActionKeys {
     }
 
     fn choose(&mut self, choice: Choice, _: &mut Workspace, cx: &mut Context<Workspace>) -> Then {
-        let binding = |id: &str, cx: &App| {
-            let index: usize = id.parse().ok()?;
-            self.bindings(cx).into_iter().nth(index)
+        let binding = |item: &str, cx: &App| {
+            let mut bindings = self.bindings(cx).into_iter();
+            bindings.find(|binding| id(binding) == item)
         };
         let shortcuts = keymap::shared(cx).clone();
         let done = match choice {
