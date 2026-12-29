@@ -2,21 +2,32 @@
 
 use super::Workspace;
 use dinorex_ui::{Settings, ToolbarPlacement, update_settings};
-use gpui::{Context, Pixels, px};
+use gpui::{App, Context, Pixels, px};
 use rex_client::SessionId;
 
 impl Workspace {
-    pub fn is_collapsed(&self, session: &SessionId) -> bool {
-        self.collapsed.contains(session.as_str())
+    pub fn is_collapsed(&self, session: &SessionId, cx: &App) -> bool {
+        self.collapses(&self.core.read(cx).unique(session))
+    }
+
+    /// The same for a session of any host, by its [`Core::unique`](crate::core::Core::unique).
+    pub fn collapses(&self, key: &str) -> bool {
+        self.collapsed.contains(key)
+    }
+
+    pub fn toggle_collapsed(&mut self, key: &str, cx: &mut Context<Self>) {
+        if !self.collapsed.remove(key) {
+            self.collapsed.insert(key.to_owned());
+        }
+        self.remember(cx);
+        cx.notify();
     }
 
     pub fn set_collapsed(&mut self, session: &SessionId, collapsed: bool, cx: &mut Context<Self>) {
-        match collapsed {
-            true => self.collapsed.insert(session.to_string()),
-            false => self.collapsed.remove(session.as_str()),
-        };
-        self.remember(cx);
-        cx.notify();
+        let key = self.core.read(cx).unique(session);
+        if self.collapses(&key) != collapsed {
+            self.toggle_collapsed(&key, cx);
+        }
     }
 
     pub fn is_folded(&self) -> bool {

@@ -2,6 +2,7 @@
 
 use crate::core::{Core, ServerStart};
 use crate::failure::sentence;
+use crate::hosts::{self, HostStatus};
 use crate::workspace::Workspace;
 use dinorex_ui::{
     Elevation, Icon, PillKind, TextRole, Theme, Typography, pill_button, popup, working,
@@ -85,6 +86,9 @@ pub fn empty_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
         // It is most often there in a blink.
         return div().into_any_element();
     }
+    if !state.is_connected() && *core.read(cx).host() != hosts::HERE {
+        return remote_view(core, cx);
+    }
     let Some(trouble) = trouble(state, core.read(cx).server_start()) else {
         let workspace = workspace.read(cx);
         let run = |label, action, kind| {
@@ -163,6 +167,41 @@ pub fn empty_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// The buttons of a remote host that is not connected, and whether it needs one of them.
+fn remote_buttons(core: &Entity<Core>, status: &HostStatus, cx: &App) -> Vec<Stateful<Div>> {
+    let host = core.read(cx).host().clone();
+    let label = match status {
+        HostStatus::Asks(_) => Some("Answer…"),
+        status if status.needs_user() || status.can_retry() => Some("Details…"),
+        _ => None,
+    };
+    let shown = host.clone();
+    let show = label.map(|label| {
+        button(label, PillKind::Quiet, cx).on_click(move |_, _, cx| hosts::show(&shown, cx))
+    });
+    let retry = status.can_retry().then(|| {
+        button("Try Again", PillKind::Main, cx).on_click(move |_, _, cx| {
+            let hosts = hosts::shared(cx).clone();
+            hosts.update(cx, |hosts, cx| hosts.retry(&host, cx));
+        })
+    });
+    retry.into_iter().chain(show).collect()
+}
+
+/// In place of the panes of a remote host that is not connected yet.
+fn remote_view(core: &Entity<Core>, cx: &App) -> AnyElement {
+    let name = hosts::name_of(core.read(cx).host(), cx);
+    let status = HostStatus::of(core.read(cx));
+    let view = match status {
+        HostStatus::Connecting | HostStatus::Connected => {
+            waiting(format!("Connecting to {name}…"), cx)
+        }
+        _ => message(Icon::Alert, name, status.text().into(), cx),
+    };
+    view.child(buttons().children(remote_buttons(core, &status, cx)))
+        .into_any_element()
+}
+
 /// Over the panes, when the connection is lost: they stay as they were. `None` when all is well,
 /// or when the connection was cut only a moment ago.
 pub fn lost_connection(
@@ -173,6 +212,19 @@ pub fn lost_connection(
     let core = workspace.read(cx).core();
     if !core.read(cx).is_down() {
         return None;
+    }
+    if *core.read(cx).host() != hosts::HERE {
+        let status = HostStatus::of(core.read(cx));
+        let name = hosts::name_of(core.read(cx).host(), cx);
+        let text = match status {
+            HostStatus::Connected => return None,
+            HostStatus::Connecting => format!("Reconnecting to {name}…"),
+            _ => format!("{name}: {}", status.text()),
+        };
+        let icon = Icon::Alert.view(px(14.));
+        let icon = icon.text_color(Theme::get(cx).palette.warning);
+        let buttons = remote_buttons(core, &status, cx);
+        return Some(capsule(icon, text, buttons, window, cx).into_any_element());
     }
     let trouble = trouble(core.read(cx).state(), core.read(cx).server_start())?;
     let text: SharedString = match &trouble {
@@ -235,7 +287,7 @@ fn centered() -> Div {
 }
 
 /// Fills a pane that has nothing else to show.
-pub fn message(icon: Icon, title: &'static str, text: SharedString, cx: &App) -> Div {
+pub fn message(icon: Icon, title: impl Into<SharedString>, text: SharedString, cx: &App) -> Div {
     let palette = &Theme::get(cx).palette;
     centered()
         .child(icon.view(px(28.)).text_color(palette.content_tertiary))
@@ -244,7 +296,7 @@ pub fn message(icon: Icon, title: &'static str, text: SharedString, cx: &App) ->
                 .mt(px(12.))
                 .text_role(TextRole::Title)
                 .text_color(palette.content)
-                .child(title),
+                .child(title.into()),
         )
         .child(
             div()
@@ -256,14 +308,14 @@ pub fn message(icon: Icon, title: &'static str, text: SharedString, cx: &App) ->
         )
 }
 
-fn waiting(title: &'static str, cx: &App) -> Div {
+fn waiting(title: impl Into<SharedString>, cx: &App) -> Div {
     let color = Theme::get(cx).palette.content_secondary;
     centered().child(working("waiting", None, color)).child(
         div()
             .mt(px(10.))
             .text_role(TextRole::Row)
             .text_color(color)
-            .child(title),
+            .child(title.into()),
     )
 }
 

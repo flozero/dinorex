@@ -1,8 +1,9 @@
 //! The first page of the palette: every action, then the sessions and the tabs.
 
-use super::{ActionKeys, Choice, Content, SettingPage, Then, arguments, go_to};
+use super::{ActionKeys, Choice, Content, SettingPage, Then, arguments, go_to, host_list};
 use crate::actions::{self, Action, Call};
 use crate::core::kinds;
+use crate::hosts;
 use crate::keymap::{self, ServerAction};
 use crate::remote;
 use crate::workspace::Workspace;
@@ -10,7 +11,7 @@ use dinorex_ui::picker::{Heading, Item, Page, Section};
 use dinorex_ui::settings::list::{Control, Setting, section_of};
 use dinorex_ui::{Icon, Settings};
 use gpui::{App, Context, SharedString};
-use rex_client::SessionId;
+use rex_client::Address;
 
 pub const ID: &str = "commands";
 
@@ -33,9 +34,12 @@ const FIRST: [&str; 13] = [
 ];
 
 const ACTION: &str = "action:";
-const SESSION: &str = "session:";
+const HOST: &str = "host:";
 
-pub struct Commands;
+#[derive(Default)]
+pub struct Commands {
+    typed: String,
+}
 
 impl Content for Commands {
     fn page(&self, workspace: &Workspace, cx: &App) -> Page {
@@ -53,6 +57,7 @@ impl Content for Commands {
         commands.extend(theirs.map(|action| server_item(action, workspace, cx)));
 
         let sections = vec![
+            Section::new(self.new_host().into_iter().collect()),
             Section::after_line(commands),
             block_section(workspace, cx),
             Section::titled("Sessions", sessions(workspace, cx)),
@@ -63,7 +68,11 @@ impl Content for Commands {
             .enter("Run")
     }
 
-    fn choose(&mut self, choice: Choice, w: &mut Workspace, cx: &mut Context<Workspace>) -> Then {
+    fn typed(&mut self, text: &str, _: &mut Workspace, _: &mut Context<Workspace>) {
+        self.typed = text.trim().to_owned();
+    }
+
+    fn choose(&mut self, choice: Choice, _: &mut Workspace, cx: &mut Context<Workspace>) -> Then {
         match choice {
             Choice::Item(item) => match item.strip_prefix(ACTION) {
                 Some(name) => {
@@ -77,9 +86,9 @@ impl Content for Commands {
                         None => Then::Run(call),
                     }
                 }
-                None => match item.strip_prefix(SESSION).map(SessionId::new) {
-                    Some(session) => Then::act(move |w, _, cx| w.show_session(&session, cx)),
-                    None => go_to::go(&item, w, cx),
+                None => match item.strip_prefix(HOST) {
+                    Some(address) => host_list::add(address, cx),
+                    None => go_to::go(&item, cx),
                 },
             },
             Choice::Action { item, .. } => match item.strip_prefix(ACTION) {
@@ -88,6 +97,19 @@ impl Content for Commands {
             },
             Choice::Items(_) | Choice::Text(_) => Then::Stay,
         }
+    }
+}
+
+impl Commands {
+    /// Someone who types the address of a host wants to go there.
+    fn new_host(&self) -> Option<Item> {
+        let typed = &self.typed;
+        let is_address = typed.contains("://") && Address::read(typed).is_ok();
+        is_address.then(|| {
+            Item::new(format!("{HOST}{typed}"), format!("Add Host {typed}"))
+                .icon(Icon::HostPlus)
+                .keywords(typed.clone())
+        })
     }
 }
 
@@ -126,7 +148,7 @@ impl Content for BlockActions {
     }
 
     fn choose(&mut self, choice: Choice, w: &mut Workspace, cx: &mut Context<Workspace>) -> Then {
-        Commands.choose(choice, w, cx)
+        Commands::default().choose(choice, w, cx)
     }
 }
 
@@ -215,13 +237,11 @@ fn sessions(workspace: &Workspace, cx: &App) -> Vec<Item> {
     if workspace.is_for_one_tab() {
         return Vec::new();
     }
-    let sessions = &workspace.core().read(cx).state().sessions;
-    let item = |session: &std::sync::Arc<rex_client::Session>| {
-        let name: SharedString = session.label.clone().into();
-        Item::new(format!("{SESSION}{}", session.id), name)
-            .icon(Icon::Session)
-            .keywords(format!("session {}", session.id))
-            .checked(workspace.session_id() == Some(&session.id))
-    };
-    sessions.iter().map(item).collect()
+    let mut items = Vec::new();
+    for core in hosts::cores(cx) {
+        let core = core.read(cx);
+        let sessions = core.state().sessions.iter();
+        items.extend(sessions.map(|session| go_to::session_item(core, session, workspace, cx)));
+    }
+    items
 }

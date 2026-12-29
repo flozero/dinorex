@@ -5,6 +5,7 @@ mod sessions;
 
 use crate::actions::{self, Call};
 use crate::files;
+use crate::hosts::{self, HostId};
 use crate::keymap::ServerAction;
 use crate::remote;
 use crate::workspace::{Named, Workspace};
@@ -150,6 +151,36 @@ pub fn activity_items(workspace: &Workspace, cx: &App) -> Vec<Item> {
     ]
 }
 
+/// The menu of the heading of a host.
+pub fn host_items(host: &HostId, workspace: &Workspace, cx: &App) -> Vec<Item> {
+    let menu = Items { workspace, cx };
+    let item = |name, label| menu.item(name, label);
+    let mut items = vec![item("session.new.on_host", "New Session")];
+    let Some(found) = hosts::get(host, cx).filter(|host| !host.is_here()) else {
+        items.push(item("client.host.add", "Add Remote Host…"));
+        return items;
+    };
+    let status = hosts::status(found, cx);
+    items.push(Item::Line);
+    if status.needs_user() || status.can_retry() {
+        items.push(item("dinorex.host.show", "Show Details…"));
+        items.push(item("dinorex.host.retry", "Try Again"));
+    }
+    items.push(match found.core.is_some() {
+        true => item("client.host.disconnect", "Disconnect"),
+        false => item("client.host.connect", "Connect"),
+    });
+    items.extend([
+        Item::Line,
+        item("dinorex.host.move_up", "Move Host Up"),
+        item("dinorex.host.move_down", "Move Host Down"),
+        Item::Line,
+        item("dinorex.host.edit", "Edit Host…"),
+        item("client.host.remove", "Remove Host…"),
+    ]);
+    items
+}
+
 /// The menu of this tab, session or pane.
 pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
     let menu = Items { workspace, cx };
@@ -229,7 +260,7 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
             ];
             if Settings::get(cx).toolbar_placement.is_sidebar() {
                 items.extend([
-                    match workspace.is_collapsed(session) {
+                    match workspace.is_collapsed(session, cx) {
                         true => item("session.expand", "Expand Session"),
                         false => item("session.collapse", "Collapse Session"),
                     },

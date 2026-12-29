@@ -13,10 +13,16 @@ impl Zone for Sidebar {
         let metrics = Metrics::get(cx);
         let filter = self.workspace.read(cx).filter_text(cx);
         let listed = self.listed(cx);
-        let groups = self.groups(&listed, &filter, cx);
+        let groups = self.groups(self.workspace.read(cx).core(), &listed, &filter, cx);
         let order: Vec<_> = (0..groups.len()).collect();
         let (placed, _) = place(&groups, &order, !filter.is_empty(), &metrics);
         let y = at.y - metrics.sidebar_list_top - self.scroll.offset().y;
+        let y = match self.rows_of_current(cx) {
+            // The rows of another host take nothing.
+            Some(rows) if !rows.contains(&y) => return,
+            Some(rows) => y - rows.start,
+            None => y,
+        };
         // The header is above the first session.
         let Some((index, spot)) = spot_at(&placed, y.max(px(0.)), &metrics) else {
             return;

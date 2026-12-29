@@ -69,7 +69,7 @@ impl Sidebar {
             .update(cx, |workspace, cx| match (&named, event.click_count) {
                 (Named::Session(session), 2) if !several => {
                     // The first click has folded the session.
-                    let collapsed = workspace.is_collapsed(session);
+                    let collapsed = workspace.is_collapsed(session, cx);
                     workspace.set_collapsed(session, !collapsed, cx);
                     workspace.start_rename(named.clone(), window, cx);
                 }
@@ -177,7 +177,7 @@ impl Sidebar {
                 vec![metrics.sidebar_row_height; count]
             }
             Some(_) => {
-                let groups = self.groups(&listed, "", cx);
+                let groups = self.groups(self.workspace.read(cx).core(), &listed, "", cx);
                 let order: Vec<_> = (0..groups.len()).collect();
                 let (placed, _) = place(&groups, &order, false, &metrics);
                 placed.iter().map(|placed| placed.height).collect()
@@ -216,7 +216,7 @@ impl Sidebar {
         self.workspace.update(cx, |workspace, cx| match named {
             // A press on a heading that did not move it.
             Named::Session(session) if !drag.started => {
-                let collapsed = workspace.is_collapsed(&session);
+                let collapsed = workspace.is_collapsed(&session, cx);
                 workspace.set_collapsed(&session, !collapsed, cx);
             }
             _ if drag.from == to => {}

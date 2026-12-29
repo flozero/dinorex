@@ -2,14 +2,16 @@
 
 use super::Sidebar;
 use super::mouse::Dragged;
-use super::row_view::RowState;
+use super::row_view::{HeadingState, RowState};
 use super::rows::{Group, Held, Placed, place, reveal};
-use crate::core::Tab;
+use crate::core::{Core, Tab};
 use crate::drag::{LIFTED_OPACITY, drag};
 use crate::window_frame::content_size;
 use crate::workspace::matches;
 use dinorex_ui::{Metrics, Motion, Settings};
-use gpui::{AnyElement, App, Context, Pixels, SharedString, Window, div, point, prelude::*, px};
+use gpui::{
+    AnyElement, App, Context, Entity, Pixels, SharedString, Window, div, point, prelude::*, px,
+};
 use gpui_base::motion::{spring, transition};
 use rex_client::Session;
 use std::sync::Arc;
@@ -31,8 +33,13 @@ struct Slot<'a> {
 }
 
 impl Sidebar {
+    /// The sessions of the host on screen.
     pub(super) fn listed(&self, cx: &App) -> Vec<Listed> {
-        let core = self.workspace.read(cx).core().read(cx);
+        self.listed_of(self.workspace.read(cx).core(), cx)
+    }
+
+    pub(super) fn listed_of(&self, core: &Entity<Core>, cx: &App) -> Vec<Listed> {
+        let core = core.read(cx);
         let listed = |session: &Arc<Session>| Listed {
             session: session.clone(),
             tabs: session.windows.iter().map(|tab| core.tab(tab)).collect(),
@@ -40,7 +47,13 @@ impl Sidebar {
         core.state().sessions.iter().map(listed).collect()
     }
 
-    pub(super) fn groups(&self, listed: &[Listed], filter: &str, cx: &App) -> Vec<Group> {
+    pub(super) fn groups(
+        &self,
+        core: &Entity<Core>,
+        listed: &[Listed],
+        filter: &str,
+        cx: &App,
+    ) -> Vec<Group> {
         let workspace = self.workspace.read(cx);
         let group = |listed: &Listed| {
             let name = &listed.session.label;
@@ -50,7 +63,7 @@ impl Sidebar {
                 .map(|tab| matches(&tab.title.plain(), name, filter))
                 .collect();
             Group {
-                collapsed: workspace.is_collapsed(&listed.session.id),
+                collapsed: workspace.collapses(&core.read(cx).unique(&listed.session.id)),
                 shown: filter.is_empty() || tabs.contains(&true),
                 tabs,
             }
@@ -58,19 +71,25 @@ impl Sidebar {
         listed.iter().map(group).collect()
     }
 
-    /// Every row at its place, and the height of all of them.
+    /// Every row of a host at its place, and the height of all of them. `top`: where they start in
+    /// the whole list.
     pub(super) fn list(
         &mut self,
+        core: &Entity<Core>,
+        top: Pixels,
         width: Pixels,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (Vec<AnyElement>, Pixels) {
         let metrics = Metrics::get(cx);
-        let listed = self.listed(cx);
+        let listed = self.listed_of(core, cx);
+        let is_current = core == self.workspace.read(cx).core();
         let filter = self.workspace.read(cx).filter_text(cx);
-        let groups = self.groups(&listed, &filter, cx);
+        let groups = self.groups(core, &listed, &filter, cx);
 
-        let drag = self.drag.clone().filter(|(_, drag)| drag.started);
+        // Only the rows of the host on screen change places.
+        let drag = self.drag.clone();
+        let drag = drag.filter(|(_, drag)| is_current && drag.started);
         let (sizes, gap) = (self.drag_sizes(cx), self.drag_gap(cx));
         let order = match &drag {
             Some((Dragged::Session, drag)) => drag.order(groups.len()),
@@ -78,7 +97,9 @@ impl Sidebar {
         };
         let (placed, height) = place(&groups, &order, !filter.is_empty(), &metrics);
 
-        self.reveal_selected(&listed, &placed, window, cx);
+        if is_current {
+            self.reveal_selected(&listed, &placed, top, window, cx);
+        }
 
         let mut views = Vec::new();
         let mut on_top = Vec::new();
@@ -101,7 +122,7 @@ impl Sidebar {
                 }
                 _ => {}
             }
-            for (held, view) in self.group(listed, &placed, width, window, cx) {
+            for (held, view) in self.group(core, listed, &placed, width, window, cx) {
                 match held {
                     true => on_top.push(view),
                     false => views.push(view),
@@ -109,7 +130,9 @@ impl Sidebar {
             }
         }
         views.extend(on_top);
-        views.extend(self.drop_mark(&listed, &marked, width, window, cx));
+        if is_current {
+            views.extend(self.drop_mark(&listed, &marked, width, window, cx));
+        }
         (views, height)
     }
 
@@ -119,6 +142,7 @@ impl Sidebar {
         &mut self,
         listed: &[Listed],
         placed: &[Placed],
+        list_top: Pixels,
         window: &Window,
         cx: &Context<Self>,
     ) {
@@ -138,7 +162,7 @@ impl Sidebar {
             return;
         }
         self.revealed = revealed;
-        let top = y + metrics.sidebar_list_top - metrics.sidebar_header;
+        let top = list_top + y + metrics.sidebar_list_top - metrics.sidebar_header;
         let row = top..top + metrics.sidebar_row_height;
         let scrolled = reveal(row, list, -self.scroll.offset().y);
         self.scroll.set_offset(point(px(0.), -scrolled));
@@ -147,6 +171,7 @@ impl Sidebar {
     /// The heading and the tabs of one session. True for what the mouse holds.
     fn group(
         &self,
+        core: &Entity<Core>,
         listed: &Listed,
         placed: &Placed,
         width: Pixels,
@@ -156,9 +181,16 @@ impl Sidebar {
         let metrics = Metrics::get(cx);
         let session = &listed.session;
         let workspace = self.workspace.read(cx);
-        let collapsed = workspace.is_collapsed(&session.id);
-        let on_screen = workspace.session_id() == Some(&session.id);
-        let shortcuts = workspace.tab_keys(cx);
+        let key = core.read(cx).unique(&session.id);
+        let collapsed = workspace.collapses(&key);
+        // The ids of another host mean nothing to the workspace.
+        let is_current = core == workspace.core();
+        let far = (!is_current).then(|| core.read(cx).host().clone());
+        let on_screen = is_current && workspace.session_id() == Some(&session.id);
+        let shortcuts = match is_current {
+            true => workspace.tab_keys(cx),
+            false => Default::default(),
+        };
         let row_width = width - metrics.sidebar_inset * 2.;
         let dragging = self.drag.as_ref().is_some_and(|(_, drag)| drag.started);
         let all_held = placed.held == Held::All;
@@ -169,18 +201,26 @@ impl Sidebar {
             let held = all_held || placed.held == Held::Tab(index);
             let state = RowState {
                 selected: on_screen && self.workspace.read(cx).tab_id() == Some(&tab.id),
-                picked: self.workspace.read(cx).is_picked(&tab.id),
+                picked: is_current && self.workspace.read(cx).is_picked(&tab.id),
                 hovered: !dragging && self.hovered.as_ref() == Some(&tab.key),
                 width: row_width,
+                is_far: !is_current,
                 shortcut: shortcuts.get(&tab.id).cloned(),
             };
             let is_lifted = carried
                 .as_ref()
                 .is_some_and(|carried| carried.has_tab(&tab.id));
             let is_faded = is_lifted || self.workspace.read(cx).is_elsewhere(&tab.id, cx);
+            let is_faded = is_current && is_faded;
             let row = |this: &Self, window: &mut Window, cx: &mut Context<Self>| {
                 let row = this.tab_row(&session.id, tab, state, window, cx);
                 let row = div().size_full().child(row);
+                let row = row.when_some(far.clone(), |row, host| {
+                    // The rest is about the host on screen.
+                    row.capture_any_mouse_down(
+                        cx.listener(move |this, _, window, cx| this.enter_host(&host, window, cx)),
+                    )
+                });
                 let row = row.when(is_faded, |row| row.opacity(LIFTED_OPACITY));
                 row.into_any_element()
             };
@@ -194,10 +234,14 @@ impl Sidebar {
             };
             views.extend(self.slot(slot, row, window, cx).map(|view| (held, view)));
         }
-        let key: SharedString = session.id.to_string().into();
         let hovered = self.hovered.as_ref() == Some(&key);
         let heading = |this: &Self, window: &mut Window, cx: &mut Context<Self>| {
-            this.heading(session, collapsed, hovered, window, cx)
+            let state = HeadingState {
+                far: far.clone(),
+                collapsed,
+                hovered,
+            };
+            this.heading(session, &key, state, window, cx)
         };
         let slot = Slot {
             key: &key,

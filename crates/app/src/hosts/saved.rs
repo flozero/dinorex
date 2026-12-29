@@ -1,25 +1,13 @@
 //! The remote hosts of the user, in `~/.config/dinorex/hosts.json`. No password is in it: an
 //! address cannot have one.
 
-use dinorex_ui::settings::files;
+use dinorex_ui::settings::{HighlightColor, Stored, files};
 use rex_client::Address;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// As long as a name can be for the server.
 pub const LONGEST_NAME: usize = 64;
-
-/// The colors to choose from, for the name of a host in the sidebar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HostColor {
-    Red,
-    Orange,
-    Yellow,
-    Green,
-    Blue,
-    Purple,
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedHost {
@@ -28,14 +16,19 @@ pub struct SavedHost {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
     pub address: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color: Option<HostColor>,
+    /// The name of a [`HighlightColor`], for its icon. Empty: the one of the text.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color: String,
     /// The user has disconnected it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disconnected: bool,
 }
 
 impl SavedHost {
+    pub fn color(&self) -> Option<HighlightColor> {
+        HighlightColor::read(&self.color.as_str().into())
+    }
+
     pub fn name(&self) -> String {
         if !self.label.is_empty() {
             return self.label.clone();
@@ -71,10 +64,6 @@ impl File {
             path,
             problem: None,
         }
-    }
-
-    pub fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
     }
 
     pub fn read(&mut self) -> Vec<SavedHost> {
@@ -126,7 +115,7 @@ mod tests {
             id: id.into(),
             label: label.into(),
             address: address.into(),
-            color: None,
+            color: String::new(),
             disconnected: false,
         }
     }

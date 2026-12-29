@@ -42,6 +42,7 @@ macro_rules! svg_set {
 
 svg_set! { Icon in "icons" {
     Activity => "eye",
+    Alert => "circle-alert",
     ActivityFilled => "eye-filled",
     Branch => "git-branch",
     Check => "check",
@@ -68,6 +69,7 @@ svg_set! { Icon in "icons" {
     HostPlus => "globe-plus",
     Info => "info",
     InfoFilled => "circle-info-filled",
+    Laptop => "laptop",
     Link => "link",
     Microphone => "mic",
     Move => "move",

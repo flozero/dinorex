@@ -3,6 +3,7 @@
 mod activity;
 mod drops;
 mod footer;
+mod hosts;
 mod list;
 mod mouse;
 mod row_view;
@@ -12,6 +13,7 @@ use crate::actions::{dispatch, shortcut};
 use crate::activity::button as activity_button;
 use crate::bar::{navigate_buttons, palette_button};
 use crate::drag::{drag, zone};
+use crate::hosts::HostId;
 use crate::reorder::Reorder;
 use crate::reveal::{calls_toolbar, toolbar_share};
 use crate::window_mover::moves_window;
@@ -33,6 +35,8 @@ pub struct Sidebar {
     scroll: ScrollHandle,
     /// The tab that was last scrolled into view, and the height of the list then.
     revealed: Option<(SharedString, Pixels)>,
+    /// The hosts that are not connected, at the end.
+    shows_disconnected: bool,
 }
 
 /// How much of the list fades out at its top and at its bottom.
@@ -42,6 +46,8 @@ impl Sidebar {
     pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
         cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
         cx.observe(&drag(cx), |_, _, cx| cx.notify()).detach();
+        let hosts = crate::hosts::shared(cx).clone();
+        cx.observe(&hosts, |_, _, cx| cx.notify()).detach();
         Self {
             workspace,
             hovered: None,
@@ -49,11 +55,21 @@ impl Sidebar {
             resize: None,
             scroll: ScrollHandle::new(),
             revealed: None,
+            shows_disconnected: false,
         }
     }
 
+    fn enter_host(&self, host: &HostId, window: &mut Window, cx: &mut Context<Self>) {
+        self.workspace
+            .update(cx, |workspace, cx| workspace.enter_host(host, window, cx));
+    }
+
     fn tabs(&mut self, width: Pixels, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (rows, height) = self.list(width, window, cx);
+        if crate::hosts::has_remote(cx) {
+            return self.hosts(width, window, cx);
+        }
+        let core = self.workspace.read(cx).core().clone();
+        let (rows, height) = self.list(&core, px(0.), width, window, cx);
         // Scrolled to its end, the list follows its height: it slides down with the rows.
         let policy = Motion::sidebar_rows(Settings::get(cx).animation);
         let height = height.max(spring("list-height", height, policy, window, cx));

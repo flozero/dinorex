@@ -24,7 +24,7 @@ type WhyNot = Option<&'static str>;
 
 pub fn toggle_palette(w: &mut Workspace, _: &Args, window: &mut Window, cx: Cx) {
     let button = w.openers.commands.clone();
-    w.toggle_page(Commands, Some(button), window, cx);
+    w.toggle_page(Commands::default(), Some(button), window, cx);
 }
 
 pub fn restart_server(w: &mut Workspace, _: &Args, _: &mut Window, cx: Cx) {

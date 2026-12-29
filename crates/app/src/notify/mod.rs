@@ -11,6 +11,7 @@ mod rules;
 pub use desktop::{Click, Order, Topic};
 
 use crate::core::{Core, Kind, News, Report, What};
+use crate::hosts;
 use crate::shell::{self, Shell};
 use crate::windows;
 use dinorex_ui::{Notice, NoticeKind, Settings, Sound};
@@ -45,7 +46,8 @@ impl Outputs {
 }
 
 struct Notifier {
-    core: Entity<Core>,
+    /// The client of each host, and what follows it.
+    cores: Vec<(Entity<Core>, [Subscription; 2])>,
     desktop: Sender<Order>,
     sounds: Sender<(Sound, f32)>,
     shown: HashMap<Topic, Shown>,
@@ -59,6 +61,7 @@ struct Notifier {
 
 /// What a notification on screen is about.
 struct Shown {
+    core: Entity<Core>,
     session: SessionId,
     pane: Option<BlockId>,
     /// The status that it tells.
@@ -94,30 +97,27 @@ struct Shared(Entity<Notifier>);
 
 impl Global for Shared {}
 
-pub fn start(core: &Entity<Core>, cx: &mut App) {
-    start_with(core, Outputs::of_the_user(), cx);
+pub fn start(cx: &mut App) {
+    start_with(Outputs::of_the_user(), cx);
 }
 
-pub fn start_with(core: &Entity<Core>, outputs: Outputs, cx: &mut App) {
+pub fn start_with(outputs: Outputs, cx: &mut App) {
     let Outputs {
         desktop,
         sounds,
         mut clicks,
     } = outputs;
-    let core = core.clone();
+    let hosts = hosts::shared(cx).clone();
     let notifier = cx.new(|cx| Notifier {
         _news: vec![
-            cx.subscribe(&core, |this: &mut Notifier, _, news: &News, cx| {
-                this.hear(news, cx)
-            }),
-            cx.observe(&core, |this, _, cx| this.tidy(cx)),
+            cx.observe(&hosts, |this: &mut Notifier, _, cx| this.follow_hosts(cx)),
             cx.observe_global::<Settings>(|this, cx| this.try_sound(cx)),
             cx.on_app_quit(|this, cx| {
                 this.close_all(cx);
                 async {}
             }),
         ],
-        core,
+        cores: Vec::new(),
         desktop,
         sounds,
         shown: HashMap::new(),
@@ -126,6 +126,7 @@ pub fn start_with(core: &Entity<Core>, outputs: Outputs, cx: &mut App) {
         last_sound: None,
         chosen: Chosen::new(Settings::get(cx)),
     });
+    notifier.update(cx, |this, cx| this.follow_hosts(cx));
     cx.set_global(Shared(notifier.clone()));
     cx.spawn(async move |cx| {
         while let Some(click) = clicks.next().await {
@@ -148,31 +149,49 @@ pub fn tidy(cx: &mut App) {
 }
 
 impl Notifier {
-    fn hear(&mut self, news: &News, cx: &mut Context<Self>) {
+    /// Listens to the hosts that are connected now.
+    fn follow_hosts(&mut self, cx: &mut Context<Self>) {
+        let now: Vec<_> = hosts::cores(cx).cloned().collect();
+        self.cores.retain(|(core, _)| now.contains(core));
+        for core in now {
+            if self.cores.iter().any(|(known, _)| *known == core) {
+                continue;
+            }
+            let news = cx.subscribe(&core, |this, core, news: &News, cx| {
+                this.hear(&core, news, cx)
+            });
+            let changes = cx.observe(&core, |this, _, cx| this.tidy(cx));
+            self.cores.push((core, [news, changes]));
+        }
+        self.tidy(cx);
+    }
+
+    fn hear(&mut self, core: &Entity<Core>, news: &News, cx: &mut Context<Self>) {
+        let host = core.read(cx).host().clone();
         let front = windows::front_tab(cx);
         let scene = Scene {
             in_front: front.is_some(),
-            watched: front.flatten().as_ref() == Some(&news.tab),
-            muted: self.core.read(cx).marks().is_muted(&news.tab),
+            watched: front.flatten() == Some((host.clone(), news.tab.clone())),
+            muted: core.read(cx).marks().is_muted(&news.tab),
         };
         if news.what == What::Bell {
             if !scene.watched && !scene.muted {
                 let pane = news.block.clone();
-                self.core.update(cx, |core, cx| {
+                core.update(cx, |core, cx| {
                     core.mark(cx, |marks| marks.set_unread(&pane))
                 });
             }
             return;
         }
         let topic = match news.what {
-            What::Notification { .. } => Topic::Said(news.block.clone()),
-            _ => Topic::Status(news.block.clone()),
+            What::Notification { .. } => Topic::Said(host, news.block.clone()),
+            _ => Topic::Status(host, news.block.clone()),
         };
         // The message of what is already told.
         if matches!(news.what, What::Message(_)) {
             if let Some(shown) = self.shown.get(&topic) {
                 let on_desktop = shown.on_desktop;
-                self.show(topic, news, on_desktop, cx);
+                self.show(topic, core, news, on_desktop, cx);
             }
             return;
         }
@@ -185,9 +204,9 @@ impl Notifier {
         };
         let is_new = !self.shown.contains_key(&topic);
         if is_new && self.crowd.joins(Instant::now()) {
-            return self.show_crowd(news, on_desktop, cx);
+            return self.show_crowd(core, news, on_desktop, cx);
         }
-        self.show(topic, news, on_desktop, cx);
+        self.show(topic, core, news, on_desktop, cx);
     }
 
     /// The user hears what a change of the settings does.
@@ -213,8 +232,15 @@ impl Notifier {
         }
     }
 
-    fn show(&mut self, topic: Topic, news: &News, on_desktop: bool, cx: &mut Context<Self>) {
-        let Some((title, body)) = self.texts(news, cx) else {
+    fn show(
+        &mut self,
+        topic: Topic,
+        core: &Entity<Core>,
+        news: &News,
+        on_desktop: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((title, body)) = texts(core.read(cx), news, cx) else {
             return;
         };
         let kind = match &news.what {
@@ -222,6 +248,7 @@ impl Notifier {
             _ => None,
         };
         let shown = Shown {
+            core: core.clone(),
             session: news.session.clone(),
             pane: Some(news.block.clone()),
             kind,
@@ -231,7 +258,13 @@ impl Notifier {
     }
 
     /// One notification for all the ones that come together.
-    fn show_crowd(&mut self, news: &News, on_desktop: bool, cx: &mut Context<Self>) {
+    fn show_crowd(
+        &mut self,
+        core: &Entity<Core>,
+        news: &News,
+        on_desktop: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.crowd_size = match self.shown.contains_key(&Topic::Crowd) {
             true => self.crowd_size + 1,
             false => 1,
@@ -241,6 +274,7 @@ impl Notifier {
             count => format!("{count} more programs have news"),
         };
         let shown = Shown {
+            core: core.clone(),
             session: news.session.clone(),
             pane: None,
             kind: None,
@@ -285,31 +319,6 @@ impl Notifier {
         self.shown.insert(topic, shown);
     }
 
-    /// The first line and the others. The last one says where it comes from.
-    fn texts(&self, news: &News, cx: &App) -> Option<(String, String)> {
-        let core = self.core.read(cx);
-        let session = core.state().session(&news.session)?;
-        let block = session.block(&news.block)?;
-        let tab = session.window(&news.tab)?;
-        let place = format!("{} · {}", core.tab(tab).title.plain(), session.label);
-        let with_place = |text: &str| match text {
-            "" => place.clone(),
-            text => format!("{text}\n{place}"),
-        };
-        Some(match &news.what {
-            What::Status(report) | What::Message(report) => {
-                let message = report.message.as_deref().unwrap_or_default();
-                let name = core.program_name(block);
-                (sentence(&name, report), with_place(message))
-            }
-            What::Notification { title, body } if title.is_empty() => {
-                (core.program_name(block).to_string(), with_place(body))
-            }
-            What::Notification { title, body } => (title.clone(), with_place(body)),
-            What::Bell => return None,
-        })
-    }
-
     fn withdraw(&mut self, topic: &Topic, cx: &mut Context<Self>) {
         let Some(shown) = self.shown.remove(topic) else {
             return;
@@ -326,8 +335,11 @@ impl Notifier {
             return;
         }
         let front = windows::front_tab(cx);
-        let core = self.core.read(cx);
         let is_old = |shown: &Shown| {
+            if !self.cores.iter().any(|(core, _)| *core == shown.core) {
+                return true;
+            }
+            let core = shown.core.read(cx);
             let Some(pane) = &shown.pane else {
                 // The crowd is about the whole app.
                 return shown.on_desktop && front.is_some();
@@ -340,7 +352,8 @@ impl Notifier {
             let now = core.report(pane).map(|report: Report| report.kind);
             front
                 .as_ref()
-                .is_some_and(|shown| shown.as_ref() == Some(&tab.id))
+                .and_then(Option::as_ref)
+                .is_some_and(|(host, front)| host == core.host() && *front == tab.id)
                 || shown.kind.is_some_and(|kind| now != Some(kind))
         };
         let old = self.shown.iter().filter(|(_, shown)| is_old(shown));
@@ -364,6 +377,7 @@ impl Notifier {
             return;
         };
         let (session, pane) = (shown.session.clone(), shown.pane.clone());
+        let host = shown.core.read(cx).host().clone();
         self.withdraw(&click.topic, cx);
         cx.defer(move |cx| {
             let window = windows::last(cx).and_then(|window| window.downcast::<Shell>());
@@ -376,6 +390,9 @@ impl Notifier {
                 window.activate_window();
                 shell.workspace.update(cx, |workspace, cx| {
                     workspace.close_settings(window, cx);
+                    if pane.is_some() {
+                        workspace.enter_host(&host, window, cx);
+                    }
                     match pane {
                         Some(pane) if workspace.has_pane(&session, &pane, cx) => {
                             workspace.go_to_pane(&session, &pane, cx)
@@ -387,6 +404,33 @@ impl Notifier {
             });
         });
     }
+}
+
+/// The first line and the others. The last one says where it comes from.
+fn texts(core: &Core, news: &News, cx: &App) -> Option<(String, String)> {
+    let session = core.state().session(&news.session)?;
+    let block = session.block(&news.block)?;
+    let tab = session.window(&news.tab)?;
+    let mut place = format!("{} · {}", core.tab(tab).title.plain(), session.label);
+    if *core.host() != hosts::HERE {
+        place = format!("{place} · {}", hosts::name_of(core.host(), cx));
+    }
+    let with_place = |text: &str| match text {
+        "" => place.clone(),
+        text => format!("{text}\n{place}"),
+    };
+    Some(match &news.what {
+        What::Status(report) | What::Message(report) => {
+            let message = report.message.as_deref().unwrap_or_default();
+            let name = core.program_name(block);
+            (sentence(&name, report), with_place(message))
+        }
+        What::Notification { title, body } if title.is_empty() => {
+            (core.program_name(block).to_string(), with_place(body))
+        }
+        What::Notification { title, body } => (title.clone(), with_place(body)),
+        What::Bell => return None,
+    })
 }
 
 /// The button of a notice does the same as a click on the desktop.
@@ -403,8 +447,8 @@ fn send_sound(sounds: &Sender<(Sound, f32)>, sound: Sound, cx: &App) {
 
 fn notice_topic(topic: &Topic) -> String {
     match topic {
-        Topic::Status(pane) => format!("status {pane}"),
-        Topic::Said(pane) => format!("said {pane}"),
+        Topic::Status(host, pane) => format!("status {host} {pane}"),
+        Topic::Said(host, pane) => format!("said {host} {pane}"),
         Topic::Crowd => "crowd".to_owned(),
     }
 }

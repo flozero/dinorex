@@ -7,6 +7,7 @@ use super::needs::Need::{self, *};
 use super::{Action, Category, Refuse, Run};
 use crate::blocks::{self, NewBlock};
 use crate::files;
+use crate::hosts::actions as hosts;
 use crate::look;
 use crate::palette::{ActionList, BlockActions, GoTo, InsertPath, Scope};
 use crate::settings::{Route, copy_debug_info};
@@ -104,6 +105,7 @@ const SPLIT: Param = needs(
 const WAY: Param = needs("direction", Kind::OneOf(&["backward", "forward"]));
 const AGAIN: Param = needs("direction", Kind::OneOf(&["same", "opposite"]));
 const MOTIONS: &[&str] = &motions();
+const HOST: Param = may_have("host", Kind::Text);
 const SESSION: Param = may_have("session_id", Kind::Text);
 
 #[rustfmt::skip]
@@ -146,6 +148,19 @@ pub const ACTIONS: &[Action] = &[
     action("dinorex.session.expand_all", "Expand All Sessions", Category::Session, "unfold open sidebar", |w, args, _, cx| collapse_others(w, args, false, cx)).needs(&[AllTabs, Sessions, Sidebar]),
     action("dinorex.session.move_up", "Move Session Up", Category::Session, "order before", |w, _, _, cx| w.shift_session(false, cx)).needs(&[Server, AllTabs, Session]).only_if(|_, w, cx| no_room_for_session(w, false, cx)).repeats(),
     action("dinorex.session.move_down", "Move Session Down", Category::Session, "order after", |w, _, _, cx| w.shift_session(true, cx)).needs(&[Server, AllTabs, Session]).only_if(|_, w, cx| no_room_for_session(w, true, cx)).repeats(),
+
+    // Hosts
+    action("session.new.on_host", "New Session on Host…", Category::Session, "create remote server computer", hosts::new_session).takes(&[HOST]).needs(&[AllTabs]).only_if(hosts::cannot_make_session).opens_page(),
+    action("client.host.switch", "Switch Host…", Category::App, "go remote server computer", hosts::switch).takes(&[HOST]).needs(&[AllTabs]).only_if(hosts::cannot_switch).opens_page(),
+    action("client.host.add", "Add Remote Host…", Category::App, "ssh server computer connect new", hosts::add).opens_page(),
+    action("client.host.connect", "Connect Host…", Category::App, "ssh server remote computer", hosts::connect).takes(&[HOST]).only_if(hosts::cannot_connect).opens_page(),
+    action("client.host.disconnect", "Disconnect Host…", Category::App, "ssh server remote computer close", hosts::disconnect).takes(&[HOST]).only_if(hosts::cannot_disconnect).opens_page(),
+    action("client.host.remove", "Remove Host…", Category::App, "delete forget server remote computer", hosts::remove).takes(&[HOST]).only_if(hosts::cannot_remove).opens_page(),
+    action("dinorex.host.edit", "Edit Hosts…", Category::App, "remote server address name color", |w, _, window, cx| w.open_settings(Route::named("remote_hosts"), window, cx)),
+    action("dinorex.host.show", "Show Host Details", Category::App, "", hosts::show).menu_only(),
+    action("dinorex.host.retry", "Try Host Again", Category::App, "", hosts::retry).menu_only(),
+    action("dinorex.host.move_up", "Move Host Up", Category::App, "", hosts::move_up).menu_only(),
+    action("dinorex.host.move_down", "Move Host Down", Category::App, "", hosts::move_down).menu_only(),
 
     // Tab
     action("client.tab.new", "New Tab", Category::Tab, "create add open", new_tab).needs(&[Server, AllTabs]),

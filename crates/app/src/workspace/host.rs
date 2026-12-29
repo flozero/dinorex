@@ -31,25 +31,6 @@ impl Workspace {
         }
     }
 
-    /// Shows a session of a host, or a tab of it.
-    pub fn go_to_host(
-        &mut self,
-        host: &HostId,
-        session: &SessionId,
-        tab: Option<&WindowId>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.enter_host(host, window, cx);
-        if self.host(cx) != host {
-            return;
-        }
-        match tab {
-            Some(tab) => self.go_to(session, tab, cx),
-            None => self.show_session(session, cx),
-        }
-    }
-
     fn change_core(&mut self, core: Entity<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.close_popup(window, cx);
         self.stop_sequence(cx);
@@ -90,11 +71,19 @@ impl Workspace {
 
     /// The host on screen can be disconnected, removed, or connected again.
     pub(super) fn follow_hosts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.follow_host_pages(window, cx);
         let host = self.host(cx).clone();
         let core = hosts::get(&host, cx).and_then(|host| host.core.clone());
         match core.or_else(|| hosts::here(cx).cloned()) {
+            // It was made for a tab of that host.
+            Some(core) if core != self.core && self.only_tab && *core.read(cx).host() != host => {
+                window.remove_window()
+            }
             Some(core) if core != self.core => self.change_core(core, window, cx),
-            _ => cx.notify(),
+            _ => {
+                self.follow_palette(window, cx);
+                cx.notify();
+            }
         }
     }
 }

@@ -28,7 +28,7 @@ pub use popup::{OpenPopup, Popup};
 pub use rename::Named;
 
 use crate::activity::ActivityPopup;
-use crate::core::{self, Core};
+use crate::core::Core;
 use crate::failure;
 use crate::hints::Hints;
 use crate::hosts::{self, HostId};
@@ -81,6 +81,8 @@ pub struct Workspace {
     /// What the open menu is about, or what a script has named. Actions prefer it to what is on
     /// screen.
     target: Option<Named>,
+    /// The same for a host.
+    menu_host: Option<HostId>,
     popup: Option<OpenPopup>,
     pub(crate) activity_popup: Option<Entity<ActivityPopup>>,
     /// The popup fades out.
@@ -191,6 +193,7 @@ impl Workspace {
             selection: Selection::default(),
             clicked_shown: false,
             target: None,
+            menu_host: None,
             popup: None,
             activity_popup: None,
             activity_closes: false,
@@ -475,7 +478,7 @@ impl Workspace {
         // A tab made here can have its new id in the state before the answer that tells it.
         let waits = |tab: &WindowId| self.core.read(cx).rex().made_window(tab) == Made::Waiting;
         let is_gone = self.tab(session).is_none() && !self.tab.as_ref().is_some_and(waits);
-        let leads = windows::leads(self.id, &session.id, cx);
+        let leads = windows::leads(self.id, self.host(cx), &session.id, cx);
         if self.tab == session.active_window || !(is_gone || leads) {
             return;
         }
@@ -494,7 +497,7 @@ impl Workspace {
         let before = std::mem::replace(&mut self.tab, tab);
         self.remember(cx);
         self.core.update(cx, |core, cx| {
-            let before = before.filter(|before| !windows::shows(before, cx));
+            let before = before.filter(|before| !windows::shows(core.host(), before, cx));
             let mut sessions = core.state().sessions.iter();
             let left = before.and_then(|id| sessions.find_map(|session| session.window(&id)));
             let blocks = left.into_iter().flat_map(Tab::blocks);
@@ -578,10 +581,13 @@ impl Workspace {
 
     /// Creates a session and shows it.
     pub fn new_session(&mut self, name: Option<String>, cx: &mut Context<Self>) {
-        let shell = core::shell(cx);
+        let core = self.core.read(cx);
+        let shell = core.shell(cx);
         let folder = Settings::get(cx).new_session_folder.trim();
         let shell = match folder {
             "" => shell,
+            // It is a folder of this computer.
+            _ if !core.is_same_computer() => shell,
             folder => shell.in_folder(&in_home(folder)),
         };
         self.create_session(name, &shell, cx);
@@ -589,7 +595,11 @@ impl Workspace {
 
     /// Opens a tab in this folder, in the session on screen or in a new one.
     pub fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
-        let shell = core::shell(cx).in_folder(&folder.to_string_lossy());
+        let shell = self
+            .core
+            .read(cx)
+            .shell(cx)
+            .in_folder(&folder.to_string_lossy());
         self.open_in_tab(shell, cx);
     }
 
@@ -670,9 +680,8 @@ impl Workspace {
 
     /// Notes what the next run needs, when it has changed.
     pub fn remember(&mut self, cx: &mut Context<Self>) {
-        let host = self.host(cx);
         let memory = WindowMemory {
-            host: (*host != hosts::HERE).then(|| host.to_string()),
+            host: windows::remembered(self.host(cx)),
             session: self.session.as_ref().map(ToString::to_string),
             tab: self.tab.as_ref().map(ToString::to_string),
             collapsed_sessions: self.collapsed.clone(),

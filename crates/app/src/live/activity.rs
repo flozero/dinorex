@@ -28,10 +28,7 @@ impl Outside {
             sounds: played,
             clicks: clicked,
         };
-        let core = test.app.core.clone();
-        test.app
-            .cx
-            .update(|cx| notify::start_with(&core, outputs, cx));
+        test.app.cx.update(|cx| notify::start_with(outputs, cx));
         Self {
             desktop,
             sounds,
@@ -197,7 +194,7 @@ fn news_are_in_the_window_or_on_the_desktop(cx: &mut TestAppContext) {
     test.goes_to_the_background();
     let pane = test.pane_of(2);
     test.program_writes(2, &status("blocked", "Go on?"));
-    let topic = Topic::Status(pane);
+    let topic = Topic::Status(crate::hosts::HERE, pane);
     let orders = outside.orders();
     let [
         Order::Show {

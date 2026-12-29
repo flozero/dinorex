@@ -2,6 +2,7 @@
 //!
 //! The calls can take long, so a thread makes them. Another one hears the clicks.
 
+use crate::hosts::HostId;
 use futures::channel::mpsc::UnboundedSender;
 use rex_client::BlockId;
 use std::collections::HashMap;
@@ -15,9 +16,9 @@ use zbus::zvariant::Value;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Topic {
     /// The status of the program of a pane.
-    Status(BlockId),
+    Status(HostId, BlockId),
     /// What a program has asked to show.
-    Said(BlockId),
+    Said(HostId, BlockId),
     /// Many panes at once.
     Crowd,
 }

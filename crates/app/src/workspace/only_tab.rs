@@ -14,7 +14,7 @@ impl Workspace {
 
     /// Another window was made for this tab.
     pub fn is_elsewhere(&self, tab: &WindowId, cx: &App) -> bool {
-        !self.only_tab && windows::holder(tab, cx).is_some()
+        !self.only_tab && windows::holder(self.host(cx), tab, cx).is_some()
     }
 
     /// Follows the tab wherever it goes. False when it has closed: the window goes with it.
@@ -38,7 +38,7 @@ impl Workspace {
     /// Goes to the window of the current tab.
     pub fn go_to_window(&self, cx: &mut Context<Self>) {
         let tab = self.current_tab(cx);
-        if let Some(window) = tab.and_then(|(_, tab)| windows::holder(&tab, cx)) {
+        if let Some(window) = tab.and_then(|(_, tab)| windows::holder(self.host(cx), &tab, cx)) {
             windows::activate(window, cx);
         }
     }
@@ -48,7 +48,7 @@ impl Workspace {
         let Some((session, tab)) = self.current_tab(cx) else {
             return;
         };
-        if let Some(window) = windows::holder(&tab, cx) {
+        if let Some(window) = windows::holder(self.host(cx), &tab, cx) {
             windows::close(window, cx);
             self.go_to(&session, &tab, cx);
         }

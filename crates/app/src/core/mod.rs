@@ -106,7 +106,7 @@ impl EventEmitter<Update> for Core {}
 impl EventEmitter<News> for Core {}
 
 /// A shell that knows where this app is: `rex app` runs it from there.
-pub fn shell(cx: &App) -> BlockSpec {
+fn shell_here(cx: &App) -> BlockSpec {
     static APP: LazyLock<Option<String>> = LazyLock::new(|| {
         let path = std::env::current_exe().ok()?;
         path.into_os_string().into_string().ok()
@@ -313,11 +313,20 @@ impl Core {
         Some(tab)
     }
 
+    /// The shell of new terminals. Another computer has its own programs and folders, and does not
+    /// learn the ones of this computer.
+    pub fn shell(&self, cx: &App) -> BlockSpec {
+        match self.same_computer {
+            true => shell_here(cx),
+            false => BlockSpec::shell(),
+        }
+    }
+
     /// A shell in the folder of this pane.
     pub fn shell_beside(&self, block: Option<&BlockId>, cx: &App) -> BlockSpec {
         match block.and_then(|block| self.folder(block)) {
-            Some(folder) => shell(cx).in_folder(&folder),
-            None => shell(cx),
+            Some(folder) => self.shell(cx).in_folder(&folder),
+            None => self.shell(cx),
         }
     }
 
@@ -483,8 +492,15 @@ impl Core {
         }
     }
 
+    /// The name of an element about this id: another host can have the same one.
+    pub fn unique(&self, id: impl std::fmt::Display) -> SharedString {
+        match self.host == hosts::HERE {
+            true => id.to_string().into(),
+            false => format!("{}/{id}", self.host).into(),
+        }
+    }
+
     fn key(&self, window: &WindowId) -> SharedString {
-        let first = self.first_ids.get(window).unwrap_or(window);
-        first.as_str().to_owned().into()
+        self.unique(self.first_ids.get(window).unwrap_or(window))
     }
 }

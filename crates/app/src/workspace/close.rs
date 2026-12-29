@@ -4,6 +4,7 @@ use super::rename::{known_pane, known_tab};
 use super::{Named, Popup, Workspace};
 use crate::close_card::CloseCard;
 use crate::core::Concern;
+use crate::hosts::HostId;
 use crate::{failure, prompts, windows};
 use dinorex_ui::{ConfirmClose, Notice, NoticeKind, Settings, Target};
 use gpui::{App, AppContext, Context, Window};
@@ -99,7 +100,7 @@ impl Closing {
     }
 
     /// The panes that go away, and whether their tab is on screen in a window.
-    fn blocks(&self, session: &Session, cx: &App) -> Vec<(BlockId, bool)> {
+    fn blocks(&self, host: &HostId, session: &Session, cx: &App) -> Vec<(BlockId, bool)> {
         let goes = |tab: &Tab, block: &BlockId| match self {
             Self::Panes(_, panes) => panes.contains(block),
             Self::Tabs(_, tabs) => tabs.contains(&tab.id),
@@ -107,7 +108,7 @@ impl Closing {
         };
         let mut blocks = Vec::new();
         for tab in &session.windows {
-            let shown = windows::shows(&tab.id, cx);
+            let shown = windows::shows(host, &tab.id, cx);
             for block in tab.blocks().filter(|block| goes(tab, &block.id)) {
                 blocks.push((block.id.clone(), shown));
             }
@@ -144,7 +145,7 @@ impl Workspace {
         if when == ConfirmClose::Never {
             return self.close(closing, cx);
         }
-        let blocks = closing.blocks(&session, cx);
+        let blocks = closing.blocks(self.host(cx), &session, cx);
         let ids: Vec<_> = blocks.iter().map(|(block, _)| block.clone()).collect();
         let core = self.core.clone();
         let concerns = core.update(cx, |core, cx| core.concerns(&ids, cx));

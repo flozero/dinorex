@@ -209,6 +209,10 @@ pub struct Page {
     pub actions: Vec<Action>,
     /// A few words at the bottom left, such as who asks.
     pub note: Option<SharedString>,
+    /// What the page is about, in whole, under the field.
+    pub message: Option<SharedString>,
+    /// The typed text is a password: it is never shown.
+    pub secret: bool,
     /// It opens by itself, maybe while the user types something else: Enter waits for a [`CALM`](crate::CALM).
     pub unasked: bool,
 }

@@ -1,16 +1,18 @@
 //! Change Session: choose a session, or type the name of a new one.
 
-use super::{Choice, Content, GoTo, Scope, Then};
+use super::{AddHost, Choice, Content, For, GoTo, HostList, Scope, Then, go_to};
 use crate::actions;
-use crate::windows;
+use crate::core::Core;
+use crate::hosts;
 use crate::workspace::Workspace;
 use dinorex_ui::picker::{Item, Kind, Mode, Page, Section};
 use dinorex_ui::{Icon, Settings};
 use gpui::{App, Context, Window};
-use rex_client::SessionId;
 
 pub const ID: &str = "sessions";
 const NEW: &str = "new";
+const ON_HOST: &str = "new-on-host";
+const ADD_HOST: &str = "add-host";
 
 #[derive(Default)]
 pub struct Sessions {
@@ -55,18 +57,29 @@ impl Workspace {
     }
 }
 
+/// The sessions of a host, under its name when there are several.
+fn of_host(core: &Core, workspace: &Workspace, cx: &App) -> Section {
+    let is_current = core.host() == workspace.host(cx);
+    let sessions = core.state().sessions.iter().map(|session| {
+        let is_shown = is_current && workspace.session_id() == Some(&session.id);
+        let id = format!("session:{}", core.unique(&session.id));
+        Item::new(id, session.label.clone())
+            .keywords(session.id.to_string())
+            .checked(is_shown)
+            .marked(!is_shown && core.session_wants_attention(session))
+    });
+    match hosts::name_among_others(core.host(), cx) {
+        Some(host) => Section::titled(host, sessions.collect()),
+        None => Section::new(sessions.collect()),
+    }
+}
+
 impl Content for Sessions {
     fn page(&self, workspace: &Workspace, cx: &App) -> Page {
-        let core = workspace.core().read(cx);
-        let state = core.state();
-        let sessions = state.sessions.iter().map(|session| {
-            let is_shown = workspace.session_id() == Some(&session.id);
-            Item::new(session.id.to_string(), session.label.clone())
-                .keywords(session.id.to_string())
-                .checked(is_shown)
-                .marked(!is_shown && core.session_wants_attention(session))
-        });
-        let mut sections = vec![Section::new(sessions.collect())];
+        let state = workspace.core().read(cx).state();
+        let mut sections: Vec<_> = hosts::cores(cx)
+            .map(|core| of_host(core.read(cx), workspace, cx))
+            .collect();
         // A typed name has a row of its own that creates it.
         if self.typed.trim().is_empty() {
             let new = Item::new(NEW, "New Session").icon(Icon::SessionPlus);
@@ -78,7 +91,14 @@ impl Content for Sessions {
                 true => new,
                 false => new.disabled("The Rex server is not connected."),
             };
-            sections.push(Section::after_line(vec![new]));
+            let mut items = vec![new];
+            if hosts::has_remote(cx) {
+                let on_host = Item::new(ON_HOST, "New Session on Host…").icon(Icon::Server);
+                items.push(on_host.opens_page());
+            }
+            let add = Item::new(ADD_HOST, "Add Remote Host…").icon(Icon::HostPlus);
+            items.push(add.opens_page());
+            sections.push(Section::after_line(items));
         }
         let mode = Mode::OneOrText {
             confirm: "Create".into(),
@@ -106,20 +126,20 @@ impl Content for Sessions {
         self.typed = text.to_owned();
     }
 
-    fn choose(&mut self, choice: Choice, _: &mut Workspace, _: &mut Context<Workspace>) -> Then {
+    fn choose(&mut self, choice: Choice, _: &mut Workspace, cx: &mut Context<Workspace>) -> Then {
         match choice {
             Choice::Item(item) if item == NEW => Then::act(|w, _, cx| w.new_session(None, cx)),
-            Choice::Item(item) => {
-                let session = SessionId::new(&item);
-                Then::act(move |w, _, cx| w.show_session(&session, cx))
+            Choice::Item(item) if item == ON_HOST => {
+                Then::Open(Box::new(HostList(For::NewSession)))
             }
+            Choice::Item(item) if item == ADD_HOST => Then::Open(Box::new(AddHost::default())),
+            Choice::Item(item) => go_to::go(&item, cx),
             Choice::Text(name) => {
                 let name = name.trim().to_owned();
                 Then::act(move |w, _, cx| w.new_session(Some(name), cx))
             }
-            Choice::Action { item, .. } if item != NEW => {
-                let session = SessionId::new(&item);
-                Then::act(move |_, _, cx| cx.defer(move |cx| windows::open_session(&session, cx)))
+            Choice::Action { item, .. } if ![NEW, ON_HOST, ADD_HOST].contains(&&*item) => {
+                go_to::open_in_window(&item)
             }
             Choice::Action { .. } | Choice::Items(_) => Then::Stay,
         }

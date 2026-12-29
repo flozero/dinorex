@@ -116,6 +116,17 @@ impl PluginAddress {
     }
 }
 
+impl SshAddress {
+    /// The computer alone, as `rex server install` wants it.
+    pub fn without_socket(&self) -> String {
+        let computer = Self {
+            socket: None,
+            ..self.clone()
+        };
+        Address::Ssh(computer).to_string()
+    }
+}
+
 impl fmt::Display for Address {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

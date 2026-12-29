@@ -252,7 +252,9 @@ impl Picker {
         self.refusal = None;
         let state = self.current();
         let (text, placeholder) = (state.typed.clone(), state.page.placeholder.clone());
+        let is_secret = state.page.secret;
         self.field.update(cx, |field, cx| {
+            field.set_masked(is_secret, window, cx);
             field.set_placeholder(placeholder, window, cx);
             field.set_value(text, window, cx);
             if is_new {

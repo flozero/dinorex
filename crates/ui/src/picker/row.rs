@@ -96,6 +96,7 @@ impl Picker {
         };
         let title = match state.typed.trim() {
             "" => confirm.clone(),
+            _ if state.page.secret => confirm.clone(),
             typed => format!("{confirm} “{typed}”").into(),
         };
         let start = match self.has_start_column() {

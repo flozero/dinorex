@@ -3,6 +3,7 @@
 //! - Each host that is connected has its own [`Core`], with threads of its own. So a host that is
 //!   slow or dead costs nothing to the others, nor to the start.
 //! - `saved.rs` has their file, `status.rs` says how each one is doing.
+//! - `news.rs` tells the user when a host needs him, `actions.rs` has the actions about hosts.
 //! - [`shared`] is what views observe. Change the list only with the functions of [`Hosts`].
 //!
 //! # A remote host is not trusted
@@ -11,20 +12,22 @@
 //! always the one of a [`Core`]: never look for an id in all the hosts. What a remote server asks
 //! this app to do is refused, or waits for the user: see `remote.rs`.
 
-pub mod agent;
+pub mod actions;
+mod agent;
+mod news;
 mod saved;
 mod status;
 
-pub use saved::{File, HostColor, LONGEST_NAME, SavedHost};
+pub use news::open as show;
+pub use saved::{File, LONGEST_NAME, SavedHost};
 pub use status::HostStatus;
 
 use crate::core::{Core, Marks};
 use crate::failure;
-use dinorex_ui::Settings;
+use dinorex_ui::{Icon, Settings};
 use gpui::{App, AppContext, Context, Entity, Global, SharedString, Subscription};
 use rex_client::{Address, Options, Programs};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type HostId = SharedString;
@@ -38,8 +41,12 @@ pub struct Host {
     pub saved: Option<SavedHost>,
     /// `None` when it is not connected, nor about to be.
     pub core: Option<Entity<Core>>,
+    /// For the main one, that the user has not named.
+    main_name: SharedString,
     /// The host before it in the list that leads to the same server.
     same_as: Option<HostId>,
+    /// The user has just asked for it: what it needs is asked at once.
+    is_wanted: bool,
     _news: Option<Subscription>,
 }
 
@@ -51,7 +58,14 @@ impl Host {
     pub fn name(&self) -> SharedString {
         match &self.saved {
             Some(saved) => saved.name().into(),
-            None => "This Computer".into(),
+            None => self.main_name.clone(),
+        }
+    }
+
+    pub fn icon(&self) -> Icon {
+        match self.is_here() {
+            true => Icon::Laptop,
+            false => Icon::Server,
         }
     }
 }
@@ -106,13 +120,30 @@ pub fn start(core: Entity<Core>, file: File, marks: BTreeMap<String, Marks>, cx:
             hosts.follow(index, cx);
         }
     });
+    news::start(&hosts, cx);
 }
 
-/// Asks for another attempt.
-pub fn retry(id: &HostId, cx: &App) {
-    if let Some(core) = get(id, cx).and_then(|host| host.core.as_ref()) {
-        core.read(cx).rex().retry_now();
+/// Reads a [`Core::unique`]: the host, and the id that it gave.
+pub fn split(key: &str) -> (HostId, &str) {
+    match key.split_once('/') {
+        Some((host, id)) => (host.to_owned().into(), id),
+        None => (HERE, key),
     }
+}
+
+pub fn name_of(id: &HostId, cx: &App) -> SharedString {
+    get(id, cx).map(Host::name).unwrap_or_default()
+}
+
+/// The name of a host, when there is more than one to tell apart.
+pub fn name_among_others(id: &HostId, cx: &App) -> Option<SharedString> {
+    has_remote(cx).then(|| name_of(id, cx))
+}
+
+/// The host that a script or a user names: by its id, else by its name.
+pub fn named<'a>(text: &str, cx: &'a App) -> Option<&'a Host> {
+    let is_named = |host: &&Host| host.name().to_lowercase() == text.to_lowercase();
+    get(&text.to_owned().into(), cx).or_else(|| list(cx).iter().find(is_named))
 }
 
 pub fn status(host: &Host, cx: &App) -> HostStatus {
@@ -130,7 +161,7 @@ pub fn status(host: &Host, cx: &App) -> HostStatus {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Wrong {
     Address(String),
-    Label(&'static str),
+    Label(String),
 }
 
 impl Hosts {
@@ -141,11 +172,18 @@ impl Hosts {
         cx: &mut Context<Self>,
     ) -> Self {
         let news = Self::observe(&core, cx);
+        let main_name = match core.read(cx).is_same_computer() {
+            true => "This Computer".into(),
+            // The app was started for the server of another one.
+            false => core.read(cx).address().name().into(),
+        };
         let mut list = vec![Host {
             id: HERE,
             saved: None,
+            main_name,
             core: Some(core),
             same_as: None,
+            is_wanted: false,
             _news: Some(news),
         }];
         for saved in file.read() {
@@ -157,10 +195,6 @@ impl Hosts {
     /// The file has a mistake: nothing can be saved before the user corrects it.
     pub fn problem(&self) -> Option<&str> {
         self.file.problem.as_deref()
-    }
-
-    pub fn file(&self) -> Option<PathBuf> {
-        self.file.path().map(ToOwned::to_owned)
     }
 
     /// For the next run.
@@ -196,21 +230,13 @@ impl Hosts {
         if saved.disconnected || host.core.is_some() || host.same_as.is_some() {
             return;
         }
-        let Ok(address) = Address::read(&saved.address) else {
+        let Some(options) = options(&saved.address, cx) else {
             return;
-        };
-        let options = Options {
-            address,
-            programs: Programs {
-                ssh_agent: agent::socket(Settings::get(cx)),
-                ..Programs::default()
-            },
-            same_computer: false,
-            ..Options::default()
         };
         let marks = self.marks.get(&saved.id).cloned().unwrap_or_default();
         match Core::start_host(options, host.id.clone(), marks, cx) {
             Ok(core) => {
+                crate::remote::start_far(&core, cx);
                 let host = &mut self.list[index];
                 host._news = Some(Self::observe(&core, cx));
                 host.core = Some(core);
@@ -228,9 +254,7 @@ impl Hosts {
         if let Some(core) = host.core.take() {
             let marks = core.read(cx).marks().clone();
             self.marks.insert(host.id.to_string(), marks);
-            let rex = core.read(cx).rex().clone();
-            // It waits for the last actions to leave.
-            cx.background_spawn(async move { rex.close() }).detach();
+            close_client(&core, cx);
         }
         let id = self.list[index].id.clone();
         self.free_doubles(&id, cx);
@@ -272,6 +296,28 @@ impl Hosts {
 
     pub fn connect(&mut self, id: &HostId, cx: &mut Context<Self>) {
         self.set_disconnected(id, false, cx);
+        self.want(id);
+    }
+
+    /// Asks for another attempt.
+    pub fn retry(&mut self, id: &HostId, cx: &mut Context<Self>) {
+        self.want(id);
+        if let Some(core) = get(id, cx).and_then(|host| host.core.as_ref()) {
+            core.read(cx).rex().retry_now();
+        }
+        cx.notify();
+    }
+
+    fn want(&mut self, id: &HostId) {
+        if let Some(host) = self.list.iter_mut().find(|host| host.id == *id) {
+            host.is_wanted = true;
+        }
+    }
+
+    /// Whether the user waits for this host. True only once.
+    fn take_wanted(&mut self, id: &HostId) -> bool {
+        let host = self.list.iter_mut().find(|host| host.id == *id);
+        host.is_some_and(|host| std::mem::take(&mut host.is_wanted))
     }
 
     pub fn disconnect(&mut self, id: &HostId, cx: &mut Context<Self>) {
@@ -303,12 +349,12 @@ impl Hosts {
         }
         let label = label.trim();
         if label.chars().count() > LONGEST_NAME || label.chars().any(char::is_control) {
-            return Err(Wrong::Label("This name is too long."));
+            return Err(Wrong::Label("This name is too long.".into()));
         }
         let others = self.list.iter().filter(|host| Some(&host.id) != id);
         let is_taken = |host: &Host| host.name().to_lowercase() == label.to_lowercase();
         if !label.is_empty() && others.into_iter().any(is_taken) {
-            return Err(Wrong::Label("Another host has this name."));
+            return Err(Wrong::Label("Another host has this name.".into()));
         }
         Ok(())
     }
@@ -318,7 +364,7 @@ impl Hosts {
         &mut self,
         label: &str,
         address: &str,
-        color: Option<HostColor>,
+        color: &str,
         cx: &mut Context<Self>,
     ) -> Result<HostId, Wrong> {
         self.check(None, label, address)?;
@@ -326,12 +372,13 @@ impl Hosts {
             id: self.new_id(),
             label: label.trim().to_owned(),
             address: address.trim().to_owned(),
-            color,
+            color: color.to_owned(),
             disconnected: false,
         };
         let host = not_connected(saved);
         let id = host.id.clone();
         self.list.push(host);
+        self.want(&id);
         self.follow(self.list.len() - 1, cx);
         self.save(cx);
         Ok(id)
@@ -343,7 +390,7 @@ impl Hosts {
         id: &HostId,
         label: &str,
         address: &str,
-        color: Option<HostColor>,
+        color: &str,
         cx: &mut Context<Self>,
     ) -> Result<(), Wrong> {
         self.check(Some(id), label, address)?;
@@ -357,8 +404,9 @@ impl Hosts {
         let has_moved = saved.address != address;
         saved.label = label.trim().to_owned();
         saved.address = address.to_owned();
-        saved.color = color;
+        saved.color = color.to_owned();
         if has_moved {
+            self.want(id);
             self.leave(index, cx);
             self.follow(index, cx);
         }
@@ -406,12 +454,39 @@ impl Hosts {
     }
 }
 
+/// `None` when it is not an address.
+fn options(address: &str, cx: &App) -> Option<Options> {
+    Some(Options {
+        address: Address::read(address).ok()?,
+        programs: Programs {
+            ssh_agent: agent::socket(Settings::get(cx)),
+            ..Programs::default()
+        },
+        same_computer: false,
+        ..Options::default()
+    })
+}
+
+/// A client that no window shows, to see if this address works.
+pub fn try_address(address: &str, cx: &mut App) -> Option<Entity<Core>> {
+    let core = Core::start_host(options(address, cx)?, "test".into(), Marks::default(), cx);
+    core.inspect_err(|error| failure::tell(error, cx)).ok()
+}
+
+pub fn close_client(core: &Entity<Core>, cx: &App) {
+    let rex = core.read(cx).rex().clone();
+    // It waits for the last actions to leave.
+    cx.background_spawn(async move { rex.close() }).detach();
+}
+
 fn not_connected(saved: SavedHost) -> Host {
     Host {
         id: saved.id.clone().into(),
         saved: Some(saved),
+        main_name: SharedString::default(),
         core: None,
         same_as: None,
+        is_wanted: false,
         _news: None,
     }
 }

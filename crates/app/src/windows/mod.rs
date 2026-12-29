@@ -83,9 +83,15 @@ pub fn open_beside(id: WindowId, cx: &mut App) {
     );
 }
 
+/// How the memory of a window names a host.
+pub fn remembered(host: &HostId) -> Option<String> {
+    (*host != hosts::HERE).then(|| host.to_string())
+}
+
 /// Opens a window that shows this session.
-pub fn open_session(session: &rex_client::SessionId, cx: &mut App) {
+pub fn open_session(host: &HostId, session: &rex_client::SessionId, cx: &mut App) {
     let memory = WindowMemory {
+        host: remembered(host),
         session: Some(session.to_string()),
         ..WindowMemory::default()
     };
@@ -93,8 +99,14 @@ pub fn open_session(session: &rex_client::SessionId, cx: &mut App) {
 }
 
 /// Opens a window for this tab only.
-pub fn open_for(session: &rex_client::SessionId, tab: &rex_client::WindowId, cx: &mut App) {
+pub fn open_for(
+    host: &HostId,
+    session: &rex_client::SessionId,
+    tab: &rex_client::WindowId,
+    cx: &mut App,
+) {
     let memory = WindowMemory {
+        host: remembered(host),
         session: Some(session.to_string()),
         tab: Some(tab.to_string()),
         only_tab: true,
@@ -104,8 +116,8 @@ pub fn open_for(session: &rex_client::SessionId, tab: &rex_client::WindowId, cx:
 }
 
 /// The window made for this tab.
-pub fn holder(tab: &rex_client::WindowId, cx: &App) -> Option<WindowId> {
-    cx.global::<Windows>().list.holder(tab.as_str())
+pub fn holder(host: &HostId, tab: &rex_client::WindowId, cx: &App) -> Option<WindowId> {
+    cx.global::<Windows>().list.holder(host, tab.as_str())
 }
 
 pub fn count(cx: &App) -> usize {
@@ -133,8 +145,12 @@ fn later(id: WindowId, cx: &mut App, run: fn(&mut Window)) {
 
 /// The tabs that have a window of their own are not the same any more: the others show it.
 fn tell_all(cx: &mut App) {
-    let core = cx.global::<Windows>().core.clone();
-    cx.defer(move |cx| core.update(cx, |_, cx| cx.notify()));
+    cx.defer(|cx| {
+        let cores: Vec<_> = hosts::cores(cx).cloned().collect();
+        for core in cores {
+            core.update(cx, |_, cx| cx.notify());
+        }
+    });
 }
 
 /// The window used last.
@@ -153,10 +169,12 @@ pub fn used(id: WindowId, cx: &mut App) {
 
 /// The tab that the user looks at, if the window in front shows one. `None`: no window of the app
 /// is in front.
-pub fn front_tab(cx: &App) -> Option<Option<rex_client::WindowId>> {
+pub fn front_tab(cx: &App) -> Option<Option<(HostId, rex_client::WindowId)>> {
     let front = cx.active_window()?;
     let memory = cx.global::<Windows>().list.memory(front.window_id())?;
-    Some(memory.tab.as_deref().map(rex_client::WindowId::new))
+    let host = memory.host.clone().map_or(hosts::HERE, HostId::from);
+    let tab = memory.tab.as_deref().map(rex_client::WindowId::new);
+    Some(tab.map(|tab| (host, tab)))
 }
 
 /// Notes what a window shows, for the other windows and for the next run.
@@ -174,17 +192,21 @@ pub fn set(id: WindowId, memory: WindowMemory, cx: &mut App) {
 }
 
 /// See [`WindowList::leads`].
-pub fn leads(id: WindowId, session: &rex_client::SessionId, cx: &App) -> bool {
-    cx.global::<Windows>().list.leads(id, session.as_str())
+pub fn leads(id: WindowId, host: &HostId, session: &rex_client::SessionId, cx: &App) -> bool {
+    cx.global::<Windows>()
+        .list
+        .leads(id, host, session.as_str())
 }
 
 /// Whether a window shows this tab.
-pub fn shows(tab: &rex_client::WindowId, cx: &App) -> bool {
-    cx.global::<Windows>().list.shows(tab.as_str())
+pub fn shows(host: &HostId, tab: &rex_client::WindowId, cx: &App) -> bool {
+    cx.global::<Windows>().list.shows(host, tab.as_str())
 }
 
-pub fn shows_session(session: &rex_client::SessionId, cx: &App) -> bool {
-    cx.global::<Windows>().list.shows_session(session.as_str())
+pub fn shows_session(host: &HostId, session: &rex_client::SessionId, cx: &App) -> bool {
+    cx.global::<Windows>()
+        .list
+        .shows_session(host, session.as_str())
 }
 
 /// Saves what the next run needs, when it has changed.

@@ -12,9 +12,9 @@ use crate::keymap::{self, Binding, Key, ServerAction};
 use crate::palette::Arguments;
 use crate::shell::Shell;
 use crate::workspace::{Named, Workspace};
-use crate::{failure, windows};
-use dinorex_ui::Settings;
-use gpui::{App, Context, Entity, Window};
+use crate::{failure, hosts, tunnels, windows};
+use dinorex_ui::{Notice, NoticeKind, Settings};
+use gpui::{App, ClipboardItem, Context, Entity, Window};
 use rex_client::{BlockId, Input, KeyAction, Origin, Perform, Refusal, SessionId, Update};
 use serde_json::Value;
 
@@ -23,6 +23,9 @@ const FUNCTION: &str = "client.key.forward";
 
 /// Answers what the server asks.
 pub fn start(core: &Entity<Core>, cx: &mut App) {
+    if !core.read(cx).is_same_computer() {
+        return start_far(core, cx);
+    }
     let answer = |core: Entity<Core>, update: &Update, cx: &mut App| {
         if let Update::Perform(asked) = update {
             let answer = perform(asked, cx).map(|()| Value::Null);
@@ -131,7 +134,8 @@ pub fn run(
     {
         return workspace.open_page(page, window, cx);
     }
-    let rex = workspace.core().read(cx).rex();
+    let core = workspace.core().read(cx);
+    let (rex, is_here) = (core.rex(), core.is_same_computer());
     let answer = rex.run_action(&call.name, &call.args.0, origin, place);
     cx.spawn_in(window, async move |workspace, cx| {
         let actions = match answer.await {
@@ -142,7 +146,8 @@ pub fn run(
                 return;
             }
         };
-        for action in actions {
+        // Only this computer can use the app. A remote host has its own ways to ask: `start_far`.
+        for action in actions.into_iter().filter(|_| is_here) {
             let call = Call {
                 name: action.action.into(),
                 args: actions::Args(action.args),
@@ -202,4 +207,115 @@ pub fn send_key(
         }
     })
     .detach();
+}
+
+/// What a program can ask this app to open.
+const OPEN: &str = "client.url.open";
+
+/// Listens to a host that is not this computer. It is not trusted: remote control is always off
+/// for it. It can only propose something to open, and the user decides.
+pub fn start_far(core: &Entity<Core>, cx: &mut App) {
+    let answer = |core: Entity<Core>, update: &Update, cx: &mut App| {
+        let Update::Perform(asked) = update else {
+            return;
+        };
+        let answer = match asked.action.as_str() {
+            OPEN => propose(&core, asked, cx),
+            _ => Err(Refusal::new(
+                "refused",
+                "Remote control is off for remote hosts.",
+            )),
+        };
+        let reply = core
+            .read(cx)
+            .rex()
+            .answer(&asked.call_id, answer.map(|()| Value::Null));
+        // Who asked may be gone.
+        cx.spawn(async move |_| drop(reply.await)).detach();
+    };
+    cx.subscribe(core, answer).detach();
+}
+
+/// A notice with the link, that the user opens or not.
+fn propose(core: &Entity<Core>, asked: &Perform, cx: &mut App) -> Result<(), Refusal> {
+    let refused = |why: &str| Err(Refusal::new("refused", why));
+    let url = asked.args.get("url").and_then(Value::as_str);
+    let Some(url) = url.filter(|url| can_propose(url)) else {
+        return refused("Only web addresses can be opened from a remote host.");
+    };
+    let port = returns_to(asked.args.get("forward"));
+    let session = asked.session.clone();
+    let sessions = &core.read(cx).state().sessions;
+    let session = session.or_else(|| Some(sessions.first()?.id.clone()));
+    let name = hosts::name_of(core.read(cx).host(), cx);
+    let detail = match port {
+        Some(port) => format!("{url}\nPort {port} will be open here, for the way back."),
+        None => url.to_owned(),
+    };
+    let (link, copied, from) = (url.to_owned(), url.to_owned(), core.clone());
+    let notice = Notice::new(NoticeKind::Info, format!("{name} Wants to Open a Link"))
+        .detail(detail)
+        .about(format!("open:{}", core.read(cx).host()))
+        .button("Copy Link", move |_, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+        })
+        .button("Open", move |_, cx| match (port, session.clone()) {
+            (Some(port), Some(session)) => tunnels::sign_in(&from, session, port, link.clone(), cx),
+            _ => cx.open_url(&link),
+        });
+    crate::shell::notify(notice, cx);
+    Ok(())
+}
+
+fn can_propose(url: &str) -> bool {
+    const LONGEST: usize = 8192;
+    let start = url.to_ascii_lowercase();
+    let is_web = start.starts_with("https://") || start.starts_with("http://");
+    is_web && url.len() <= LONGEST && !url.contains(|letter: char| letter.is_control())
+}
+
+/// The port of the server that a sign-in comes back to. Only the server itself: this must not lead
+/// to the other computers of its network.
+fn returns_to(forward: Option<&Value>) -> Option<u16> {
+    let forward = forward?;
+    let host = forward["host"].as_str().unwrap_or("localhost");
+    let is_itself = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(&host);
+    let port = u16::try_from(forward["port"].as_u64()?).ok()?;
+    // The system keeps the first ones for its own services.
+    (is_itself && port >= 1024).then_some(port)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_remote_host_proposes_only_web_addresses() {
+        assert!(can_propose("https://example.com/a?b=c"));
+        for url in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://a\n.b",
+            "ssh://a",
+            "",
+        ] {
+            assert!(!can_propose(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_sign_in_comes_back_to_the_server_only() {
+        assert_eq!(
+            returns_to(Some(&json!({"port": 8123, "host": "127.0.0.1"}))),
+            Some(8123)
+        );
+        assert_eq!(
+            returns_to(Some(&json!({"port": 8123, "host": "10.0.0.1"}))),
+            None
+        );
+        assert_eq!(returns_to(Some(&json!({"port": 22}))), None);
+        assert_eq!(returns_to(Some(&json!({"port": 99999}))), None);
+        assert_eq!(returns_to(None), None);
+    }
 }

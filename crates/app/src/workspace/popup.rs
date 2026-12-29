@@ -3,6 +3,7 @@
 use super::{Named, Workspace};
 use crate::actions::{self, Call, NotDone};
 use crate::close_card::CloseCard;
+use crate::hosts::HostId;
 use crate::look::QuickLook;
 use crate::menu::{Item, Menu};
 use crate::sound::MicrophoneCard;
@@ -71,6 +72,7 @@ impl Workspace {
         {
             self.selection.clear();
         }
+        self.menu_host = None;
         self.target = Some(about.clone());
         let items = crate::menu::items(&about, self, cx);
         self.open_items(items, position, window, cx);
@@ -85,6 +87,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.menu_host = None;
         self.target = Some(pane.clone());
         let mut items = crate::menu::text_items(link, self, cx);
         items.extend(crate::menu::items(&pane, self, cx));
@@ -97,9 +100,28 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.menu_host = None;
         self.target = None;
         let items = crate::menu::activity_items(self, cx);
         self.open_items(items, position, window, cx);
+    }
+
+    pub fn open_host_menu(
+        &mut self,
+        host: &HostId,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.target = None;
+        self.menu_host = Some(host.clone());
+        let items = crate::menu::host_items(host, self, cx);
+        self.open_items(items, position, window, cx);
+    }
+
+    /// The host that the open menu is about.
+    pub fn host_of_menu(&self) -> Option<&HostId> {
+        self.menu_host.as_ref()
     }
 
     fn open_items(
@@ -149,6 +171,7 @@ impl Workspace {
     /// The action of the menu has run. It may have opened another popup, that stays.
     pub fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.target = None;
+        self.menu_host = None;
         let popup = self.popup.as_ref().map(|open| &open.popup);
         if matches!(popup, Some(Popup::Menu(_))) {
             self.close_popup(window, cx);
@@ -157,6 +180,7 @@ impl Workspace {
 
     pub fn close_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.target = None;
+        self.menu_host = None;
         let Some(open) = &mut self.popup else { return };
         if open.closing {
             return;

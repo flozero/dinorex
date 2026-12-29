@@ -126,7 +126,7 @@ fn open(memory: Memory, server: rex_client::Options, start: Start, cx: &mut App)
             });
             let saved = hosts::File::of_the_user();
             hosts::start(core.clone(), saved, memory.hosts.clone(), cx);
-            notify::start(&core, cx);
+            notify::start(cx);
             keymap::start(&core, keymap::own_path(), cx);
             remote::start(&core, cx);
             prompts::start(&core, cx);

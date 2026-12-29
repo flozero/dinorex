@@ -3,6 +3,7 @@
 use super::Sidebar;
 use super::mouse::Dragged;
 use crate::core::Tab;
+use crate::hosts::HostId;
 use crate::tab_parts::{
     Ink, activity, close_button, deck, deck_extra, part, shown_shortcut, title_or_message,
 };
@@ -27,8 +28,17 @@ pub struct RowState {
     pub picked: bool,
     pub hovered: bool,
     pub width: Pixels,
+    /// Of a host that is not on screen.
+    pub is_far: bool,
     /// The key that goes to it, while the modifiers before it are held.
     pub shortcut: Option<SharedString>,
+}
+
+pub struct HeadingState {
+    /// The host of the session, when it is not on screen.
+    pub far: Option<HostId>,
+    pub collapsed: bool,
+    pub hovered: bool,
 }
 
 fn hover_share(key: &SharedString, hovered: bool, window: &mut Window, cx: &mut App) -> f32 {
@@ -112,7 +122,7 @@ impl Sidebar {
             .id(part(&tab.key, "row"))
             .relative()
             .size_full()
-            .when(state.hovered, |row| {
+            .when(state.hovered && !state.is_far, |row| {
                 row.child(self.workspace.read(cx).openers.card.mark())
             })
             .child(fill)
@@ -135,7 +145,7 @@ impl Sidebar {
                     .child(text),
             )
             .child(end.children(shortcut))
-            .on_hover(self.follow_tab(&tab.key, named.clone(), cx));
+            .on_hover(self.follow_tab(&tab.key, state.is_far, named.clone(), cx));
         let (press, menu) = (named.clone(), named.clone());
         row.on_mouse_down(
             MouseButton::Left,
@@ -167,16 +177,19 @@ impl Sidebar {
     pub fn heading(
         &self,
         session: &Session,
-        collapsed: bool,
-        hovered: bool,
+        key: &SharedString,
+        HeadingState {
+            far,
+            collapsed,
+            hovered,
+        }: HeadingState,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let key: SharedString = session.id.to_string().into();
-        let hover = hover_share(&key, hovered, window, cx);
+        let hover = hover_share(key, hovered, window, cx);
         let policy = Motion::Chevron.transition(Settings::get(cx).animation);
         let turned = transition(
-            part(&key, "chevron"),
+            part(key, "chevron"),
             if collapsed { 1. } else { 0. },
             policy,
             window,
@@ -190,7 +203,7 @@ impl Sidebar {
         let turn = Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2 * turned));
         let id = session.id.clone();
         let heading = div()
-            .id(part(&key, "heading"))
+            .id(part(key, "heading"))
             .size_full()
             .flex()
             .items_center()
@@ -214,18 +227,28 @@ impl Sidebar {
                     .text_color(color.opacity(hover.max(turned.min(1.))))
                     .with_transformation(turn),
             )
-            .on_hover(self.follow_hover(&key, cx));
+            .on_hover(self.follow_hover(key, cx));
         let room = Settings::get(cx).sidebar_width - Metrics::get(cx).sidebar_inset * 2.;
         let full_name: SharedString = session.label.clone().into();
         let is_cut = text_width(&full_name, TextRole::Heading, window) > room - AROUND_NAME;
         let full_name = Tooltip::new(full_name).build();
         let heading = heading.when(is_cut, |heading| heading.tooltip(full_name));
         let press = named.clone();
+        let (folds, plus, pressed) = (key.clone(), far.clone(), far.clone());
         heading
+            .when_some(far, |heading, host| {
+                heading.capture_any_mouse_down(cx.listener(
+                    move |this, event: &MouseDownEvent, window, cx| {
+                        if event.button == MouseButton::Right {
+                            this.enter_host(&host, window, cx);
+                        }
+                    },
+                ))
+            })
             .child(div().flex_1())
             .child(
                 div()
-                    .id(part(&key, "new-tab"))
+                    .id(part(key, "new-tab"))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -236,8 +259,11 @@ impl Sidebar {
                     .tooltip(Tooltip::new("New Tab").build())
                     .child(Icon::Plus.view(px(12.)).text_color(surfaces.text))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         this.workspace.update(cx, |workspace, cx| {
+                            if let Some(host) = &plus {
+                                workspace.enter_host(host, window, cx);
+                            }
                             workspace.set_collapsed(&id, false, cx);
                             workspace.new_tab(&id, cx);
                         });
@@ -245,7 +271,16 @@ impl Sidebar {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event, window, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if let Some(host) = &pressed {
+                        // To look at what a host has does not go there.
+                        if event.click_count == 1 {
+                            return this.workspace.update(cx, |workspace, cx| {
+                                workspace.toggle_collapsed(&folds, cx)
+                            });
+                        }
+                        this.enter_host(host, window, cx);
+                    }
                     this.press(Dragged::Session, press.clone(), event, window, cx)
                 }),
             )
@@ -257,6 +292,7 @@ impl Sidebar {
     fn follow_tab(
         &self,
         key: &SharedString,
+        is_far: bool,
         about: Named,
         cx: &Context<Self>,
     ) -> impl Fn(&bool, &mut Window, &mut App) + 'static + use<> {
@@ -265,6 +301,7 @@ impl Sidebar {
         move |hovered, window, cx| {
             hover(hovered, window, cx);
             workspace.update(cx, |workspace, cx| match hovered {
+                _ if is_far => {}
                 true => workspace.hover_about(about.clone(), cx),
                 false => workspace.leave_card(cx),
             });

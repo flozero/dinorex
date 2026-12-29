@@ -43,6 +43,7 @@ impl Render for Picker {
             .rounded(sizes.radius)
             .child(field)
             .children(self.scopes(cx))
+            .children(self.about(cx))
             .child(div().flex_none().h(sizes.list_gap))
             .child(list)
             .children(footer)
@@ -213,6 +214,24 @@ impl Picker {
             .text_role(TextRole::Heading)
             .children(pills);
         Some(pills)
+    }
+
+    /// The message of the page. It can be long, such as what `ssh` printed.
+    fn about(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        const TALLEST: Pixels = px(180.);
+        let sizes = self.sizes();
+        let message = self.page().message.clone()?;
+        let message = div()
+            .id(("message", self.depth()))
+            .flex_none()
+            .max_h(TALLEST)
+            .overflow_y_scroll()
+            .mt(sizes.list_gap + sizes.inset)
+            .px(sizes.inset + sizes.row_padding)
+            .text_role(TextRole::CardText)
+            .text_color(Theme::get(cx).surfaces.text_secondary)
+            .child(message);
+        Some(message)
     }
 
     fn list(

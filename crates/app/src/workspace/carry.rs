@@ -319,11 +319,12 @@ impl Workspace {
         }
         self.selection.clear();
         let this = cx.entity();
+        let host = self.host(cx).clone();
         cx.defer(move |cx| {
             for tab in &moved {
-                match windows::holder(tab, cx) {
+                match windows::holder(&host, tab, cx) {
                     Some(window) => windows::activate(window, cx),
-                    None => windows::open_for(&session, tab, cx),
+                    None => windows::open_for(&host, &session, tab, cx),
                 }
             }
             this.update(cx, |this, cx| {

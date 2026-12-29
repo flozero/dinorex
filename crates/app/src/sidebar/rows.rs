@@ -117,6 +117,18 @@ pub fn place(
     (placed, (y - metrics.sidebar_session_gap).max(px(0.)))
 }
 
+/// Where the sessions of each host start, from the height of the ones of each host. Each host has
+/// a heading over them.
+pub fn place_hosts(heights: &[Pixels], metrics: &Metrics) -> Vec<Pixels> {
+    let mut y = px(0.);
+    let place = |height: &Pixels| {
+        let start = y + metrics.sidebar_heading_height + metrics.sidebar_row_gap;
+        y = start + *height + metrics.sidebar_host_gap;
+        start
+    };
+    heights.iter().map(place).collect()
+}
+
 /// How far to scroll a list of this height to see the whole row, clear of the faded edges.
 pub fn reveal(row: Range<Pixels>, list: Pixels, scrolled: Pixels) -> Pixels {
     let lowest = (row.start - FADE).max(px(0.));
@@ -208,6 +220,12 @@ mod tests {
         assert_eq!(placed[0].tabs, [px(37.), px(69.)]);
         placed[0].reorder(&[1, 0], &metrics());
         assert_eq!(placed[0].tabs, [px(69.), px(37.)]);
+    }
+
+    #[test]
+    fn hosts_follow_each_other() {
+        let tops = place_hosts(&[px(100.), px(30.)], &metrics());
+        assert_eq!(tops, [px(27.), px(27. + 100. + 20. + 27.)]);
     }
 
     #[test]

@@ -116,6 +116,7 @@ const LINES: &[Line] = &[
     both("alt+shift+cmd+t", "ctrl+alt+shift+t", "client.pane_header.reveal"),
     both("shift+cmd+,", "ctrl+shift+,", "client.diagnostics"),
     both("cmd+n", "alt+n", "session.new"),
+    both("alt+shift+cmd+n", "ctrl+alt+shift+n", "session.new.on_host"),
     both("shift+cmd+p", "ctrl+shift+p", "client.palette.toggle"),
     both("cmd+k", "alt+k", "session.switch"),
     both("shift+cmd+t", "ctrl+shift+t", "session.undo_close"),

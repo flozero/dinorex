@@ -47,8 +47,9 @@ impl Workspace {
         let sidebar = Settings::get(cx).toolbar_placement.is_sidebar();
         let state = self.core.read(cx).state();
         let current = self.current_session();
-        let shown =
-            |id: &SessionId| Some(id) == current.as_ref() || (sidebar && !self.is_collapsed(id));
+        let shown = |id: &SessionId| {
+            Some(id) == current.as_ref() || (sidebar && !self.is_collapsed(id, cx))
+        };
         let sessions = state.sessions.iter().filter(|session| shown(&session.id));
         let tabs = sessions.flat_map(|session| {
             let tab = |window: &rex_client::Window| (session.id.clone(), window.id.clone());

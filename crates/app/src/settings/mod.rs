@@ -5,7 +5,7 @@
 //!   setting that becomes ready there is here at once.
 //! - `controls.rs`: the control of a setting.
 //! - `search.rs`: the settings found on every page.
-//! - `server_page.rs`, `shortcuts_page.rs`, `themes.rs` and `theme_editor.rs`: what is not a list
+//! - `server_page.rs`, `hosts_page.rs`, `shortcuts_page.rs`, `themes.rs` and `theme_editor.rs`: what is not a list
 //!   of settings.
 //! - `mistakes.rs`: tells the user what is wrong in their files.
 //!
@@ -16,6 +16,7 @@
 
 mod controls;
 mod files;
+mod hosts_page;
 mod mistakes;
 mod nav;
 mod page;

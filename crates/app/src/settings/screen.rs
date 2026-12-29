@@ -1,6 +1,7 @@
 //! The panel: the list of pages, and the page.
 
 use super::controls::Fields;
+use super::hosts_page::HostsPage;
 use super::nav::beside;
 use super::route::{History, Route};
 use super::server_page::ServerPage;
@@ -78,6 +79,7 @@ pub struct Screen {
     question: Option<Question>,
     question_focus: FocusHandle,
     pub(super) server: Entity<ServerPage>,
+    pub(super) hosts: Entity<HostsPage>,
     pub(super) shortcuts: Entity<ShortcutsPage>,
     pub(super) editor: Option<Entity<ThemeEditor>>,
     /// Why an import or a file did not work.
@@ -118,10 +120,13 @@ impl Screen {
         // The list of pages says whether the server is there.
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
         let screen = cx.weak_entity();
+        let hosts = cx.new(|cx| HostsPage::new(screen.clone(), cx));
+        cx.observe(&hosts, |_, _, cx| cx.notify()).detach();
         let shortcuts = cx.new(|cx| ShortcutsPage::new(screen, window, cx));
         cx.observe(&shortcuts, |_, _, cx| cx.notify()).detach();
         Self {
             server: cx.new(|cx| ServerPage::new(workspace.clone(), core.clone(), cx)),
+            hosts,
             shortcuts,
             workspace,
             core,
@@ -466,6 +471,7 @@ impl Render for Screen {
         let content = self.content(window, cx);
         let question = self.question(cx);
         let over = self.shortcuts.update(cx, |page, cx| page.over(window, cx));
+        let host = self.hosts.update(cx, |page, cx| page.over(window, cx));
         let surfaces = &Theme::get(cx).surfaces;
         popup(Elevation::Palette, window, cx)
             .relative()
@@ -492,6 +498,7 @@ impl Render for Screen {
                     .child(div().flex_1().min_h_0().child(content)),
             )
             .children(over)
+            .children(host)
             .children(question)
             .focus_trap("settings", &self.focus)
     }

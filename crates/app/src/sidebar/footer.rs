@@ -39,8 +39,8 @@ pub fn footer(
                 .child(
                     icon_button("add-host", Icon::HostPlus)
                         .sidebar()
-                        .disabled(true)
-                        .tooltip(Tooltip::new("Add Remote Host")),
+                        .tooltip(Tooltip::new("Add Remote Host"))
+                        .on_click(|_, window, cx| dispatch("client.host.add", window, cx)),
                 ),
         )
         .child(filter(workspace, width, window, cx))

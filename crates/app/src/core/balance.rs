@@ -68,7 +68,7 @@ impl Core {
         self.splits.seen.retain(|tab, _| {
             let mut sessions = state.sessions.iter();
             let session = sessions.find(|session| session.window(tab).is_some());
-            session.is_some_and(|session| windows::shows_session(&session.id, cx))
+            session.is_some_and(|session| windows::shows_session(&self.host, &session.id, cx))
         });
         let mut changed = Vec::new();
         for tab in &session.windows {

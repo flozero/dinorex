@@ -143,7 +143,7 @@ fn next_click(clicks: &mut UnboundedReceiver<Click>) -> Click {
 
 fn show(pane: &str, body: &str) -> Order {
     Order::Show {
-        topic: Topic::Status(BlockId::new(pane)),
+        topic: Topic::Status(crate::hosts::HERE, BlockId::new(pane)),
         title: "Claude is done".into(),
         body: body.into(),
     }
@@ -171,7 +171,10 @@ fn a_notification_is_replaced_clicked_and_closed() {
 
     desktop.click(1, "the token");
     let click = next_click(&mut clicks);
-    assert_eq!(click.topic, Topic::Status(BlockId::new("a")));
+    assert_eq!(
+        click.topic,
+        Topic::Status(crate::hosts::HERE, BlockId::new("a"))
+    );
     assert_eq!(click.token.as_deref(), Some("the token"));
 
     orders.send(Order::Close(click.topic.clone())).unwrap();

@@ -2,6 +2,7 @@
 //! writes: losing this file loses nothing important.
 
 use crate::core::Marks;
+use crate::hosts;
 use dinorex_ui::{Settings, Stored, ToolbarPlacement, settings, update_settings};
 use gpui::App;
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,12 @@ pub struct WindowMemory {
     pub fullscreen: bool,
     /// The window was made for this tab: it shows no other, and has no bar nor sidebar.
     pub only_tab: bool,
+}
+
+impl WindowMemory {
+    pub fn is_on(&self, host: &str) -> bool {
+        self.host.as_deref().unwrap_or(hosts::HERE.as_ref()) == host
+    }
 }
 
 /// `None` in tests: they must not write over the file of the user.

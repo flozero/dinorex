@@ -32,6 +32,8 @@ pub struct Metrics {
     pub sidebar_inset: Pixels,
     pub sidebar_heading_height: Pixels,
     pub sidebar_session_gap: Pixels,
+    /// Between the last row of a host and the heading of the next one.
+    pub sidebar_host_gap: Pixels,
     pub sidebar_icon: Pixels,
     /// From the edge of a row to its title.
     pub sidebar_title_x: Pixels,
@@ -66,6 +68,7 @@ impl Metrics {
             sidebar_inset: px(10.),
             sidebar_heading_height: px(25.),
             sidebar_session_gap: px(5.),
+            sidebar_host_gap: px(20.),
             sidebar_icon: px(14.),
             sidebar_title_x: px(36.),
             sidebar_footer: px(44.),
