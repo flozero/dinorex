@@ -2986,7 +2986,13 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
             } => {
                 state.serial_tracker.update(SerialKind::DataDevice, serial);
                 if let Some(data_offer) = data_offer {
+                    // HERDR (dinorex): from here it belongs to the drag, that destroys it. The
+                    // list keeps the one of the clipboard.
+                    let mut offers = state.data_offers.iter();
+                    let place = offers.position(|offer| offer.inner == data_offer);
+                    let known = place.map(|place| state.data_offers.remove(place));
                     let Some(drag_window) = get_window(&mut state, &surface.id()) else {
+                        data_offer.destroy();
                         return;
                     };
                     // HERDR (dinorex): a drag of this app.
@@ -3004,8 +3010,6 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     let uri_read_generation = state.drag.begin_uri_read();
                     state.drag.position = Point::new(x.into(), y.into());
                     // HERDR (dinorex): without files, the drag gives its text or its image.
-                    let mut offers = state.data_offers.iter();
-                    let known = offers.find(|offer| offer.inner == data_offer).cloned();
                     let known = known.unwrap_or_else(|| DataOffer::new(data_offer.clone()));
                     let has_files = known.has_mime_type(FILE_LIST_MIME_TYPE);
 
