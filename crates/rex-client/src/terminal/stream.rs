@@ -16,7 +16,7 @@ use super::TerminalOutput;
 use super::decoder::Decoder;
 use super::frames::{self, ALREADY_OPEN, Reply, TERMINAL_PROTOCOL};
 use crate::backoff::Backoff;
-use crate::connection::parse;
+use crate::calls::parse;
 use crate::ids::*;
 use crate::shared::Shared;
 use crate::socket::{self, MAX_SILENCE, OPEN_TIMEOUT, PING_EVERY, Socket};

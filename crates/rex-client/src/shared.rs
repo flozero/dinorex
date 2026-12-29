@@ -14,7 +14,7 @@ use crate::control::{Answer, Control};
 use crate::events::BlockEvent;
 use crate::ids::*;
 use crate::model::{Model, OpId};
-use crate::outbox::{Latest, Op};
+use crate::outbox::{Latest, Op, Task};
 use crate::spec::{TermSize, Theme};
 use crate::{Error, Result};
 
@@ -51,7 +51,7 @@ pub(crate) struct Shared {
     /// True while an unread `Update::Changed` is in the queue.
     pub change_queued: Arc<AtomicBool>,
     pub link: watch::Sender<Option<Link>>,
-    pub outbox: mpsc::UnboundedSender<Op>,
+    pub outbox: mpsc::UnboundedSender<Task>,
     pub latest: Latest,
     /// Wakes what waits for the server's id of something created here.
     named: Notify,
@@ -74,7 +74,7 @@ impl Shared {
         runtime: Handle,
         socket: PathBuf,
         updates: mpsc::UnboundedSender<Update>,
-        outbox: mpsc::UnboundedSender<Op>,
+        outbox: mpsc::UnboundedSender<Task>,
     ) -> Self {
         Shared {
             runtime,
@@ -137,8 +137,14 @@ impl Shared {
         self.edit(|model| {
             change(model, op.id);
             // Sent under the lock, so requests leave in the order of the changes.
-            self.outbox.send(op).map_err(|_| Error::Closed)
+            self.queue(op)
         })
+    }
+
+    /// Sends a request after the ones before it.
+    pub fn queue(&self, op: Op) -> Result<()> {
+        let task = Task::Send(Box::new(op));
+        self.outbox.send(task).map_err(|_| Error::Closed)
     }
 
     pub fn fail(&self, op: OpId, action: &str, error: Error) {
@@ -204,7 +210,8 @@ impl Shared {
     /// Waits until the server is connected.
     pub async fn wait_link(&self) -> Result<Link> {
         let mut links = self.link.subscribe();
-        let link = links.wait_for(Option::is_some).await;
+        let open = |link: &Option<Link>| link.as_ref().is_some_and(|link| link.control.is_open());
+        let link = links.wait_for(open).await;
         let link = link.map_err(|_| Error::Closed)?.clone();
         link.ok_or(Error::NotConnected)
     }

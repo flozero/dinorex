@@ -5,20 +5,22 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use tokio::runtime::Runtime;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::outbox::Task;
 use crate::shared::{Shared, Update};
 use crate::state::State;
 use crate::{Error, Result, connection, outbox};
 
 /// The API revision this client is written for.
 pub const API_REVISION: u32 = 69;
-/// How long closing waits for the server.
-const CLOSE_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long closing waits for the last actions, then for the server.
+const CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -73,7 +75,9 @@ impl Rex {
         ));
         let (end, ended) = std::sync::mpsc::channel();
         runtime.spawn(outbox::run(shared.clone(), ops));
-        let connection = connection::run(shared.clone(), options);
+        // Listens from now on, so a client closed right after its start is closed too.
+        let closing = shared.closing.subscribe();
+        let connection = connection::run(shared.clone(), options, closing);
         runtime.spawn(async move {
             connection.await;
             let _ = end.send(());
@@ -122,9 +126,14 @@ impl Rex {
 
 impl Client {
     fn close(&self) {
-        self.shared.closing.send_replace(true);
-        // A second call finds the channel closed, and returns at once.
-        let _ = crate::shared::lock(&self.ended).recv_timeout(CLOSE_TIMEOUT);
+        // Lets the last actions leave first. A second call finds the channel closed, and returns
+        // at once.
+        let _ = self.shared.outbox.send(Task::Close);
+        let ended = crate::shared::lock(&self.ended);
+        if ended.recv_timeout(CLOSE_TIMEOUT) == Err(RecvTimeoutError::Timeout) {
+            self.shared.closing.send_replace(true);
+            let _ = ended.recv_timeout(CLOSE_TIMEOUT);
+        }
     }
 }
 

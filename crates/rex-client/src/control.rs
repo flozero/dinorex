@@ -88,6 +88,10 @@ impl Control {
         })
     }
 
+    pub fn is_open(&self) -> bool {
+        !self.requests.is_closed()
+    }
+
     /// Closes the connection properly, so the server lets the client go at once.
     pub fn close(&self) {
         let _ = self.requests.send(None);
@@ -155,14 +159,26 @@ async fn greet(path: &Path, hello: &Hello) -> Result<(Socket, Welcome)> {
     }
 }
 
-/// Moves messages until the connection ends. The waiting calls then fail, because their senders
-/// are dropped, and the event channel closes.
+/// Serves the connection until it ends. The waiting calls then fail, because their senders are
+/// dropped, and the event channel closes.
 async fn run(
-    mut socket: Socket,
-    mut requests: mpsc::UnboundedReceiver<Option<Request>>,
+    socket: Socket,
+    requests: mpsc::UnboundedReceiver<Option<Request>>,
     events: mpsc::UnboundedSender<Numbered>,
 ) {
     let mut waiting = HashMap::new();
+    move_messages(socket, requests, &events, &mut waiting).await;
+    // Only here, once `Control::is_open` is false: a call that fails can then wait for the next
+    // connection without finding this one again.
+    drop(waiting);
+}
+
+async fn move_messages(
+    mut socket: Socket,
+    mut requests: mpsc::UnboundedReceiver<Option<Request>>,
+    events: &mpsc::UnboundedSender<Numbered>,
+    waiting: &mut HashMap<String, Call>,
+) {
     let mut silence = 0;
     let mut next_ping = Instant::now() + PING_EVERY;
     loop {
@@ -181,7 +197,7 @@ async fn run(
                 silence = 0;
                 next_ping = Instant::now() + PING_EVERY;
                 match message {
-                    Some(Ok(Message::Text(text))) => receive(&text, &mut waiting, &events),
+                    Some(Ok(Message::Text(text))) => receive(&text, waiting, events),
                     Some(Ok(Message::Close(frame))) => {
                         let code = frame.map(|frame| u16::from(frame.code));
                         log::info!("control connection closed by the server: {code:?}");
@@ -263,3 +279,6 @@ fn receive(
         _ => {}
     }
 }
+
+#[cfg(test)]
+mod tests;

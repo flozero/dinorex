@@ -75,6 +75,7 @@ mod ids;
 mod input;
 mod layout;
 mod model;
+mod news;
 mod outbox;
 mod rex;
 mod shared;
@@ -82,6 +83,7 @@ mod socket;
 mod spec;
 mod state;
 mod status;
+mod sync;
 mod terminal;
 mod view;
 

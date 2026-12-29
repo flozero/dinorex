@@ -5,15 +5,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
-use crate::Error;
-use crate::connection::parse;
 use crate::ids::*;
-use crate::outbox::send_again;
+use crate::outbox::{Op, send_again};
 use crate::rex::{Reply, Rex};
 use crate::spec::BlockSpec;
 use crate::status::{Processes, Program};
 use crate::view::or_default;
+use crate::{Error, Result};
 
 /// What `Rex::undo_close` brought back.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -103,7 +103,7 @@ impl Rex {
             let link = shared.link()?;
             let mut answer = link.control.call(METHOD, &payload).await;
             if answer.as_ref().is_err_and(Error::is_connection) {
-                answer = send_again(&shared, METHOD, &payload, &link.instance_id).await;
+                answer = send_again(&shared, METHOD, &payload, Some(&link.instance_id)).await;
             }
             let created: Created = parse(METHOD, answer?.payload)?;
             Ok(created.session_id)
@@ -113,10 +113,15 @@ impl Rex {
     /// Brings back what this client closed last, if there is still time. Its terminal streams
     /// ended: open them again.
     pub fn undo_close(&self) -> Reply<Reopened> {
-        let shared = self.shared.clone();
+        const METHOD: &str = "client.undo_close";
+        let (sender, reply) = oneshot::channel();
+        let mut op = Op::new(self.shared.next_op(), METHOD, json!({}));
+        op.reply = Some(sender);
+        // In the queue, so it comes after the close it undoes.
+        let queued = self.shared.queue(op);
         self.spawn(async move {
-            let answer = shared.call("client.undo_close", &json!({})).await?;
-            parse("client.undo_close", answer.payload)
+            queued?;
+            parse(METHOD, reply.await.map_err(|_| Error::Closed)??)
         })
     }
 
@@ -172,4 +177,11 @@ pub(crate) fn idempotency_key() -> String {
     let nanos = now.unwrap_or(Duration::ZERO).as_nanos();
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
     format!("dinorex-{}-{nanos}-{number}", std::process::id())
+}
+
+/// Reads the result of a method. The error does not quote it.
+pub(crate) fn parse<T: for<'de> Deserialize<'de>>(method: &str, payload: Value) -> Result<T> {
+    T::deserialize(payload).map_err(|_| Error::BadAnswer {
+        method: method.to_owned(),
+    })
 }

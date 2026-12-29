@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinSet;
 use tokio::time::timeout;
 
-use crate::control::{Answer, CALL_TIMEOUT};
+use crate::control::{Answer, CALL_TIMEOUT, Pending};
 use crate::ids::*;
 use crate::model::OpId;
 use crate::shared::{RETRY_TIMEOUT, Shared, Update, lock};
@@ -29,6 +30,17 @@ pub(crate) struct Op {
     pub creates: Option<Creates>,
     /// The other session of a moved window: the answer has its revision too.
     pub to_session: Option<SessionId>,
+    /// Holds the next requests until the answer, for a method the server does not run in order.
+    pub hold: bool,
+    /// Who waits for the answer. Without one, a failure is an update.
+    pub reply: Option<oneshot::Sender<Result<Value>>>,
+}
+
+/// What goes through the queue.
+pub(crate) enum Task {
+    Send(Box<Op>),
+    /// Close the client, after everything before it was answered.
+    Close,
 }
 
 /// The ids made here, for which the answer has the real ones.
@@ -48,53 +60,89 @@ impl Op {
             payload,
             creates: None,
             to_session: None,
+            hold: false,
+            reply: None,
         }
     }
 }
 
 /// Requests leave in order: the server also runs keys, focus and layout changes in order. One
 /// that names something not created yet holds the queue until the server gives its id.
-pub(crate) async fn run(shared: Arc<Shared>, mut ops: mpsc::UnboundedReceiver<Op>) {
-    while let Some(mut op) = ops.recv().await {
-        let sent = match fill_ids(&shared, &mut op.payload).await {
-            Ok(()) => shared
-                .link()
-                .and_then(|link| Ok((link.control.send(op.method, &op.payload)?, link))),
-            Err(error) => Err(error),
+pub(crate) async fn run(shared: Arc<Shared>, mut tasks: mpsc::UnboundedReceiver<Task>) {
+    let mut answers = JoinSet::new();
+    while let Some(task) = tasks.recv().await {
+        // Forgets the ones that are done.
+        while answers.try_join_next().is_some() {}
+        let Task::Send(mut op) = task else {
+            // The server drops what it is still doing for a client that leaves.
+            answers.join_all().await;
+            shared.closing.send_replace(true);
+            return;
         };
-        let shared = shared.clone();
-        match sent {
-            Ok((answer, link)) => {
-                tokio::spawn(async move {
-                    let limit = match op.creates {
-                        Some(_) => CREATE_TIMEOUT,
-                        None => CALL_TIMEOUT,
-                    };
-                    let mut result = answer.within(limit).await;
-                    if op.creates.is_some() && result.as_ref().is_err_and(Error::is_connection) {
-                        result =
-                            send_again(&shared, op.method, &op.payload, &link.instance_id).await;
-                    }
-                    finish(&shared, op, result);
-                });
-            }
-            Err(error) => finish(&shared, op, Err(error)),
+        if fill_ids(&shared, &mut op.payload).await.is_err() {
+            // The app was told that the creation failed: this only follows from it.
+            shared.edit(|model| model.cancel(op.id));
+            continue;
+        }
+        // Sent here, and not in the task, to keep the order.
+        let sent = send(&shared, &op);
+        let hold = op.hold;
+        let answered = wait_answer(shared.clone(), *op, sent);
+        if hold {
+            answered.await;
+        } else {
+            answers.spawn(answered);
         }
     }
 }
 
+/// A request on its way, and the run of the server that got it.
+struct Sent {
+    answer: Pending,
+    instance_id: String,
+}
+
+fn send(shared: &Shared, op: &Op) -> Result<Sent> {
+    let link = shared.link()?;
+    Ok(Sent {
+        answer: link.control.send(op.method, &op.payload)?,
+        instance_id: link.instance_id,
+    })
+}
+
+async fn wait_answer(shared: Arc<Shared>, op: Op, sent: Result<Sent>) {
+    let limit = match op.creates {
+        Some(_) => CREATE_TIMEOUT,
+        None => CALL_TIMEOUT,
+    };
+    // `None`: the request never left, so any server can get it.
+    let mut instance_id = None;
+    let mut result = match sent {
+        Ok(sent) => {
+            instance_id = Some(sent.instance_id);
+            sent.answer.within(limit).await
+        }
+        Err(error) => Err(error),
+    };
+    if op.creates.is_some() && result.as_ref().is_err_and(Error::is_connection) {
+        result = send_again(&shared, op.method, &op.payload, instance_id.as_deref()).await;
+    }
+    finish(&shared, op, result);
+}
+
 /// Repeats a request that has an idempotency key, after a reconnect. The server gives the first
-/// answer again if it already did the work. A restarted server does not remember: give up then.
+/// answer again if it already did the work. Another run of the server does not remember: give up
+/// then. `instance_id` is the run that may have the request.
 pub(crate) async fn send_again(
     shared: &Shared,
     method: &str,
     payload: &Value,
-    instance_id: &str,
+    instance_id: Option<&str>,
 ) -> Result<Answer> {
     let link = timeout(RETRY_TIMEOUT, shared.wait_link())
         .await
         .map_err(|_| Error::ConnectionLost)??;
-    if link.instance_id != instance_id {
+    if instance_id.is_some_and(|id| id != link.instance_id) {
         return Err(Error::ConnectionLost);
     }
     link.control
@@ -103,7 +151,8 @@ pub(crate) async fn send_again(
         .await
 }
 
-/// Puts the server's ids in the arguments, and waits for the ones that are not there yet.
+/// Puts the server's ids in the arguments, and waits for the ones that are not there yet. Fails
+/// when the server refused to create one of them.
 async fn fill_ids(shared: &Shared, payload: &mut Value) -> Result<()> {
     let Some(fields) = payload.as_object_mut() else {
         return Ok(());
@@ -144,14 +193,18 @@ struct Done {
     split_ids: Vec<SplitId>,
 }
 
-fn finish(shared: &Arc<Shared>, op: Op, result: Result<Answer>) {
+fn finish(shared: &Arc<Shared>, mut op: Op, result: Result<Answer>) {
+    if let Some(reply) = op.reply.take() {
+        let _ = reply.send(result.map(|answer| answer.payload));
+        return;
+    }
     let answer = match result {
         Ok(answer) => answer,
         Err(error) => {
+            shared.fail(op.id, op.method, error);
             if let Some(creates) = &op.creates {
                 name_created(shared, creates, None);
             }
-            shared.fail(op.id, op.method, error);
             refresh_after(shared, op.session);
             return;
         }
@@ -175,7 +228,7 @@ fn finish(shared: &Arc<Shared>, op: Op, result: Result<Answer>) {
 
 fn refresh_after(shared: &Arc<Shared>, session: Option<SessionId>) {
     if let Some(session) = session {
-        crate::connection::refresh(shared, &session);
+        crate::sync::refresh(shared, &session);
     }
 }
 
@@ -221,11 +274,10 @@ impl Latest {
         shared.runtime.clone().spawn(async move {
             let mut next = Some(op);
             while let Some(mut op) = next {
-                let result = match fill_ids(&shared, &mut op.payload).await {
-                    Ok(()) => shared.call(op.method, &op.payload).await,
-                    Err(error) => Err(error),
-                };
-                finish(&shared, op, result);
+                if fill_ids(&shared, &mut op.payload).await.is_ok() {
+                    let result = shared.call(op.method, &op.payload).await;
+                    finish(&shared, op, result);
+                }
                 next = shared.latest.next(&key);
             }
         });

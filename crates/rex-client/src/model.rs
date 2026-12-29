@@ -123,7 +123,14 @@ impl Model {
                 sessions.extend(entry.shown.clone());
             }
         }
-        if sessions == self.state.sessions {
+        // `rebuild` keeps the same `Arc` when nothing changed, so there is no need to look inside.
+        let old = &self.state.sessions;
+        let same = sessions.len() == old.len()
+            && sessions
+                .iter()
+                .zip(old)
+                .all(|(new, old)| Arc::ptr_eq(new, old));
+        if same {
             return false;
         }
         self.state_mut().sessions = sessions;

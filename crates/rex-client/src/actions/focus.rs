@@ -1,0 +1,78 @@
+//! Focus and zoom.
+
+use serde_json::json;
+
+use crate::Result;
+use crate::change::Change;
+use crate::ids::*;
+use crate::layout::{Toward, neighbour};
+use crate::rex::Rex;
+use crate::view::{Rect, Window};
+
+impl Rex {
+    /// Focuses a block and shows its window. The other clients of the session follow.
+    pub fn focus_block(&self, session: &SessionId, block: &BlockId) -> Result<()> {
+        let change = Change::FocusBlock(block.clone());
+        let payload = json!({"session_id": session, "block_id": block});
+        self.act(session, Some(change), "session.focus_block", payload)
+    }
+
+    pub fn focus_window(&self, session: &SessionId, window: &WindowId) -> Result<()> {
+        let change = Change::FocusWindow(window.clone());
+        let payload = json!({"session_id": session, "window_id": window});
+        self.act(session, Some(change), "session.focus_window", payload)
+    }
+
+    /// Focuses the pane across that edge of the focused one. False when there is none.
+    pub fn focus_toward(&self, session: &SessionId, toward: Toward) -> Result<bool> {
+        let view = self.session(session)?;
+        let recent = self.shared.model().recent(session);
+        let next = view.active().and_then(|window| {
+            let focused = window.focused_block.as_ref()?;
+            neighbour(&visible_panes(window), focused, toward, &recent)
+        });
+        self.focus_found(session, next)
+    }
+
+    /// Focuses the next pane of the window, or the one before. False at the end.
+    pub fn focus_step(&self, session: &SessionId, forward: bool, wrap: bool) -> Result<bool> {
+        let next = self.session(session)?.step(forward, wrap).cloned();
+        self.focus_found(session, next)
+    }
+
+    fn focus_found(&self, session: &SessionId, block: Option<BlockId>) -> Result<bool> {
+        match block {
+            Some(block) => self.focus_block(session, &block).map(|()| true),
+            None => Ok(false),
+        }
+    }
+
+    /// Zooms a block to fill its window, or ends its zoom. The block takes focus.
+    pub fn zoom(&self, session: &SessionId, block: &BlockId, on: bool) -> Result<()> {
+        let change = Change::Zoom {
+            block: block.clone(),
+            on,
+        };
+        let payload = json!({"session_id": session, "block_id": block, "zoom": on});
+        self.act(session, Some(change), "session.zoom_block", payload)
+    }
+}
+
+/// The panes of a window as they are on screen.
+fn visible_panes(window: &Window) -> Vec<(BlockId, Rect)> {
+    let mut panes = Vec::new();
+    for layer in &window.layers {
+        let Some(layout) = &layer.layout else {
+            continue;
+        };
+        if layer.is_minimized() {
+            continue;
+        }
+        for block in layout.blocks() {
+            if let Some(rect) = layout.rect_of(block) {
+                panes.push((block.clone(), rect));
+            }
+        }
+    }
+    panes
+}
