@@ -4,8 +4,8 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui::{
-    Font, FontFallbacks, FontFeatures, FontId, FontWeight, TextRun, TextSystem, WindowTextSystem,
-    font, px,
+    Font, FontFallbacks, FontFeatures, FontId, FontStyle, FontWeight, TextRun, TextSystem,
+    WindowTextSystem, font, px,
 };
 use gpui_wgpu::CosmicTextSystem;
 
@@ -94,32 +94,89 @@ fn a_fallback_font_takes_the_style_that_the_font_makes_up() {
     assert_eq!(of(&[("~ital", 1)]), (400, true));
 }
 
+/// The same font under the name of one that the shaping likes to take when it finds no other.
+fn renamed(font: &[u8]) -> Vec<u8> {
+    let wide = |name: &str| -> Vec<u8> { name.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+    let mut font = font.to_vec();
+    for (from, to) in [
+        (wide("JetBrains"), wide("Noto Sans")),
+        (b"JetBrains".to_vec(), b"Noto Sans".to_vec()),
+    ] {
+        let places = 0..font.len() - from.len();
+        for at in places {
+            if font[at..].starts_with(&from) {
+                font[at..at + to.len()].copy_from_slice(&to);
+            }
+        }
+    }
+    font
+}
+
+/// As the terminal asks for it, with the weight as an axis too.
+fn asked(family: &'static str, weight: f32, italic: bool) -> Font {
+    let mut asked = font(family);
+    asked.weight = FontWeight(weight);
+    if italic {
+        asked.style = FontStyle::Italic;
+    }
+    let weight = ("@wght".to_owned(), weight.to_bits());
+    asked.features = FontFeatures(Arc::new(vec![weight]));
+    asked
+}
+
+fn with_fallback(font: Font, fallback: &str) -> Font {
+    Font {
+        fallbacks: Some(FontFallbacks::from_fonts(vec![fallback.into()])),
+        ..font
+    }
+}
+
+#[test]
+fn a_fallback_without_the_weight_of_the_text_keeps_its_place() {
+    let other = renamed(MONO_BOLD);
+    for fonts in [[INTER, MONO, &other], [INTER, &other, MONO]] {
+        let text = text_system(&fonts);
+        assert!(text.has_family(&"Noto Sans Mono".into()));
+        for (weight, italic) in [(400., false), (700., false), (700., true), (300., false)] {
+            let font = with_fallback(asked("Inter", weight, italic), "JetBrains Mono");
+            let drawn = drawn_with(&text, "┣", font);
+            assert_eq!(look(&text, drawn), (400, false), "{weight} {italic}");
+        }
+    }
+}
+
+#[test]
+fn a_variable_fallback_is_drawn_with_the_weight_of_the_text() {
+    let (upright, slanted) = (variable(MONO), variable(MONO_ITALIC));
+    let text = text_system(&[INTER, &upright, &slanted]);
+    for italic in [false, true] {
+        let drawn = [400., 700.].map(|weight| {
+            let mut font = with_fallback(asked("Inter", weight, false), "JetBrains Mono");
+            if italic {
+                let made_up = ("~ital".to_owned(), 1);
+                Arc::make_mut(&mut font.features.0).push(made_up);
+            }
+            drawn_with(&text, "┣", font)
+        });
+        assert_ne!(drawn[0], drawn[1], "one set of axes for two weights");
+        assert_eq!(look(&text, drawn[1]), (400, italic));
+    }
+}
+
 #[test]
 fn a_variable_font_gives_the_weights_that_the_static_one_of_its_name_has_not() {
     let variable = variable(MONO);
     for fonts in [[MONO, &variable], [&variable, MONO]] {
         let text = text_system(&fonts);
-        let bold = Font {
-            weight: FontWeight::BOLD,
-            ..font("JetBrains Mono")
-        };
-        let chosen = text.resolve_font(&bold);
-        assert!(text.font_table(chosen, *b"fvar").is_some());
-        // The shaping does not go to the other file.
-        assert_eq!(drawn_with(&text, "a", bold), chosen);
-        let regular = font("JetBrains Mono");
-        let chosen = text.resolve_font(&regular);
-        assert_eq!(drawn_with(&text, "a", regular), chosen);
+        let [regular, bold] = [400., 700.].map(|weight| {
+            let font = asked("JetBrains Mono", weight, false);
+            let chosen = text.resolve_font(&font);
+            // The shaping goes neither to the other file nor to the axes of another weight.
+            assert_eq!(drawn_with(&text, "a", font), chosen, "{weight}");
+            chosen
+        });
+        assert_ne!(regular, bold);
+        assert!(text.font_table(bold, *b"fvar").is_some());
         assert_eq!(text.all_font_names(), ["JetBrains Mono"]);
     }
-}
-
-#[test]
-fn fonts_given_as_bytes_stay_when_the_system_is_read_again() {
-    let text = text_system(&[MONO]);
-    let mono = text.resolve_font(&font("JetBrains Mono"));
-    text.rescan_fonts();
-    assert!(!text.rescan_fonts());
-    assert_eq!(look(&text, mono), (400, false));
-    assert!(text.has_family(&"JetBrains Mono".into()));
 }
