@@ -41,6 +41,12 @@ enum Heard {
 }
 
 impl Swipe {
+    /// These fingers move the sidebar: the rest of their way is not for a program.
+    fn is_on(&self, now: Instant) -> bool {
+        let is_same = self.last.is_some_and(|last| now.duration_since(last) <= REST);
+        is_same && matches!(self.way, Way::Sideways | Way::Done)
+    }
+
     fn hear(&mut self, delta: Point<Pixels>, has_ended: bool, now: Instant) -> Heard {
         let is_new = self.last.is_none_or(|last| now.duration_since(last) > REST);
         if is_new {
@@ -84,7 +90,10 @@ pub fn layer(workspace: &Entity<Workspace>, cx: &App) -> Option<impl IntoElement
         SidebarSwipe::Swipe => false,
         SidebarSwipe::AltSwipe => true,
     };
-    let has_sidebar = settings.toolbar_placement.is_sidebar();
+    let shown = workspace.read(cx);
+    if !shown.tabs_place(cx).is_sidebar() || !shown.has_tabs(cx) {
+        return None;
+    }
     let workspace = workspace.clone();
     let hear = move |event: &ScrollEvent, window: &mut Window, cx: &mut App| {
         // A wheel has lines.
@@ -97,7 +106,15 @@ pub fn layer(workspace: &Entity<Workspace>, cx: &App) -> Option<impl IntoElement
         }
         let has_ended = event.touch_phase == TouchPhase::Ended;
         workspace.update(cx, |workspace, cx| {
-            let heard = workspace.swipe.hear(delta, has_ended, Instant::now());
+            let now = Instant::now();
+            let mut terminals = workspace.terminals().into_iter();
+            if !workspace.swipe.is_on(now)
+                && terminals.any(|terminal| terminal.read(cx).sends_wheel(window))
+            {
+                workspace.swipe = Swipe::default();
+                return;
+            }
+            let heard = workspace.swipe.hear(delta, has_ended, now);
             if heard != Heard::Scroll {
                 cx.stop_propagation();
                 window.prevent_default();
@@ -117,7 +134,7 @@ pub fn layer(workspace: &Entity<Workspace>, cx: &App) -> Option<impl IntoElement
             });
         },
     );
-    has_sidebar.then(|| layer.absolute().top_0().left_0().size_full())
+    Some(layer.absolute().top_0().left_0().size_full())
 }
 
 #[cfg(test)]

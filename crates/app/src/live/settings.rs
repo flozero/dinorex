@@ -548,6 +548,40 @@ fn the_documentation_opens_in_the_browser(cx: &mut TestAppContext) {
     assert!(address.is_some_and(|address| address.ends_with("/rex/docs")));
 }
 
+/// Two fingers go to the right over the panes of a window.
+fn swipe(test: &mut Keyboard, window: gpui::WindowHandle<Shell>, alt: bool) -> bool {
+    let middle = window.update(test.app.cx, |_, window, _| {
+        window.refresh();
+        gpui::Bounds::new(Default::default(), window.viewport_size()).center()
+    });
+    let position = middle.unwrap();
+    test.app.rest();
+    for x in [20., 40., 40.] {
+        let event = gpui::ScrollEvent {
+            position,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(x), gpui::px(1.))),
+            modifiers: gpui::Modifiers {
+                alt,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // The shell must be free: it hears the event.
+        let window = gpui::AnyWindowHandle::from(window);
+        window.update(test.app.cx, |_, window, cx| {
+            window.dispatch_event(gpui::PlatformInput::Scroll(event), cx);
+        })
+        .unwrap();
+    }
+    // Longer than fingers that rest.
+    std::thread::sleep(Duration::from_millis(300));
+    test.draw();
+    let is_folded = |shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>| {
+        shell.workspace.read(cx).is_folded()
+    };
+    window.update(test.app.cx, is_folded).unwrap()
+}
+
 #[gpui::test]
 #[ignore = "needs the rex command"]
 fn a_swipe_over_the_panes_folds_the_sidebar(cx: &mut TestAppContext) {
@@ -555,34 +589,46 @@ fn a_swipe_over_the_panes_folds_the_sidebar(cx: &mut TestAppContext) {
     test.app
         .change_settings(|settings| settings.toolbar_placement = ToolbarPlacement::Left);
     test.draw();
-    let swipe = |test: &mut Keyboard, alt: bool| {
-        for x in [20., 40., 40.] {
-            let window = test.app.windows[0];
-            let event = gpui::ScrollEvent {
-                position: gpui::point(gpui::px(600.), gpui::px(300.)),
-                delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(x), gpui::px(1.))),
-                modifiers: gpui::Modifiers {
-                    alt,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let send = |_, window: &mut Window, cx: &mut gpui::App| {
-                window.dispatch_event(gpui::PlatformInput::Scroll(event), cx);
-            };
-            window.update(test.app.cx, send).unwrap();
-        }
-        // Longer than fingers that rest.
-        std::thread::sleep(Duration::from_millis(300));
-        test.draw();
-        test.app
-            .workspace(0, |workspace, _, _| workspace.is_folded())
-    };
-    assert!(swipe(&mut test, false));
-    assert!(!swipe(&mut test, false));
-    assert!(!swipe(&mut test, true), "Alt leaves it to the program");
+    let window = test.app.windows[0].downcast::<Shell>().unwrap();
+    assert!(swipe(&mut test, window, false));
+    assert!(!swipe(&mut test, window, false));
+    assert!(
+        !swipe(&mut test, window, true),
+        "Alt leaves it to the program"
+    );
+
+    // A window made for one tab has no sidebar to fold, as the Quick Terminal.
+    let (session, tab) = (test.session.clone(), test.tabs[0].clone());
+    let torn = test.app.tear_off(&session, &tab);
+    let torn = test.app.windows[torn].downcast::<Shell>().unwrap();
+    assert!(!swipe(&mut test, torn, false));
+
     test.app
         .change_settings(|settings| settings.sidebar_swipe = SidebarSwipe::Off);
     test.draw();
-    assert!(!swipe(&mut test, false));
+    assert!(!swipe(&mut test, window, false));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_program_that_uses_the_mouse_has_the_swipe(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    test.app
+        .change_settings(|settings| settings.toolbar_placement = ToolbarPlacement::Left);
+    test.draw();
+    let window = test.app.windows[0].downcast::<Shell>().unwrap();
+    // It has the mouse, or the whole screen: the wheel is then arrows.
+    for modes in ["?1003h\\033[?1006h", "?1049h"] {
+        let program = format!("printf '\\033[{modes}'; exec cat -v");
+        let spec = BlockSpec::command(&["sh", "-c", &program]);
+        test.rex.new_window(&test.session, &spec, false).unwrap();
+        test.app.rest();
+        test.press("ctrl-shift-9");
+        test.draw();
+        assert!(!swipe(&mut test, window, false), "{modes}");
+        if modes.starts_with("?1003h") {
+            let text = test.text();
+            assert!(text.contains("^[[<6"), "{text}");
+        }
+    }
 }

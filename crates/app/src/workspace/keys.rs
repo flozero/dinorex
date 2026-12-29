@@ -102,7 +102,7 @@ impl Workspace {
         terminal.is_some_and(|terminal| terminal.read(cx).is_finding())
     }
 
-    pub(super) fn terminals(&self) -> Vec<Entity<TerminalView>> {
+    pub fn terminals(&self) -> Vec<Entity<TerminalView>> {
         let terminals = self.terminals.iter();
         terminals
             .filter_map(|terminal| terminal.upgrade())

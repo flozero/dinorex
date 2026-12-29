@@ -19,6 +19,7 @@ use crate::view::{TerminalEvent, TerminalView};
 pub struct Mouse {
     /// Where the view was in the last drawing.
     pub pane: Bounds<Pixels>,
+    pub hitbox: Option<Hitbox>,
     /// Steps of the wheel for the size of the text, not used yet.
     font_steps: f32,
     /// The left button is down since a press here.
@@ -68,6 +69,17 @@ pub fn listen(view: &Entity<TerminalView>, hitbox: Hitbox, window: &mut Window) 
 impl TerminalView {
     pub(crate) fn program_has_mouse(&self) -> bool {
         self.frame.modes.mouse != MouseReports::None
+    }
+
+    /// The program has the wheel: it knows the mouse, or takes arrows for it.
+    fn program_has_wheel(&self) -> bool {
+        self.program_has_mouse() || self.frame.modes.wheel_is_arrows
+    }
+
+    /// Whether the wheel is for the program now: the pointer is over the view, with nothing above.
+    pub fn sends_wheel(&self, window: &Window) -> bool {
+        let hitbox = self.mouse.hitbox.as_ref();
+        self.program_has_wheel() && hitbox.is_some_and(|hitbox| hitbox.should_handle_scroll(window))
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -228,8 +240,7 @@ impl TerminalView {
         let Some(at) = self.position(event.position) else {
             return;
         };
-        let modes = &self.frame.modes;
-        if self.program_has_mouse() || modes.wheel_is_arrows {
+        if self.program_has_wheel() {
             self.glide.stop();
             let modifiers = mods(event.modifiers);
             self.terminal
