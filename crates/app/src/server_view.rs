@@ -86,21 +86,38 @@ pub fn empty_view(workspace: &Entity<Workspace>, cx: &App) -> AnyElement {
         return div().into_any_element();
     }
     let Some(trouble) = trouble(state, core.read(cx).server_start()) else {
-        let (title, text, action) = match workspace.read(cx).session(cx) {
-            Some(_) => ("No Tab", "This session is empty.", "tab.new"),
+        let workspace = workspace.read(cx);
+        let run = |label, action, kind| {
+            button(label, kind, cx).on_click(move |_: &ClickEvent, window, cx| {
+                window.dispatch_action(Box::new(crate::actions::Run(action)), cx)
+            })
+        };
+        let is_elsewhere = |tab| workspace.is_elsewhere(tab, cx);
+        if workspace.tab_id().is_some_and(is_elsewhere) {
+            let text = "Close that window to bring the tab back.";
+            return message(Icon::Float, "Open in Another Window", text.into(), cx)
+                .child(
+                    buttons()
+                        .child(run("Go to Window", "tab.go_to_window", PillKind::Main))
+                        .child(run(
+                            "Restore to This Window",
+                            "tab.restore",
+                            PillKind::Quiet,
+                        )),
+                )
+                .into_any_element();
+        }
+        let (title, text, label, action) = match workspace.session(cx) {
+            Some(_) => ("No Tab", "This session is empty.", "New Tab", "tab.new"),
             None => (
                 "No Session",
                 "Sessions keep your terminals running.",
+                "New Session",
                 "session.new",
             ),
         };
-        let button = button(crate::actions::find(action).title, PillKind::Main, cx).on_click(
-            move |_: &ClickEvent, window, cx| {
-                window.dispatch_action(Box::new(crate::actions::Run(action)), cx)
-            },
-        );
         return message(Icon::Terminal, title, text.into(), cx)
-            .child(buttons().child(button))
+            .child(buttons().child(run(label, action, PillKind::Main)))
             .into_any_element();
     };
     let (icon, title, text): (_, _, SharedString) = match &trouble {

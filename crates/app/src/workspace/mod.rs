@@ -9,6 +9,7 @@ mod arrange;
 mod carry;
 mod close;
 mod filter;
+mod only_tab;
 mod panes;
 mod placement;
 mod popup;
@@ -64,6 +65,8 @@ pub struct Workspace {
     filter: Filter,
     collapsed: BTreeSet<String>,
     folded: bool,
+    /// See `WindowMemory::only_tab`.
+    only_tab: bool,
     /// Where the tabs go when they leave the sidebar, and when they come back.
     bar: ToolbarPlacement,
     sidebar: ToolbarPlacement,
@@ -127,6 +130,7 @@ impl Workspace {
             filter: Filter::new(window, cx),
             collapsed: remembered.collapsed_sessions.clone(),
             folded: remembered.sidebar_folded,
+            only_tab: remembered.only_tab,
             bar: match placement.is_sidebar() {
                 true => ToolbarPlacement::Above,
                 false => placement,
@@ -245,6 +249,9 @@ impl Workspace {
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.core.read(cx).state().clone();
         self.take_known_ids(cx);
+        if self.only_tab && !self.follow_only_tab(cx) {
+            return window.remove_window();
+        }
         self.follow_sent(cx);
         self.drop_old_undo(cx);
         self.recent.retain(|id| state.session(id).is_some());
@@ -296,7 +303,7 @@ impl Workspace {
         }
         let title = match session.and_then(|session| Some((session, self.tab(session)?))) {
             Some((session, tab)) => {
-                if window.is_window_active() {
+                if window.is_window_active() && !self.is_elsewhere(&tab.id, cx) {
                     self.core.update(cx, |core, cx| core.show(tab, cx));
                 }
                 let title = self.core.read(cx).tab(tab).title.plain();
@@ -325,6 +332,9 @@ impl Workspace {
 
     /// `is_back`: the connection was lost, and is there again.
     fn follow_tab(&mut self, session: &Session, is_back: bool, cx: &mut Context<Self>) {
+        if self.only_tab {
+            return;
+        }
         // A tab made here can have its new id in the state before the answer that tells it.
         let waits = |tab: &WindowId| self.core.read(cx).rex().made_window(tab) == Made::Waiting;
         let is_gone = self.tab(session).is_none() && !self.tab.as_ref().is_some_and(waits);
@@ -341,7 +351,7 @@ impl Workspace {
 
     /// Changes the tab on screen, here only.
     fn show_tab(&mut self, tab: Option<WindowId>, cx: &mut Context<Self>) {
-        if self.tab == tab {
+        if self.tab == tab || self.only_tab {
             return;
         }
         let before = std::mem::replace(&mut self.tab, tab);
@@ -385,7 +395,7 @@ impl Workspace {
     }
 
     pub fn show_session(&mut self, id: &SessionId, cx: &mut Context<Self>) {
-        if self.session.as_ref() == Some(id) {
+        if self.session.as_ref() == Some(id) || self.only_tab {
             return;
         }
         if let Some(before) = self.session.replace(id.clone()) {
@@ -402,6 +412,9 @@ impl Workspace {
 
     /// Shows a tab, whatever session it is in.
     pub fn go_to(&mut self, session: &SessionId, tab: &WindowId, cx: &mut Context<Self>) {
+        if self.only_tab {
+            return;
+        }
         self.selection.clear();
         self.show_session(session, cx);
         self.show_tab(Some(tab.clone()), cx);
@@ -473,6 +486,7 @@ impl Workspace {
             collapsed_sessions: self.collapsed.clone(),
             sidebar_folded: self.folded,
             fullscreen: self.fullscreen,
+            only_tab: self.only_tab,
         };
         if memory != self.remembered {
             self.remembered = memory.clone();

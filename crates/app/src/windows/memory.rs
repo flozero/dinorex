@@ -26,6 +26,8 @@ pub struct WindowMemory {
     pub collapsed_sessions: BTreeSet<String>,
     pub sidebar_folded: bool,
     pub fullscreen: bool,
+    /// The window was made for this tab: it shows no other, and has no bar nor sidebar.
+    pub only_tab: bool,
 }
 
 /// `None` in tests: they must not write over the file of the user.

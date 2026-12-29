@@ -69,6 +69,19 @@ impl<Id: Copy + PartialEq> WindowList<Id> {
             .is_none_or(|(other, _)| *other == id)
     }
 
+    /// The window made for this tab.
+    pub fn holder(&self, tab: &str) -> Option<Id> {
+        let mut windows = self.open.iter();
+        let is_for = |memory: &WindowMemory| memory.only_tab && memory.tab.as_deref() == Some(tab);
+        windows
+            .find(|(_, memory)| is_for(memory))
+            .map(|(id, _)| *id)
+    }
+
+    pub fn count(&self) -> usize {
+        self.open.len()
+    }
+
     /// Whether a window shows this tab.
     pub fn shows(&self, tab: &str) -> bool {
         let mut windows = self.open.iter();
@@ -142,5 +155,19 @@ mod tests {
         windows.close(2, now + Duration::from_secs(61));
         let expected = [showing("a", "a1"), showing("a", "a2")];
         assert_eq!(windows.to_restore(), expected);
+    }
+
+    #[test]
+    fn only_a_window_made_for_a_tab_holds_it() {
+        let mut windows = two();
+        assert_eq!(windows.holder("a1"), None);
+        let alone = WindowMemory {
+            only_tab: true,
+            ..showing("a", "a1")
+        };
+        windows.set(3, alone);
+        assert_eq!(windows.holder("a1"), Some(3));
+        windows.close(3, Instant::now());
+        assert_eq!(windows.holder("a1"), None);
     }
 }

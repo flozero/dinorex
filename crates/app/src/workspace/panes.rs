@@ -17,7 +17,11 @@ impl Workspace {
             return Some((session.clone(), block.clone()));
         }
         let session = self.session(cx)?;
-        let block = self.tab(&session)?.focused_block.clone()?;
+        let tab = self.tab(&session)?;
+        if self.is_elsewhere(&tab.id, cx) {
+            return None;
+        }
+        let block = tab.focused_block.clone()?;
         Some((session.id.clone(), block))
     }
 

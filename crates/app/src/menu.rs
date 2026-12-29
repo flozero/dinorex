@@ -87,11 +87,21 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
                 Item::Line,
                 item("pane.float", false),
                 item(zoom, several),
-                item("pane.to_new_tab", several),
+                item("pane.to_new_tab", several && !workspace.is_for_one_tab()),
                 Item::Line,
                 item("pane.close", true),
             ]
         }
+        Named::Tab(_, tab) if workspace.is_elsewhere(tab, cx) => vec![
+            item("tab.go_to_window", true),
+            item("tab.restore", true),
+            Item::Line,
+            item("tab.rename", true),
+            item("tab.move_backward", tabs > 1),
+            item("tab.move_forward", tabs > 1),
+            Item::Line,
+            item("tab.close", true),
+        ],
         Named::Tab(..) => vec![
             item("tab.new", true),
             item("tab.rename", true),

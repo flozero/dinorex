@@ -83,12 +83,8 @@ struct Shares {
 
 impl Shares {
     /// The shares once nothing moves any more.
-    fn last(folded: bool, cx: &App) -> Self {
-        let placement = Settings::get(cx).toolbar_placement;
-        let share = |side: ToolbarPlacement| {
-            let shown = placement == side && !(side.is_sidebar() && folded);
-            if shown { 1. } else { 0. }
-        };
+    fn last(shown: Option<ToolbarPlacement>) -> Self {
+        let share = |side: ToolbarPlacement| if shown == Some(side) { 1. } else { 0. };
         Self {
             above: share(ToolbarPlacement::Above),
             below: share(ToolbarPlacement::Below),
@@ -114,14 +110,13 @@ impl Shares {
     }
 
     /// They change little by little when the tabs go to another side, or the sidebar folds.
-    fn now(folded: bool, window: &mut Window, cx: &mut App) -> Self {
+    fn now(shown: Option<ToolbarPlacement>, window: &mut Window, cx: &mut App) -> Self {
         use ToolbarPlacement::*;
-        let settings = Settings::get(cx);
-        let (placement, style) = (settings.toolbar_placement, settings.animation);
+        let style = Settings::get(cx).animation;
         let mut share = |side: ToolbarPlacement, id: &'static str| {
-            let shown = placement == side && !(side.is_sidebar() && folded);
             let policy = Motion::SidebarFold.transition(style);
-            transition(id, if shown { 1. } else { 0. }, policy, window, cx)
+            let share = if shown == Some(side) { 1. } else { 0. };
+            transition(id, share, policy, window, cx)
         };
         Self {
             above: share(Above, "share-above"),
@@ -164,13 +159,14 @@ impl Shell {
         &self,
         full: Size<Pixels>,
         shares: &Shares,
+        last: &Shares,
         folded: bool,
         window: &Window,
         cx: &mut App,
     ) -> AnyElement {
         let metrics = Metrics::get(cx);
         let (area, margins) = shares.room(full, cx);
-        let (last_area, last_margins) = Shares::last(folded, cx).room(full, cx);
+        let (last_area, last_margins) = last.room(full, cx);
         let inner = |area: Size<Pixels>, margins: Edges<Pixels>| {
             size(
                 area.width - margins.left - margins.right,
@@ -179,15 +175,17 @@ impl Shell {
         };
 
         let workspace = self.workspace.read(cx);
+        let has_tabs = !workspace.is_for_one_tab();
         let notices = workspace.notices().clone();
         let session = workspace.session(cx);
-        let has_tab = session.is_some_and(|session| workspace.tab(&session).is_some());
+        let tab = session.as_ref().and_then(|session| workspace.tab(session));
+        let has_tab = tab.is_some_and(|tab| !workspace.is_elsewhere(&tab.id, cx));
         let content = match has_tab {
             true => {
                 // The button that opens the sidebar takes the place of its edge.
                 let free = |side: ToolbarPlacement, share: f32| {
                     let on_side = Settings::get(cx).toolbar_placement == side;
-                    let share = if on_side { 1. - share } else { 0. };
+                    let share = if on_side && has_tabs { 1. - share } else { 0. };
                     FOLDED_BUTTON_ROOM * share
                 };
                 let corners = (
@@ -344,11 +342,15 @@ impl Render for Shell {
         let full = content_size(window);
         let settings = Settings::get(cx);
         let sidebar_width = settings.sidebar_width;
-        let is_folded = self.workspace.read(cx).is_folded();
-        let folded = is_folded && settings.toolbar_placement.is_sidebar();
-        let shares = Shares::now(is_folded, window, cx);
+        let workspace = self.workspace.read(cx);
+        let placement = settings.toolbar_placement;
+        let has_tabs = !workspace.is_for_one_tab();
+        let folded = has_tabs && workspace.is_folded() && placement.is_sidebar();
+        // Where the tabs are.
+        let shown = (has_tabs && !folded).then_some(placement);
+        let shares = Shares::now(shown, window, cx);
 
-        let panes = self.panes(full, &shares, folded, window, cx);
+        let panes = self.panes(full, &shares, &Shares::last(shown), folded, window, cx);
 
         // Each side keeps its size and slides behind the edge of the window.
         let bar = |share: f32, above: bool| {

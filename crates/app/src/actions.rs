@@ -85,6 +85,8 @@ pub const ACTIONS: &[Action] = &[
     action("tab.to_next_session", "Move to Next Session", &[], |w, _, cx| w.send_tabs(true, cx)),
     action("tab.to_previous_session", "Move to Previous Session", &[], |w, _, cx| w.send_tabs(false, cx)),
     action("tab.to_new_window", "Move Tab to New Window", &[], |w, _, cx| w.tabs_to_new_window(cx)),
+    action("tab.go_to_window", "Go to Window", &[], |w, _, cx| w.go_to_window(cx)),
+    action("tab.restore", "Restore Tab", &[], |w, _, cx| w.restore_tab(cx)),
     action("tab.merge", "Move into Current Tab", &[], |w, _, cx| w.merge_tabs(cx)),
     action("tab.rename", "Rename Tab", &[], rename_tab),
     action("tab.close", "Close Tab", &["ctrl-alt-w"], |w, window, cx| w.close_current_tabs(window, cx)).asks().once(),
@@ -203,6 +205,18 @@ fn rename_session(w: &mut Workspace, window: &mut Window, cx: &mut Context<Works
     w.start_rename(Named::Session(session), window, cx);
 }
 
+/// These do nothing in a window made for one tab: what they show or move has no place there.
+fn needs_tabs(id: &str) -> bool {
+    const ANYWHERE: [&str; 3] = ["session.refresh", "session.undo_close", "tab.close"];
+    const ONLY_THERE: [&str; 3] = [
+        "pane.to_new_tab",
+        "view.toggle_sidebar",
+        "view.toggle_layout",
+    ];
+    let is_about_tabs = id.starts_with("session.") || id.starts_with("tab.");
+    (is_about_tabs && !ANYWHERE.contains(&id)) || ONLY_THERE.contains(&id)
+}
+
 /// Runs an action of the list by its id. Shortcuts and menus dispatch it.
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(namespace = dinorex, no_json)]
@@ -237,6 +251,9 @@ pub fn handle_actions<E: InteractiveElement>(element: E, cx: &mut Context<Worksp
         .key_context(CONTEXT)
         .on_action(cx.listener(|this, Run(id), window, cx| {
             let action = find(id);
+            if this.is_for_one_tab() && needs_tabs(id) {
+                return;
+            }
             if action.once && this.hold_key() {
                 return;
             }
@@ -252,7 +269,7 @@ pub fn handle_actions<E: InteractiveElement>(element: E, cx: &mut Context<Worksp
             };
             if this.sessions_are_open() {
                 session_popup::choose(this, place, window, cx);
-            } else if window.modifiers().shift {
+            } else if window.modifiers().shift && !this.is_for_one_tab() {
                 this.cancel_question(window, cx);
                 this.go_to_place(place, cx);
             } else {

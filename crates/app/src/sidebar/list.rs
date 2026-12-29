@@ -173,10 +173,11 @@ impl Sidebar {
             let is_lifted = carried
                 .as_ref()
                 .is_some_and(|carried| carried.has_tab(&tab.id));
+            let is_faded = is_lifted || self.workspace.read(cx).is_elsewhere(&tab.id, cx);
             let row = |this: &Self, window: &mut Window, cx: &mut Context<Self>| {
                 let row = this.tab_row(&session.id, tab, state, window, cx);
                 let row = div().size_full().child(row);
-                let row = row.when(is_lifted, |row| row.opacity(LIFTED_OPACITY));
+                let row = row.when(is_faded, |row| row.opacity(LIFTED_OPACITY));
                 row.into_any_element()
             };
             let slot = Slot {

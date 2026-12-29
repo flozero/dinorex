@@ -302,7 +302,7 @@ impl Workspace {
         }
     }
 
-    /// Opens a new window on these. This one goes on with the other tabs.
+    /// Opens a window for each of these. This one goes on with the other tabs.
     pub fn tear_off(&mut self, carried: Carried, cx: &mut Context<Self>) {
         let shown = self.tab.clone();
         let (session, moved) = match self.whole(carried, cx) {
@@ -314,14 +314,18 @@ impl Workspace {
                 (session, tab.into_iter().collect())
             }
         };
-        let Some(tab) = moved.last().cloned() else {
+        if moved.is_empty() {
             return;
-        };
+        }
         self.selection.clear();
-        let (id, this) = (self.id, cx.entity());
+        let this = cx.entity();
         cx.defer(move |cx| {
-            // The new window follows the active tab, so this one is free to show another.
-            windows::open_on(id, &session, &tab, cx);
+            for tab in &moved {
+                match windows::holder(tab, cx) {
+                    Some(window) => windows::activate(window, cx),
+                    None => windows::open_for(&session, tab, cx),
+                }
+            }
             this.update(cx, |this, cx| {
                 this.show_tab(shown, cx);
                 this.show_other_than(&moved, cx);
@@ -330,11 +334,14 @@ impl Workspace {
     }
 
     /// Goes to the nearest other tab if one of these is on screen. The only tab of a session
-    /// stays.
+    /// stays. A window made for one of these has nothing more to show.
     fn show_other_than(&mut self, moved: &[WindowId], cx: &mut Context<Self>) {
         let (Some(session), Some(shown)) = (self.session(cx), self.tab.clone()) else {
             return;
         };
+        if self.only_tab && moved.contains(&shown) {
+            return windows::close(self.id, cx);
+        }
         if moved.contains(&shown)
             && let Some(other) = nearest_other(&session, &shown, moved)
         {

@@ -111,6 +111,7 @@ impl PaneArea {
         let found = session
             .as_ref()
             .and_then(|session| Some((session, workspace.read(cx).tab(session)?)))
+            .filter(|(_, tab)| !workspace.read(cx).is_elsewhere(&tab.id, cx))
             .and_then(|(session, tab)| Some((session, tab, tab.tiled()?.layout.as_ref()?)));
         let shown = found.map(|(_, tab, _)| tab.id.clone());
 

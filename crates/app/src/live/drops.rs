@@ -103,32 +103,96 @@ fn picked_tabs_become_panes_in_their_order(cx: &mut TestAppContext) {
     assert_eq!(TestApp::server_panes(&rex, &session), [panes.concat()]);
 }
 
+impl TestApp<'_> {
+    /// Opens a window for the tab, as a drag out of the window does. Gives its place.
+    fn tear_off(&mut self, session: &SessionId, tab: &WindowId) -> Place {
+        let carried = Carried::Tabs(session.clone(), vec![tab.clone()]);
+        self.workspace(0, |workspace, _, cx| workspace.tear_off(carried, cx));
+        self.rest();
+        let known = self.windows.clone();
+        let new = |window: &AnyWindowHandle| !known.contains(window);
+        self.windows
+            .extend(self.cx.windows().into_iter().filter(new));
+        self.windows.len() - 1
+    }
+
+    fn is_elsewhere(&mut self, tab: &WindowId) -> bool {
+        self.workspace(0, |workspace, _, cx| workspace.is_elsewhere(tab, cx))
+    }
+}
+
 #[gpui::test]
 #[ignore = "needs the rex command"]
-fn a_torn_tab_has_its_window_and_comes_back(cx: &mut TestAppContext) {
+fn a_torn_tab_has_its_window_until_it_is_dropped_back(cx: &mut TestAppContext) {
     let server = Server::start();
     let rex = TestApp::other(&server);
     let (mut app, session, panes) = open(&server, &rex, 2, 1, cx);
     let tabs = TestApp::server_tabs(&rex, &session).unwrap();
-    let carried = Carried::Tabs(session.clone(), vec![tabs[0].clone()]);
-    app.workspace(0, |workspace, _, cx| {
-        workspace.tear_off(carried.clone(), cx)
-    });
-    app.rest();
-    app.windows = app.cx.windows();
+    let torn = app.tear_off(&session, &tabs[0]);
     assert_eq!(app.window_count(), 2);
-    let shown = [app.tab(0), app.tab(1)];
-    assert!(shown.contains(&Some(tabs[0].clone())));
-    assert!(shown.contains(&Some(tabs[1].clone())), "{shown:?}");
+    assert_eq!(app.tab(torn).as_ref(), Some(&tabs[0]));
+    assert_eq!(app.tab(0).as_ref(), Some(&tabs[1]));
+    assert!(app.is_elsewhere(&tabs[0]), "it keeps its place in the bar");
     assert_eq!(TestApp::server_panes(&rex, &session), panes);
 
-    let from = usize::from(shown[1].as_ref() == Some(&tabs[0]));
-    let end = Target::Gap(session.clone(), None);
-    app.drop_from(from, 1 - from, carried, end);
-    assert_eq!(app.tab(1 - from), Some(tabs[0].clone()));
-    assert_eq!(app.tab(from), Some(tabs[1].clone()));
+    // Its window shows no other tab.
+    app.run(torn, "tab.next");
+    app.run(torn, "tab.new");
+    app.rest();
+    assert_eq!(app.tab(torn).as_ref(), Some(&tabs[0]));
+    assert_eq!(TestApp::server_tabs(&rex, &session).unwrap(), tabs);
+
+    let carried = Carried::Tabs(session.clone(), vec![tabs[0].clone()]);
+    app.drop_from(torn, 0, carried, Target::Gap(session.clone(), None));
+    assert_eq!(app.window_count(), 1);
+    assert_eq!(app.tab(0), Some(tabs[0].clone()));
+    assert!(!app.is_elsewhere(&tabs[0]));
     let order = TestApp::server_tabs(&rex, &session).unwrap();
     assert_eq!(order, [tabs[1].clone(), tabs[0].clone()]);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_only_tab_comes_back_when_its_window_closes(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (mut app, session, _) = open(&server, &rex, 1, 1, cx);
+    let tab = TestApp::server_tabs(&rex, &session).unwrap().remove(0);
+    let torn = app.tear_off(&session, &tab);
+    assert_eq!(app.tab(0).as_ref(), Some(&tab), "the first window says so");
+    assert!(app.is_elsewhere(&tab));
+    app.run(torn, "window.close");
+    app.rest();
+    assert_eq!(app.window_count(), 1);
+    assert!(!app.is_elsewhere(&tab));
+
+    app.tear_off(&session, &tab);
+    app.run(0, "tab.restore");
+    app.rest();
+    assert_eq!(app.window_count(), 1);
+    assert!(!app.is_elsewhere(&tab));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_window_goes_away_with_its_only_tab(cx: &mut TestAppContext) {
+    let server = Server::start();
+    let rex = TestApp::other(&server);
+    let (mut app, session, _) = open(&server, &rex, 3, 1, cx);
+    let tabs = TestApp::server_tabs(&rex, &session).unwrap();
+    app.tear_off(&session, &tabs[1]);
+    let last = app.tear_off(&session, &tabs[2]);
+    app.run(0, "window.close");
+    let close = |app: &mut TestApp, tab: &WindowId| {
+        rex.close_window(&session, tab, Duration::ZERO).unwrap();
+        app.rest();
+    };
+    close(&mut app, &tabs[1]);
+    assert_eq!(app.window_count(), 1);
+    // The last window does not leave the user without any.
+    close(&mut app, &tabs[2]);
+    assert_eq!(app.window_count(), 1);
+    assert_eq!(app.tab(last).as_ref(), Some(&tabs[0]));
 }
 
 #[gpui::test]

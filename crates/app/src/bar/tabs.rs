@@ -122,6 +122,8 @@ impl TabBar {
 
         let carried = drag::drag(cx).read(cx).carried().cloned();
         let is_lifted = |id: &WindowId| carried.as_ref().is_some_and(|carried| carried.has_tab(id));
+        let is_faded =
+            |id: &WindowId, cx: &App| is_lifted(id) || self.workspace.read(cx).is_elsewhere(id, cx);
 
         let mut views = Vec::with_capacity(layout.count);
         let mut on_top = None;
@@ -169,7 +171,7 @@ impl TabBar {
                 .left(x - self.scroll + slide)
                 .w(width)
                 .h(metrics.tab_height)
-                .when(is_lifted(&tab.id), |view| view.opacity(LIFTED_OPACITY))
+                .when(is_faded(&tab.id, cx), |view| view.opacity(LIFTED_OPACITY))
                 .child(scaled(view, 1., entered.clamp(0., 1.)))
                 .into_any_element();
             match dragged {

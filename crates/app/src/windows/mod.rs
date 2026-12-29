@@ -8,7 +8,7 @@ pub use memory::{Memory, WindowMemory};
 use crate::core::Core;
 use crate::options::placement_name;
 use dinorex_ui::Settings;
-use gpui::{AnyWindowHandle, App, BorrowAppContext, Entity, Global, WindowId};
+use gpui::{AnyWindowHandle, App, BorrowAppContext, Entity, Global, Window, WindowId};
 use list::WindowList;
 use memory::Saver;
 use std::time::Instant;
@@ -33,6 +33,7 @@ pub fn restore(core: Entity<Core>, memory: Memory, cx: &mut App) {
     cx.on_window_closed(|cx, id| {
         cx.update_global(|windows: &mut Windows, _| windows.list.close(id, Instant::now()));
         save(cx);
+        tell_all(cx);
     })
     .detach();
     cx.on_app_quit(|cx| {
@@ -60,30 +61,56 @@ pub fn open_beside(id: WindowId, cx: &mut App) {
     open(
         WindowMemory {
             fullscreen: false,
+            only_tab: false,
             ..memory
         },
         cx,
     );
 }
 
-/// Opens a window like this one on a tab.
-pub fn open_on(
-    id: WindowId,
-    session: &rex_client::SessionId,
-    tab: &rex_client::WindowId,
-    cx: &mut App,
-) {
-    let list = &cx.global::<Windows>().list;
-    let memory = list.memory(id).cloned().unwrap_or_default();
-    open(
-        WindowMemory {
-            session: Some(session.to_string()),
-            tab: Some(tab.to_string()),
-            fullscreen: false,
-            ..memory
-        },
-        cx,
-    );
+/// Opens a window for this tab only.
+pub fn open_for(session: &rex_client::SessionId, tab: &rex_client::WindowId, cx: &mut App) {
+    let memory = WindowMemory {
+        session: Some(session.to_string()),
+        tab: Some(tab.to_string()),
+        only_tab: true,
+        ..WindowMemory::default()
+    };
+    open(memory, cx);
+}
+
+/// The window made for this tab.
+pub fn holder(tab: &rex_client::WindowId, cx: &App) -> Option<WindowId> {
+    cx.global::<Windows>().list.holder(tab.as_str())
+}
+
+pub fn count(cx: &App) -> usize {
+    cx.global::<Windows>().list.count()
+}
+
+pub fn activate(id: WindowId, cx: &mut App) {
+    later(id, cx, |window| window.activate_window());
+}
+
+pub fn close(id: WindowId, cx: &mut App) {
+    later(id, cx, |window| window.remove_window());
+}
+
+/// That window may be in the middle of an update.
+fn later(id: WindowId, cx: &mut App, run: fn(&mut Window)) {
+    cx.defer(move |cx| {
+        let mut windows = cx.windows().into_iter();
+        if let Some(window) = windows.find(|window| window.window_id() == id) {
+            // It fails only when the window has just closed.
+            let _ = window.update(cx, |_, window, _| run(window));
+        }
+    });
+}
+
+/// The tabs that have a window of their own are not the same any more: the others show it.
+fn tell_all(cx: &mut App) {
+    let core = cx.global::<Windows>().core.clone();
+    cx.defer(move |cx| core.update(cx, |_, cx| cx.notify()));
 }
 
 /// The window used last.
@@ -101,8 +128,15 @@ pub fn used(id: WindowId, cx: &mut App) {
 
 /// Notes what a window shows, for the other windows and for the next run.
 pub fn set(id: WindowId, memory: WindowMemory, cx: &mut App) {
+    let is_new_holder = memory.only_tab && {
+        let before = cx.global::<Windows>().list.memory(id);
+        before.is_none_or(|before| before.tab != memory.tab)
+    };
     cx.update_global(|windows: &mut Windows, _| windows.list.set(id, memory));
     save(cx);
+    if is_new_holder {
+        tell_all(cx);
+    }
 }
 
 /// See [`WindowList::leads`].
