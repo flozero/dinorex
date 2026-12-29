@@ -236,7 +236,8 @@ impl PageState {
     }
 
     fn shows_number(&self, content: &Content) -> bool {
-        let is_free = |item: &Item| item.shortcut.is_none() && item.disabled.is_none();
+        let is_free =
+            |item: &Item| item.shortcut.is_none() && item.disabled.is_none() && !item.opens_page;
         self.page.numbered && self.item(content).is_some_and(is_free)
     }
 

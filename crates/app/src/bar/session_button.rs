@@ -17,19 +17,33 @@ const ICON: Pixels = px(18.);
 const GAP: Pixels = px(6.);
 const TRAILING: Pixels = px(9.);
 const WIDEST: Pixels = px(224.);
+/// Lower than usual: the button has just the room for two lines.
+const FIRST_LINE: Pixels = px(15.);
+const HOST: TextRole = TextRole::Keycap;
 
-/// The width of the button with this name, or with its icon only. The bar needs it before it
+/// What the button says beside its icon.
+#[derive(Clone)]
+pub struct Label {
+    pub session: SharedString,
+    /// The name of a remote host.
+    pub host: Option<SharedString>,
+}
+
+/// The width of the button with this label, or with its icon only. The bar needs it before it
 /// draws the tabs.
-pub fn width(name: Option<&SharedString>, window: &Window) -> Pixels {
-    let name = name.map_or(px(0.), |name| {
-        GAP + text_width(name, TextRole::SessionName, window)
+pub fn width(label: Option<&Label>, window: &Window) -> Pixels {
+    let label = label.map_or(px(0.), |label| {
+        let session = text_width(&label.session, TextRole::SessionName, window);
+        let host = label.host.as_ref();
+        let host = host.map_or(px(0.), |host| text_width(host, HOST, window));
+        GAP + session.max(host)
     });
-    (LEADING + ICON + name + TRAILING).ceil().min(WIDEST)
+    (LEADING + ICON + label + TRAILING).ceil().min(WIDEST)
 }
 
 pub fn session_button(
     workspace: &Entity<Workspace>,
-    name: Option<SharedString>,
+    label: Option<Label>,
     width: Pixels,
     window: &mut Window,
     cx: &mut App,
@@ -87,7 +101,18 @@ pub fn session_button(
             dot.left(LEADING + ICON - px(4.))
                 .top((metrics.tab_track_height - ICON) / 2.)
         }))
-        .children(name.map(|name| div().flex_1().min_w_0().child(fading_text(name))))
+        .children(label.map(|label| {
+            let host = label.host.map(|host| {
+                let host = div().text_role(HOST).child(fading_text(host));
+                host.text_color(icon)
+            });
+            div()
+                .flex_1()
+                .min_w_0()
+                .when(host.is_some(), |lines| lines.line_height(FIRST_LINE))
+                .child(fading_text(label.session))
+                .children(host)
+        }))
         .child(opener.mark())
         .children(asked.map(|target| target.mark()))
         .on_hover(move |is_hovered, _, cx| {

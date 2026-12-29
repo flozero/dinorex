@@ -9,6 +9,7 @@ mod tabs;
 use crate::activity;
 use crate::core::Tab;
 use crate::drag::{drag, zone};
+use crate::hosts::{self, HERE};
 use crate::reorder::Reorder;
 use crate::window_mover::moves_window;
 use crate::workspace::Workspace;
@@ -18,6 +19,7 @@ use gpui::{
 };
 use layout::{INSET, SPACE, TabsLayout};
 use rex_client::{Session, SessionId, WindowId};
+use session_button::Label;
 use std::collections::HashSet;
 
 pub struct TabBar {
@@ -138,19 +140,22 @@ impl TabBar {
         let session = self.workspace.read(cx).session(cx);
         let workspace = self.workspace.read(cx);
         let core = workspace.core().read(cx);
+        let host = (*core.host() != HERE).then(|| hosts::name_of(core.host(), cx));
+        let is_alone = core.state().sessions.len() == 1 && !hosts::has_remote(cx);
         let name: Option<SharedString> = match &session {
-            // Alone, it is the only one that the button can be about.
-            Some(session) if core.state().sessions.len() == 1 => None,
+            // It is the only one that the button can be about.
+            Some(_) if is_alone => None,
             Some(session) => Some(session.label.clone().into()),
             None => Some("Sessions".into()),
         };
+        let label = name.map(|session| Label { session, host });
         let tabs: Vec<Tab> = session
             .iter()
             .flat_map(|session| &session.windows)
             .map(|tab| core.tab(tab))
             .collect();
 
-        let button = session_button::width(name.as_ref(), window);
+        let button = session_button::width(label.as_ref(), window);
         self.tabs_x = metrics.bar_inset + button + SPACE + INSET;
         let room = layout::room_for_tabs(width, button, button_count(cx), &metrics);
         let fill = Settings::get(cx).tabs_fill_space;
@@ -170,7 +175,7 @@ impl TabBar {
             .h(metrics.bar_height)
             .px(metrics.bar_inset)
             .child(session_button::session_button(
-                &workspace, name, button, window, cx,
+                &workspace, label, button, window, cx,
             ))
             .child(
                 div()

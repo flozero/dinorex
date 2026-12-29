@@ -94,11 +94,11 @@ fn read(state: &State) -> HostStatus {
 fn trouble(error: &Error) -> String {
     let text = match error {
         // The words of the client are about this computer.
-        Error::ServerNotRunning => "Nothing answers at this address",
+        Error::ServerNotRunning => "Nothing answers",
         Error::NoRex => "Rex is not installed there",
         Error::NoAutostart => "Rex is not running there",
         Error::Denied { said } if said.contains("Host key verification failed") => {
-            "The key of this computer was not accepted"
+            "Its key is not the known one"
         }
         Error::Denied { .. } => "It did not let you in",
         Error::Program {
