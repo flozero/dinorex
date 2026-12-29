@@ -105,6 +105,27 @@ impl EventEmitter<Update> for Core {}
 /// What programs tell the user.
 impl EventEmitter<News> for Core {}
 
+#[cfg(test)]
+mod shell_tests {
+    use super::first_program;
+
+    #[test]
+    fn the_program_of_a_line() {
+        for line in ["fish", "fish -l", "exec fish -l"] {
+            assert_eq!(first_program(line), Some("fish"), "{line}");
+        }
+        for line in [
+            "exec -l zsh",
+            "exec -a name fish",
+            "A=1 fish",
+            "'my shell' -l",
+            "",
+        ] {
+            assert_eq!(first_program(line), None, "{line}");
+        }
+    }
+}
+
 /// Runs the line `$2`, or the shell of the user when there is no program `$1`: a mistake in the
 /// settings must not take every terminal away.
 const OR_SHELL: &str = r#"command -v "$1" > /dev/null && exec sh -c "$2"
@@ -115,6 +136,10 @@ exec "${SHELL:-sh}""#;
 fn first_program(line: &str) -> Option<&str> {
     let mut words = line.split_whitespace();
     let program = words.find(|word| *word != "exec")?;
+    // An option of `exec`: one more word can follow it.
+    if program.starts_with('-') {
+        return None;
+    }
     let is_plain = |letter: char| letter.is_alphanumeric() || "/._+-".contains(letter);
     program.chars().all(is_plain).then_some(program)
 }
