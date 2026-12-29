@@ -2,7 +2,7 @@
 
 Tested on 2026-12-28 against a private server. Scripts: `docs/research/protocol/`.
 
-- **P** = proved by a script here, or by the live tests of `crates/rex-client`. **D** = from Rex's docs only. **P/D** = documented, and seen working.
+- **P** = proved by a script here, by the live tests of `crates/rex-client`, or by a probe that was not kept (the limits of files, drops and tunnels). **D** = from Rex's docs only. **P/D** = documented, and seen working.
 - **Best source**: the server serves its own protocol manual. `curl --unix-socket SOCK http://rex/llms.txt` (526 KB: handshakes, close codes, every method and event) and `GET /api/help` (JSON Schemas, usable for code generation). Fetch both again at each Rex upgrade.
 
 ## 1. What still holds from 1.0.1, and what changed
