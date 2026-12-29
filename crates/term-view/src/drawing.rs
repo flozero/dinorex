@@ -47,6 +47,9 @@ impl TerminalView {
         }
         self.update_shaper(window, cx);
         self.update_grid(bounds, window, cx);
+        if self.scrollbar.window_changed(window.viewport_size()) {
+            self.show_scrollbar(cx);
+        }
         self.mouse.pane = bounds;
 
         let scene = self.scene(frame, now, window, cx);
