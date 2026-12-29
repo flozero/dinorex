@@ -211,7 +211,11 @@ pub fn items(about: &Named, workspace: &Workspace, cx: &App) -> Vec<Item> {
                     Item::Line,
                 ]);
             }
-            items.push(item("session.close", "Close Session"));
+            items.extend([
+                item("session.close", "Close Session"),
+                Item::Line,
+                item("client.settings", "Settings…"),
+            ]);
             items
         }
     }
