@@ -83,7 +83,7 @@ This builds dinorex, puts it in `~/.local/bin` and adds it to the app launcher. 
 
 | Sessions and windows | |
 | --- | --- |
-| New session | `Alt+N` |
+| New session, new session on another computer | `Alt+N`, `Ctrl+Alt+Shift+N` |
 | Command palette | `Ctrl+Shift+P` |
 | Go to any session, tab or pane | `Alt+P` |
 | The same list, only for sessions, panes or activity | `Ctrl+1`, `Ctrl+2`, `Ctrl+3` in the list |

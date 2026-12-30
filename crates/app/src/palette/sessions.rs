@@ -1,6 +1,6 @@
 //! Change Session: choose a session, or type the name of a new one.
 
-use super::{AddHost, Choice, Content, GoTo, HostList, Scope, Then, go_to};
+use super::{AddHost, Choice, Content, GoTo, Scope, Then, go_to};
 use crate::actions;
 use crate::core::Core;
 use crate::hosts;
@@ -11,7 +11,6 @@ use gpui::{App, Context, Window};
 
 pub const ID: &str = "sessions";
 const NEW: &str = "new";
-const ON_HOST: &str = "new-on-host";
 const ADD_HOST: &str = "add-host";
 
 #[derive(Default)]
@@ -49,11 +48,21 @@ impl Workspace {
         if action != "session.new" || !self.is_picking(ID) {
             return false;
         }
-        let picker = self.picker().map(|(picker, _)| picker.read(cx));
-        let name = picker.map(|picker| picker.text().trim().to_owned());
+        let name = self.typed_session(cx);
         self.close_palette(window, cx);
-        self.new_session(name.filter(|name| !name.is_empty()), cx);
+        self.new_session(name, cx);
         true
+    }
+
+    /// The name of a new session that is typed in the list of sessions.
+    pub(crate) fn typed_session(&self, cx: &App) -> Option<String> {
+        let picker = self.picker()?.0.read(cx);
+        // Another page can be over the list, with a text of its own.
+        let name = picker.text().trim();
+        if picker.page().id != ID {
+            return None;
+        }
+        (!name.is_empty()).then(|| name.to_owned())
     }
 }
 
@@ -90,17 +99,8 @@ impl Content for Sessions {
                 None => new,
                 Some(why) => new.disabled(why),
             };
-            let mut items = vec![new];
-            if hosts::has_remote(cx) {
-                let on_host = Item::new(ON_HOST, "New Session on Host…").icon(Icon::Server);
-                items.push(on_host.opens_page());
-            }
             let add = Item::new(ADD_HOST, "Add Remote Host…").icon(Icon::HostPlus);
-            items.push(add.opens_page());
-            sections.push(Section::after_line(items));
-        } else if hosts::has_remote(cx) {
-            let on_host = Item::new(ON_HOST, "Create on Host…").icon(Icon::Server);
-            sections.push(Section::with_text(vec![on_host.opens_page()]));
+            sections.push(Section::after_line(vec![new, add.opens_page()]));
         }
         let mode = Mode::OneOrText {
             confirm: "Create".into(),
@@ -133,16 +133,13 @@ impl Content for Sessions {
             Choice::Item(item) if item == NEW => Then::act(|w, window, cx| {
                 drop(actions::perform(w, &"session.new".into(), window, cx));
             }),
-            Choice::Item(item) if item == ON_HOST => {
-                Then::Open(Box::new(HostList::for_session(&self.typed)))
-            }
             Choice::Item(item) if item == ADD_HOST => Then::Open(Box::new(AddHost::default())),
             Choice::Item(item) => go_to::go(&item, cx),
             Choice::Text(name) => {
                 let name = name.trim().to_owned();
                 Then::act(move |w, _, cx| w.new_session(Some(name), cx))
             }
-            Choice::Action { item, .. } if ![NEW, ON_HOST, ADD_HOST].contains(&&*item) => {
+            Choice::Action { item, .. } if ![NEW, ADD_HOST].contains(&&*item) => {
                 go_to::open_in_window(&item)
             }
             Choice::Action { .. } | Choice::Items(_) => Then::Stay,

@@ -46,19 +46,8 @@ pub struct HostList {
 }
 
 impl HostList {
-    pub fn new(purpose: For) -> Self {
-        Self {
-            purpose,
-            name: None,
-        }
-    }
-
-    pub fn for_session(name: &str) -> Self {
-        let name = Some(name.trim().to_owned());
-        Self {
-            purpose: For::NewSession,
-            name: name.filter(|name| !name.is_empty()),
-        }
+    pub fn new(purpose: For, name: Option<String>) -> Self {
+        Self { purpose, name }
     }
 }
 

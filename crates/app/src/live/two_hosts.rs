@@ -711,6 +711,29 @@ fn a_new_session_stays_on_a_host_with_a_short_cut(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn the_list_of_sessions_has_one_row_for_a_new_one(cx: &mut TestAppContext) {
+    let (_lab, mut app, _) = Lab::open(cx);
+    let new = |app: &mut TestApp| {
+        let titles = page(app).1.into_iter();
+        let new = titles.filter(|title| title.contains("New Session") || title.contains("Create"));
+        new.collect::<Vec<_>>()
+    };
+    app.run(0, "session.switch");
+    app.rest();
+    assert_eq!(new(&mut app), ["New Session"]);
+    app.cx.simulate_input(app.windows[0], "night shift");
+    app.rest();
+    // The picker itself adds the row that creates it.
+    assert!(new(&mut app).is_empty());
+    app.key(0, "escape");
+    app.rest();
+    app.run(0, "client.palette.toggle");
+    app.rest();
+    assert!(new(&mut app).contains(&"New Session on Host…".to_owned()));
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn a_typed_name_goes_with_the_new_session_to_its_host(cx: &mut TestAppContext) {
     let (lab, mut app, host) = Lab::open(cx);
     app.enter(&HERE);
@@ -718,11 +741,9 @@ fn a_typed_name_goes_with_the_new_session_to_its_host(cx: &mut TestAppContext) {
     app.run(0, "session.switch");
     app.cx.simulate_input(app.windows[0], "night shift");
     app.rest();
-    // The first row creates it here, the second one asks where.
-    for key in ["down", "enter"] {
-        app.key(0, key);
-        app.rest();
-    }
+    app.key(0, "ctrl-alt-shift-n");
+    app.rest();
+    assert_eq!(page(&mut app).1[..2], ["This Computer", "Studio"]);
     app.cx.simulate_input(app.windows[0], "Studio");
     app.rest();
     app.key(0, "enter");
@@ -733,6 +754,27 @@ fn a_typed_name_goes_with_the_new_session_to_its_host(cx: &mut TestAppContext) {
     app.wait("the session", |_| is_there(&lab.rex_far.state()));
     assert_eq!(lab.rex_here.state().sessions.len(), here);
     assert_eq!(app.place().0, host);
+
+    // The address of a new host is not a name.
+    app.run(0, "session.switch");
+    app.rest();
+    let typed = |app: &mut TestApp| app.workspace(0, |w, _, cx| w.typed_session(cx));
+    // After the session on screen, the last one: New Session, then Add Remote Host.
+    for key in ["down", "down", "enter"] {
+        app.key(0, key);
+        app.rest();
+    }
+    app.cx.simulate_input(app.windows[0], "attic");
+    app.rest();
+    let shown = app.workspace(0, |w, _, cx| {
+        let (picker, _) = w.picker().unwrap();
+        (
+            picker.read(cx).page().id.clone(),
+            picker.read(cx).text().to_owned(),
+        )
+    });
+    assert_eq!((&*shown.0, &*shown.1), ("add-host", "attic"));
+    assert_eq!(typed(&mut app), None);
 }
 
 #[gpui::test]

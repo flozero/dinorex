@@ -32,9 +32,15 @@ fn why_not(purpose: For, args: &Args, w: &Workspace, cx: &App) -> WhyNot {
 }
 
 fn choose(purpose: For, w: &mut Workspace, args: &Args, window: &mut Window, cx: Cx) {
+    let name = w.typed_session(cx).filter(|_| purpose == For::NewSession);
     match asked_about(args, w, cx) {
-        Some(host) => act(purpose, &host, None, w, window, cx),
-        None => w.toggle_page(HostList::new(purpose), None, window, cx),
+        Some(host) => {
+            if name.is_some() {
+                w.close_palette(window, cx);
+            }
+            act(purpose, &host, name, w, window, cx);
+        }
+        None => w.toggle_page(HostList::new(purpose, name), None, window, cx),
     }
 }
 
