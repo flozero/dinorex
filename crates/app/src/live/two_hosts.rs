@@ -100,7 +100,7 @@ fn a_host_in_use_stays_when_another_says_the_same(cx: &mut TestAppContext) {
 }
 
 /// Opens a tab in a session, with a terminal that runs on this other server.
-fn tab_on(rex: &Rex, session: &SessionId, other: &Server, command: &[&str]) {
+pub fn tab_on(rex: &Rex, session: &SessionId, other: &Server, command: &[&str]) {
     let address = format!("unix://{}", other.socket().display());
     let host = json!({"host": {"label": "other", "endpoints": [address]}});
     let host = rex.call("hosts.put", host).wait().unwrap();
@@ -139,12 +139,7 @@ fn the_hosts_of_the_rex_command_are_one_click_away(cx: &mut TestAppContext) {
     put("Bench", &lab.far);
     put("Studio", &third);
     let found = |app: &mut TestApp| app.cx.read(hosts::found);
-    let end = Instant::now() + PATIENCE;
-    while found(&mut app).is_empty() {
-        assert!(Instant::now() < end);
-        app.settle();
-    }
-    app.rest();
+    app.wait("both hosts", |state| state.known_hosts.len() == 2);
     let all = found(&mut app);
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].name, "", "another host has this name");
@@ -179,7 +174,8 @@ fn a_pane_can_run_on_a_host_that_the_server_knows(cx: &mut TestAppContext) {
     };
     assert!(why(&mut app).is_some(), "it knows none");
     let address = format!("unix://{}", lab.far.socket().display());
-    let known = json!({"host": {"label": "Bench", "endpoints": [address]}});
+    // A letter that turns the text after it around.
+    let known = json!({"host": {"label": "Ben\u{202e}ch", "endpoints": [address]}});
     lab.rex_here.call("hosts.put", known).wait().unwrap();
     app.wait("the host", |state| !state.known_hosts.is_empty());
     assert_eq!(why(&mut app), None);
@@ -200,6 +196,7 @@ fn a_pane_can_run_on_a_host_that_the_server_knows(cx: &mut TestAppContext) {
     }
     app.run(0, "dinorex.pane.new.on_host");
     app.rest();
+    assert_eq!(page(&mut app).1, ["Bench"]);
     app.key(0, "enter");
     app.wait("the pane", |state| there(state).is_some());
     // The app says that it runs elsewhere.
@@ -679,6 +676,39 @@ fn a_new_session_is_on_this_computer_while_the_host_is_away(cx: &mut TestAppCont
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
+fn a_new_session_stays_on_a_host_with_a_short_cut(cx: &mut TestAppContext) {
+    let (lab, mut app, _) = Lab::open(cx);
+    let far = Server::start();
+    let rex = TestApp::other(&far);
+    session(&rex, 1);
+    let proxy = Proxy::start(&far);
+    let host = app.add_host("Attic", &proxy.socket);
+    app.wait_host(&host, "the connection", HostStatus::is_connected);
+    app.key(0, "escape");
+    app.enter(&host);
+
+    let here = lab.rex_here.state().sessions.len();
+    let is_cut = |cx: &mut gpui::App| {
+        let core = hosts::get(&host, cx).unwrap().core.clone().unwrap();
+        let core = core.read(cx);
+        assert!(!core.is_down(), "the window does not show it");
+        !core.state().is_connected()
+    };
+    proxy.cut();
+    let end = Instant::now() + PATIENCE;
+    while !app.cx.update(is_cut) {
+        assert!(Instant::now() < end);
+        app.cx.run_until_parked();
+    }
+    app.run(0, "session.new");
+    app.wait("a session there", |_| rex.state().sessions.len() == 2);
+    app.rest();
+    assert_eq!(app.place().0, host);
+    assert_eq!(lab.rex_here.state().sessions.len(), here);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
 fn a_typed_name_goes_with_the_new_session_to_its_host(cx: &mut TestAppContext) {
     let (lab, mut app, host) = Lab::open(cx);
     app.enter(&HERE);
@@ -753,6 +783,14 @@ fn the_sidebar_can_leave_out_the_other_hosts(cx: &mut TestAppContext) {
         last.read_with(app.cx, filter).unwrap(),
         HostFilter::only(&host)
     );
+
+    // One that asks something is always there: else nobody would answer.
+    let address = lab.here.folder.join("twin.sock");
+    symlink(lab.far.socket(), &address).unwrap();
+    let twin = app.add_host("Twin", &address);
+    app.wait_host(&twin, "the question", HostStatus::needs_user);
+    app.rest();
+    assert_eq!(names(&mut app), ["Studio", "Twin"]);
 }
 
 #[gpui::test]

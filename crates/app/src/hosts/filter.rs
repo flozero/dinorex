@@ -20,7 +20,13 @@ impl HostFilter {
         Self::Only([host.to_string()].into())
     }
 
-    /// `current`: the host of the window.
+    /// Whether the sidebar shows it. One that waits for an answer or that failed is always there:
+    /// else nobody would see it.
+    pub fn shows(&self, host: &Host, current: &HostId, cx: &App) -> bool {
+        self.takes(host, current, cx) || status(host, cx).needs_user()
+    }
+
+    /// Whether the user chose it. `current`: the host of the window.
     pub fn takes(&self, host: &Host, current: &HostId, cx: &App) -> bool {
         host.id == *current
             || match self {

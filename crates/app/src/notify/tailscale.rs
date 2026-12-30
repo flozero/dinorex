@@ -58,6 +58,8 @@ impl Watch {
             _ => {}
         }
         let trouble = match (status.state.as_str(), &status.error) {
+            // It tries again: whether the trouble is over comes next.
+            ("starting", None) => self.trouble.clone(),
             // Else the user is signing in now.
             ("needs_login", _) if self.was_signed_in => Some(Trouble::SignIn),
             ("needs_machine_approval", _) => Some(Trouble::Approval),
@@ -216,5 +218,20 @@ mod tests {
         );
         assert_eq!(watch.take(&status("starting", Some("other"))), why("other"));
         assert_eq!(take(&mut watch, "disabled"), Change::Over);
+    }
+
+    #[test]
+    fn a_failure_that_tries_again_is_told_once() {
+        let mut watch = Watch::default();
+        take(&mut watch, "running");
+        let failed = status("disabled", Some("no way"));
+        assert!(matches!(watch.take(&failed), Change::Tell(_)));
+        for _ in 0..3 {
+            assert_eq!(take(&mut watch, "starting"), Change::Nothing);
+            assert_eq!(watch.take(&failed), Change::Nothing);
+        }
+        take(&mut watch, "starting");
+        assert_eq!(take(&mut watch, "running"), Change::Over);
+        assert!(matches!(watch.take(&failed), Change::Tell(_)));
     }
 }

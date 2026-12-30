@@ -4,6 +4,7 @@
 use super::Place;
 use crate::actions::Args;
 use crate::palette::{Choice, Content, Then};
+use crate::untrusted::clean;
 use crate::workspace::Workspace;
 use dinorex_ui::Icon;
 use dinorex_ui::picker::{Item, Page, Section};
@@ -53,10 +54,11 @@ fn shell_on(host: &str) -> BlockSpec {
 impl Content for PaneOnHost {
     fn page(&self, w: &Workspace, cx: &App) -> Page {
         let items = known(w, cx).map(|host| {
-            let address = host.endpoints.first().cloned().unwrap_or_default();
-            Item::new(host.id.clone(), host.name().to_owned())
+            // Both can come from the server of another computer.
+            let address = host.endpoints.first().map(|address| clean(address, 80));
+            Item::new(host.id.clone(), clean(host.name(), 60))
                 .icon(Icon::Server)
-                .detail(address)
+                .detail(address.unwrap_or_default())
         });
         let mut page = Page::new(
             "pane-on-host",

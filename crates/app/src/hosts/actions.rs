@@ -80,13 +80,14 @@ actions! {
     remove, cannot_remove => Remove;
 }
 
-/// Where New Session makes one: on this computer while the host of the window is away.
+/// Where New Session makes one: on this computer while the host of the window is away. After a cut
+/// that the window does not show, it stays on that host: what is typed next is for it.
 fn near(w: &Workspace, cx: &App) -> Option<HostId> {
-    let is_connected = |id: &HostId| {
+    let is_up = |id: &HostId| {
         let core = get(id, cx).and_then(|host| host.core.as_ref());
-        core.is_some_and(|core| core.read(cx).state().is_connected())
+        core.is_some_and(|core| !core.read(cx).is_down())
     };
-    [w.host(cx).clone(), HERE].into_iter().find(is_connected)
+    [w.host(cx).clone(), HERE].into_iter().find(is_up)
 }
 
 pub fn cannot_make_one(_: &Args, w: &Workspace, cx: &App) -> WhyNot {

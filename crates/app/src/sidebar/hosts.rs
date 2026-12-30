@@ -67,7 +67,7 @@ impl Sidebar {
         let workspace = self.workspace.read(cx);
         let (filter, current) = (workspace.host_filter.clone(), workspace.host(cx).clone());
         let hosts = hosts::list(cx).iter();
-        hosts.filter(move |host| filter.takes(host, &current, cx))
+        hosts.filter(move |host| filter.shows(host, &current, cx))
     }
 
     /// The hosts that have a client, and the height of the rows of each one.
