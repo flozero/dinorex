@@ -37,6 +37,8 @@ pub(crate) struct Model {
     pub names: Names,
     /// The run of the server that the catalog is from.
     catalog_of: String,
+    /// How many times the known hosts were asked.
+    known_hosts_asked: u64,
     state: Arc<State>,
 }
 
@@ -206,9 +208,16 @@ impl Model {
         true
     }
 
-    /// Whether the list is another one.
-    pub fn set_known_hosts(&mut self, hosts: Vec<KnownHost>) -> bool {
-        if *self.state.known_hosts == *hosts {
+    /// The number of this question, for its answer.
+    pub fn ask_known_hosts(&mut self) -> u64 {
+        self.known_hosts_asked += 1;
+        self.known_hosts_asked
+    }
+
+    /// Whether the list is another one. Only the answer to the last question counts: the others can
+    /// come after it, and be older.
+    pub fn set_known_hosts(&mut self, question: u64, hosts: Vec<KnownHost>) -> bool {
+        if question != self.known_hosts_asked || *self.state.known_hosts == *hosts {
             return false;
         }
         self.state_mut().known_hosts = hosts.into();

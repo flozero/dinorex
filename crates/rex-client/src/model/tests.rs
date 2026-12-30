@@ -489,3 +489,18 @@ fn a_session_is_not_settled_before_the_end_of_a_chain() {
     test.model.set_view(view(3, &["a"], "a"));
     assert!(test.shown().settled);
 }
+
+#[test]
+fn an_older_list_of_hosts_does_not_replace_a_newer_one() {
+    let hosts = |ids: &[&str]| -> Vec<KnownHost> {
+        let hosts = ids.iter().map(|id| json!({"id": id}));
+        hosts
+            .map(|host| serde_json::from_value(host).unwrap())
+            .collect()
+    };
+    let mut model = Model::default();
+    let (first, second) = (model.ask_known_hosts(), model.ask_known_hosts());
+    assert!(model.set_known_hosts(second, hosts(&["bench", "studio"])));
+    assert!(!model.set_known_hosts(first, hosts(&["bench"])));
+    assert_eq!(model.state().known_hosts.len(), 2);
+}

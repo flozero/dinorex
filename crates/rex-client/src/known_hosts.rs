@@ -41,6 +41,7 @@ struct List {
 /// Reads the list. The app sees it once it is there.
 pub(crate) fn refresh(shared: &Arc<Shared>, link: Link) {
     let shared = shared.clone();
+    let question = shared.model().ask_known_hosts();
     shared.runtime.clone().spawn(async move {
         const METHOD: &str = "hosts.list";
         let answer = link.control.call(METHOD, &json!({})).await;
@@ -49,7 +50,7 @@ pub(crate) fn refresh(shared: &Arc<Shared>, link: Link) {
                 let hosts = list.hosts.into_iter();
                 let hosts = hosts.filter_map(|host| serde_json::from_value(host).ok());
                 let hosts = hosts.collect();
-                if shared.model().set_known_hosts(hosts) {
+                if shared.model().set_known_hosts(question, hosts) {
                     shared.changed();
                 }
             }
