@@ -50,7 +50,7 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 
 ## Not there yet
 
-- A pairing code for a server on another computer: a server gives its code only to its own computer
+- Pairing a phone with a server on *another* computer, from this one. With the server of this computer it works. For another one, show the code on that computer: a server gives it only there.
 - Touch screens: nobody has one to test it
 
 ## Install
