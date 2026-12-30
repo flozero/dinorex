@@ -136,6 +136,10 @@ impl Picker {
         &self.current().page
     }
 
+    pub fn input(&self) -> &Entity<InputState> {
+        &self.field
+    }
+
     pub fn text(&self) -> &SharedString {
         &self.current().typed
     }

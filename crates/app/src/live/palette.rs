@@ -5,7 +5,8 @@ use super::keys::Keyboard;
 use super::*;
 use dinorex_ui::CALM;
 use dinorex_ui::picker::{Heading, Item, Page};
-use gpui::{Modifiers, MouseButton, Point, px};
+use gpui::{EntityInputHandler, Focusable, Modifiers, MouseButton, Point, px};
+use gpui_base::input::InputState;
 use rex_client::{Origin, Update};
 use serde_json::json;
 
@@ -885,4 +886,67 @@ fn the_palette_is_enough_for_actions_without_a_shortcut(cx: &mut TestAppContext)
     assert_eq!(shown(&mut test), first);
     run(&mut test, "next session", "");
     assert_ne!(shown(&mut test), first);
+}
+
+impl Keyboard<'_> {
+    /// An input method shows what it composes in the focused field.
+    fn compose(&mut self, field: &Entity<InputState>, text: &str) {
+        let field = field.clone();
+        self.app.workspace(0, |_, window, cx| {
+            assert!(field.focus_handle(cx).is_focused(window));
+            field.update(cx, |field, cx| {
+                field.replace_and_mark_text_in_range(None, text, None, window, cx);
+            });
+        });
+        self.app.rest();
+        let shown = self.app.cx.read(|cx| field.read(cx).value());
+        assert_eq!(shown, text);
+    }
+
+    /// What it writes goes where the window says, as the desktop does it.
+    fn commit(&mut self, text: &str) {
+        let written = gpui::Keystroke {
+            key: text.to_owned(),
+            key_char: Some(text.to_owned()),
+            ..Default::default()
+        };
+        self.app.cx.dispatch_keystroke(self.app.windows[0], written);
+        self.app.rest();
+    }
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn an_input_method_writes_in_the_field_that_has_the_focus(cx: &mut TestAppContext) {
+    let mut test = Keyboard::start("", 1, cx);
+    let japan = test.rex.create_session(Some("\u{65e5}\u{672c}"), &cat());
+    let japan = japan.wait().unwrap();
+    test.app.rest();
+
+    test.press("ctrl-shift-p");
+    let field = test.app.workspace(0, |workspace, _, cx| {
+        workspace.picker().unwrap().0.read(cx).input().clone()
+    });
+    test.compose(&field, "\u{306b}\u{307b}\u{3093}");
+    test.commit("\u{65e5}\u{672c}");
+    assert_eq!(
+        test.app.cx.read(|cx| field.read(cx).value()),
+        "\u{65e5}\u{672c}"
+    );
+    test.press("enter");
+    let shown = test
+        .app
+        .workspace(0, |workspace, _, _| workspace.current_session());
+    assert_eq!(shown, Some(japan));
+    assert_eq!(test.text(), "", "the terminal got the text of the palette");
+
+    test.press("ctrl-,");
+    test.app.animate(0);
+    test.commit("\u{65e5}\u{672c}");
+    let searched = test.app.workspace(0, |workspace, _, cx| {
+        workspace
+            .settings()
+            .map(|screen| screen.read(cx).searched(cx))
+    });
+    assert_eq!(searched.as_deref(), Some("\u{65e5}\u{672c}"));
 }

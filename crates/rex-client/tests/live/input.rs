@@ -81,6 +81,26 @@ fn the_server_encodes_what_the_user_does() {
     }
 }
 
+/// A program that asks for every key as an escape code still gets the text of an input method.
+#[test]
+#[ignore = "needs the rex command"]
+fn an_input_method_writes_in_programs_with_the_kitty_protocol() {
+    let server = Server::start();
+    let client = Client::connect(&server.socket());
+    for flags in [1, 5, 15, 31] {
+        let modes = format!(r"\033[>{flags}u");
+        let (session, block) = client.session("a", &echo(&modes));
+        let mut terminal = client.rex.open_terminal(&session, &block).unwrap();
+        read_until(&mut terminal, "ready");
+        for text in ["a", "\u{1ebf}", "\u{65e5}\u{672c}"] {
+            let text = Input::Text(text.into());
+            client.rex.input(&session, &block, &text).unwrap();
+        }
+        // As text, and not as the code of a key.
+        read_until(&mut terminal, "aM-aM-:M-?M-fM-^WM-%M-fM-^\\M-,");
+    }
+}
+
 #[test]
 #[ignore = "needs the rex command"]
 fn a_drag_without_mouse_reports_selects_on_the_server() {
