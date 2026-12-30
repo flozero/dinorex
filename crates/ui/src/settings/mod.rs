@@ -148,6 +148,8 @@ pub struct Settings {
     pub undo_close_limit: Duration,
     /// Closes a session with its last tab, instead of keeping it empty.
     pub close_empty_sessions: bool,
+    /// Starts a server that nobody uses again, when a newer one is installed.
+    pub restarts_idle_server: bool,
 
     /// The desktop starts dinorex.
     pub open_at_login: bool,
@@ -323,6 +325,7 @@ impl Default for Settings {
             just_finished_limit: Duration::from_secs(60),
             undo_close_limit: Duration::from_secs(60),
             close_empty_sessions: true,
+            restarts_idle_server: true,
 
             open_at_login: false,
             window_at_login: true,

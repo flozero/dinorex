@@ -35,7 +35,7 @@ fn trouble(state: &State, start: &ServerStart) -> Option<Trouble> {
         ConnectionState::Failed(error) | ConnectionState::Reconnecting { error, .. } => error,
     };
     let trouble = match (error, start) {
-        (_, ServerStart::Starting) => Trouble::Starting,
+        (_, ServerStart::Starting | ServerStart::Restarting) => Trouble::Starting,
         (_, ServerStart::Stopping) => Trouble::Stopping,
         (Error::ServerNotRunning, ServerStart::Failed(why)) => {
             Trouble::NotRunning(Some(why.clone()))

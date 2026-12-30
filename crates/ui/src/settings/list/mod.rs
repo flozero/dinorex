@@ -16,7 +16,7 @@ use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
-    /// About the server. It has no settings.
+    /// About the server.
     Server,
     /// Opened from Server. It has no settings.
     Diagnostics,

@@ -552,57 +552,13 @@ fn stopping_the_server_asks_and_tells_why_not(cx: &mut TestAppContext) {
     assert!(test.app.state().is_connected());
 }
 
-/// The folder of a server that `rex server start` has started: it ends with the test.
-struct Started(Server);
-
-impl Started {
-    fn rex(&self, command: &str) -> std::process::Command {
-        let mut rex = std::process::Command::new("rex");
-        let address = format!("unix://{}", self.0.socket().display());
-        rex.args(["--server", &address, "server", command]);
-        rex.stdout(std::process::Stdio::null());
-        rex
-    }
-}
-
-impl Drop for Started {
-    fn drop(&mut self) {
-        let _ = self
-            .rex("stop")
-            .stderr(std::process::Stdio::null())
-            .status();
-    }
-}
-
-/// The command keeps notes in the folders of the user, and the app gives it its own variables.
-/// So this test runs again in another process, whose folders are private.
 #[gpui::test]
 #[ignore = "needs the rex command"]
 fn a_server_that_stops_can_be_started_again(cx: &mut TestAppContext) {
-    const PRIVATE: &str = "DINOREX_TEST_PRIVATE";
-    const NAME: &str = "live::settings::a_server_that_stops_can_be_started_again";
-    if std::env::var_os(PRIVATE).is_none() {
-        let private = Server::prepare(&[]);
-        let test = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([NAME, "--exact", "--ignored", "--nocapture"])
-            .env_clear()
-            .env(PRIVATE, "yes")
-            .env("PATH", std::env::var_os("PATH").unwrap())
-            .env("LANG", "C.UTF-8")
-            .env("SHELL", "/bin/sh")
-            .env("HOME", private.folder.join("home"))
-            .env("XDG_RUNTIME_DIR", private.folder.join("run"))
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&test.stdout);
-        let errors = String::from_utf8_lossy(&test.stderr);
-        assert!(test.status.success(), "{said}{errors}");
-        assert!(said.contains("1 passed"), "{said}");
+    if !has_private_folders("live::settings::a_server_that_stops_can_be_started_again") {
         return;
     }
-
-    let started = Started(Server::prepare(&[]));
-    assert!(started.rex("start").status().unwrap().success());
+    let started = Started::new(&[]);
     let rex = TestApp::other(&started.0);
     let (session, _) = session(&rex, 1);
     let mut app = TestApp::open(&started.0.socket(), vec![showing(&session)], cx);

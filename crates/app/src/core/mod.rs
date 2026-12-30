@@ -8,6 +8,7 @@ mod activity;
 mod balance;
 mod closing;
 mod emptied;
+mod idle_restart;
 pub mod kinds;
 mod known_programs;
 mod layouts;
@@ -22,6 +23,8 @@ mod server;
 mod status;
 mod tab;
 mod titles;
+
+use idle_restart::IdleRestart;
 
 pub use activity::{Entry, Group};
 pub use closing::Concern;
@@ -74,6 +77,7 @@ pub struct Core {
     /// The first id of each tab created here, by the one of the server.
     first_ids: HashMap<WindowId, WindowId>,
     server_start: ServerStart,
+    idle_restart: IdleRestart,
     /// Whether the app had its chance to open a first session by itself.
     welcomed: bool,
     /// The folder of the command line, until a window opens a tab there.
@@ -99,6 +103,8 @@ pub enum ServerStart {
     RestartAsked,
     Starting,
     Stopping,
+    /// Stopping, then starting.
+    Restarting,
     Failed(SharedString),
 }
 
@@ -196,6 +202,7 @@ impl Core {
             created: Default::default(),
             first_ids: Default::default(),
             server_start: Default::default(),
+            idle_restart: Default::default(),
             welcomed: is_remote,
             folder_to_open: None,
             is_first_run: false,
@@ -443,7 +450,7 @@ impl Core {
     }
 
     pub fn restart_server(&mut self, cx: &mut Context<Self>) {
-        self.run_server(ServerStart::Starting, server::restart, cx);
+        self.run_server(ServerStart::Restarting, server::restart, cx);
     }
 
     pub fn stop_server(&mut self, cx: &mut Context<Self>) {
@@ -453,7 +460,7 @@ impl Core {
     fn run_server(
         &mut self,
         meanwhile: ServerStart,
-        command: fn(&Path) -> std::result::Result<(), String>,
+        command: impl FnOnce(&Path) -> std::result::Result<(), String> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         // Only a server of this computer can be started from here. The socket of another host
@@ -480,6 +487,7 @@ impl Core {
                     }
                     Err(message) => ServerStart::Failed(message.into()),
                 };
+                core.idle_restart = IdleRestart::Over;
                 core.rex.retry_now();
                 cx.notify();
             });
@@ -507,9 +515,14 @@ impl Core {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.state, self.rex.state());
         // One that stops still answers for a moment.
-        if self.state.is_connected() && self.server_start != ServerStart::Stopping {
+        let stops = matches!(
+            self.server_start,
+            ServerStart::Stopping | ServerStart::Restarting
+        );
+        if self.state.is_connected() && !stops {
             self.server_start = ServerStart::NotAsked;
         }
+        self.restart_if_idle(cx);
         self.name_tabs();
         self.shell_titles.update(&self.state);
         self.follow_programs(&before, cx);

@@ -35,6 +35,7 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Questions from your scripts, with `rex.ui.input` and `rex.ui.pick`
 - The keys that can come next, when a shortcut has several
 - Your windows come back at the next start, and the screen stays when the server restarts
+- After an update of Rex, a server of this computer that nobody uses starts again by itself when dinorex opens: only without any session or other client, and a switch in the settings turns it off
 - Light and dark, as the desktop
 - Settings over the window, with a search, and every one of them in the palette and for `rex do`
 - 30 themes, yours from Ghostty or iTerm2, an editor of colors, and the theme of Omarchy

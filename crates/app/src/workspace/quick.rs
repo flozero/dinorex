@@ -20,7 +20,7 @@ impl Workspace {
     /// it.
     pub(super) fn follow_quick(&mut self, cx: &mut Context<Self>) -> bool {
         let state = self.core.read(cx).state().clone();
-        if !state.is_connected() {
+        if !self.core.read(cx).is_ready() {
             return true;
         }
         let Some(quick) = &mut self.quick else {

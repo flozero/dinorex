@@ -66,6 +66,12 @@ pub struct Tunnels {
     count: usize,
 }
 
+impl Tunnels {
+    pub fn is_empty(&self) -> bool {
+        self.open.is_empty() && self.shared.is_empty()
+    }
+}
+
 struct Shared(Entity<Tunnels>);
 
 impl Global for Shared {}

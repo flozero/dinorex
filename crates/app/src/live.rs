@@ -19,6 +19,7 @@ mod gestures;
 mod held_keys;
 mod hints;
 mod hosts;
+mod idle_server;
 mod keys;
 mod links;
 mod palette;
@@ -285,6 +286,62 @@ pub fn showing(session: &SessionId) -> WindowMemory {
         session: Some(session.to_string()),
         ..WindowMemory::default()
     }
+}
+
+/// The folder of a server that `rex server start` has started: it ends with the test.
+struct Started(Server);
+
+impl Started {
+    fn new(options: &[&str]) -> Self {
+        let started = Self(Server::prepare(&[]));
+        let mut start = started.rex("start");
+        assert!(start.args(options).status().unwrap().success());
+        started
+    }
+
+    fn rex(&self, command: &str) -> std::process::Command {
+        let mut rex = std::process::Command::new("rex");
+        let address = format!("unix://{}", self.0.socket().display());
+        rex.args(["--server", &address, "server", command]);
+        rex.stdout(std::process::Stdio::null());
+        rex
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let _ = self
+            .rex("stop")
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+/// `rex server start` keeps notes in the folders of the user, and the app gives it its own variables.
+/// So a test about it runs again in another process, whose folders are private: `true` there. In
+/// the first process, all is done.
+fn has_private_folders(test: &str) -> bool {
+    const PRIVATE: &str = "DINOREX_TEST_PRIVATE";
+    if std::env::var_os(PRIVATE).is_some() {
+        return true;
+    }
+    let private = Server::prepare(&[]);
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([test, "--exact", "--ignored", "--nocapture"])
+        .env_clear()
+        .env(PRIVATE, "yes")
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("LANG", "C.UTF-8")
+        .env("SHELL", "/bin/sh")
+        .env("HOME", private.folder.join("home"))
+        .env("XDG_RUNTIME_DIR", private.folder.join("run"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{said}{errors}");
+    assert!(said.contains("1 passed"), "{said}");
+    false
 }
 
 #[gpui::test]

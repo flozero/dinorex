@@ -73,7 +73,11 @@ impl Client {
         let end = Instant::now() + PATIENCE;
         while !done(&self.rex.state()) {
             let state = self.rex.state();
-            assert!(Instant::now() < end, "waited for {what}. State: {state:?}");
+            assert!(
+                Instant::now() < end,
+                "waited for {what}. Failed: {:?}. State: {state:?}",
+                failed()
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -169,4 +173,11 @@ pub fn next(stream: &mut TerminalStream) -> TerminalOutput {
         assert!(Instant::now() < end, "nothing came from the stream");
         std::thread::sleep(Duration::from_millis(2));
     }
+}
+
+/// The last requests that got no good answer, of every client of these tests.
+fn failed() -> Vec<Exchange> {
+    let mut last = exchanges();
+    last.retain(|exchange| exchange.error.is_some());
+    last
 }

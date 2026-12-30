@@ -410,7 +410,8 @@ impl Workspace {
             .session
             .as_ref()
             .is_none_or(|id| state.session(id).is_none());
-        if gone && state.is_connected() && self.quick.is_none() {
+        let is_ready = self.core.read(cx).is_ready();
+        if gone && is_ready && self.quick.is_none() {
             let next = self.recent.pop();
             self.session = next.or_else(|| Some(state.sessions.first()?.id.clone()));
             let core = self.core.read(cx);
@@ -420,7 +421,7 @@ impl Workspace {
                 self.new_session(None, cx);
             }
         }
-        if state.is_connected() && !self.only_tab && self.quick.is_none() {
+        if is_ready && !self.only_tab && self.quick.is_none() {
             let folder = self.core.update(cx, |core, _| core.folder_to_open.take());
             if let Some(folder) = folder {
                 self.open_folder(folder, cx);

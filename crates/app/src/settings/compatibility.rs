@@ -1,6 +1,9 @@
 //! Whether dinorex and the server understand each other, in words.
 
 use crate::command;
+#[cfg(not(test))]
+use gpui::AppContext;
+use gpui::{App, Task};
 use serde::Deserialize;
 use std::process::Command;
 use std::time::Duration;
@@ -26,7 +29,27 @@ impl Version {
         serde_json::from_slice(&said.output).ok()
     }
 
-    fn is_newer_than(&self, other: &Self) -> bool {
+    /// The same, asked in the background.
+    #[cfg(not(test))]
+    pub fn of_the_command(cx: &App) -> Task<Option<Self>> {
+        cx.background_spawn(async { Self::installed() })
+    }
+
+    /// The tests say which one is installed: they have only one `rex`.
+    #[cfg(test)]
+    pub fn of_the_command(cx: &App) -> Task<Option<Self>> {
+        Task::ready(cx.try_global::<Self>().cloned())
+    }
+
+    #[cfg(test)]
+    pub fn built_at(time: &str) -> Self {
+        Self {
+            version: None,
+            built_at: Some(time.to_owned()),
+        }
+    }
+
+    pub fn is_newer_than(&self, other: &Self) -> bool {
         // Two times written the same way are in the order of their letters.
         let both = self.built_at.as_ref().zip(other.built_at.as_ref());
         both.is_some_and(|(ours, theirs)| ours > theirs)
@@ -51,6 +74,9 @@ pub fn words(ours: u32, theirs: u32, running: &Version, installed: Option<&Versi
     }
     .to_owned()
 }
+
+#[cfg(test)]
+impl gpui::Global for Version {}
 
 #[cfg(test)]
 mod tests {

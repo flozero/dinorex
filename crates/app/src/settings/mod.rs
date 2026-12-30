@@ -18,7 +18,7 @@
 mod access;
 mod agent_status;
 mod agents_page;
-mod compatibility;
+pub mod compatibility;
 mod controls;
 mod desktop_shortcuts;
 mod diagnostics_page;

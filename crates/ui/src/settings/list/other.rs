@@ -8,6 +8,19 @@ use crate::settings::{
 
 pub const SECTIONS: &[Section] = &[
     Section {
+        page: Page::Server,
+        title: "Updates",
+        settings: &[switch(
+            "server.restart_when_idle",
+            "Restart an idle server after an update",
+        )
+        .about("When dinorex opens, and only if the server has no session and no other client.")
+        .words("newer version automatic")
+        .checked("the changelog of the Mac app")
+        .ready(field!(restarts_idle_server))],
+        more: None,
+    },
+    Section {
         page: Page::General,
         title: "This device",
         settings: &[
