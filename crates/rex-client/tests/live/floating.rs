@@ -131,7 +131,9 @@ fn a_new_layer_can_be_used_before_the_server_answers() {
         .resize_layer(&id, &layer, rect(0.5, 0.5, 0.4, 0.4))
         .unwrap();
     let bounds = |client: &Client| {
-        let view = client.view(&id);
+        // The other client may not have the session yet.
+        let state = client.rex.state();
+        let view = state.session(&id)?;
         view.windows[0].floating().next().map(|layer| layer.bounds)
     };
     assert_eq!(bounds(&client), Some(rect(0.5, 0.5, 0.4, 0.4)));
