@@ -122,7 +122,7 @@ fn block_section(workspace: &Workspace, cx: &App) -> Section {
     };
     let actions = remote::block_actions(workspace, cx);
     let items = actions
-        .into_iter()
+        .iter()
         .map(|action| server_item(action, workspace, cx));
     Section::titled(title, items.collect())
 }

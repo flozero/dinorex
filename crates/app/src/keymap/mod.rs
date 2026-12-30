@@ -39,7 +39,7 @@ use futures::StreamExt;
 use gpui::{App, AppContext, Context, Entity, Global, Task};
 use merged::{MAC, Merged, or_default};
 use own_file::Own;
-use rex_client::{Catalog, Error, Server, Update};
+use rex_client::{BlockAction, Catalog, Error, Server, Update};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -131,6 +131,27 @@ impl ServerAction {
     pub fn block_type(&self) -> Option<&str> {
         let (block_type, _) = self.name.rsplit_once('.')?;
         (self.kind == "block").then_some(block_type)
+    }
+}
+
+/// As the server that has the block says it, without the shortcuts.
+impl From<&BlockAction> for ServerAction {
+    fn from(action: &BlockAction) -> Self {
+        let key = |key: &String| BlockKey {
+            key: key.clone(),
+            args: actions::Args::default(),
+        };
+        Self {
+            name: action.name.clone(),
+            kind: "block".to_owned(),
+            title: action.title.clone(),
+            description: action.description.clone(),
+            category: action.category.clone().unwrap_or_default(),
+            keywords: action.keywords.clone(),
+            args: action.args.clone(),
+            repeats: action.repeats,
+            keys: action.keys.iter().map(key).collect(),
+        }
     }
 }
 

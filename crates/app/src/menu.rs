@@ -79,7 +79,7 @@ impl Items<'_> {
     fn of_block(&self) -> Vec<Item> {
         const FEW: usize = 4;
         let all = remote::block_actions(self.workspace, self.cx);
-        let is_main = |action: &&&ServerAction| MAIN_BLOCK_ACTIONS.contains(&&*action.name);
+        let is_main = |action: &&ServerAction| MAIN_BLOCK_ACTIONS.contains(&&*action.name);
         let shown: Vec<_> = match all.len() <= FEW {
             true => all.iter().collect(),
             false => all.iter().filter(is_main).collect(),

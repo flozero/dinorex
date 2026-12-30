@@ -92,7 +92,7 @@ fn perform(asked: &Perform, cx: &mut App) -> Result<(), Refusal> {
 
 /// Why an action of the server cannot run now.
 pub fn why_not(name: &str, workspace: &Workspace, cx: &App) -> Option<&'static str> {
-    let Some(action) = keymap::get(cx).server_action(name) else {
+    let Some(action) = server_action(name, cx) else {
         return Some("There is no such action.");
     };
     if !workspace.core().read(cx).state().is_connected() {
@@ -112,22 +112,33 @@ pub fn why_not(name: &str, workspace: &Workspace, cx: &App) -> Option<&'static s
     }
 }
 
+/// An action of `init.lua`, or of a type of block. Another host can have types that this computer
+/// does not know.
+pub fn server_action(name: &str, cx: &App) -> Option<ServerAction> {
+    if let Some(action) = keymap::get(cx).server_action(name) {
+        return Some(action.clone());
+    }
+    hosts::cores(cx).find_map(|core| {
+        let action = core.read(cx).state().catalog.action(name)?;
+        Some(ServerAction::from(action))
+    })
+}
+
 /// What people can do in the current pane, besides the actions of the app.
-pub fn block_actions<'a>(workspace: &Workspace, cx: &'a App) -> Vec<&'a ServerAction> {
+pub fn block_actions(workspace: &Workspace, cx: &App) -> Vec<ServerAction> {
     let Some(block) = workspace.current_block(cx) else {
         return Vec::new();
     };
-    let actions = keymap::get(cx).server_actions().iter();
-    let is_here = |action: &&ServerAction| {
-        // Those without title are for scripts.
-        action.block_type() == Some(&block.creator) && !action.title.is_empty()
-    };
-    actions.filter(is_here).collect()
+    let catalog = &workspace.core().read(cx).state().catalog;
+    let actions = catalog.actions_of(&block.flavor);
+    actions
+        .filter_map(|action| server_action(&action.name, cx))
+        .collect()
 }
 
 /// The key of an action that needs arguments: with it, the block asks for them itself.
 pub fn asking_key(call: &Call, cx: &App) -> Option<Key> {
-    let action = keymap::get(cx).server_action(&call.name)?;
+    let action = server_action(&call.name, cx)?;
     let asks = action.needs_arguments() && call.args.is_empty();
     asks.then(|| action.block_keys().next())?
 }

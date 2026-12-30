@@ -171,7 +171,7 @@ impl<'a> Keyboard<'a> {
     }
 }
 
-fn reload(rex: &Rex) {
+pub fn reload(rex: &Rex) {
     let reload = rex.call("server.config_reload", json!({}));
     reload.wait().unwrap();
 }

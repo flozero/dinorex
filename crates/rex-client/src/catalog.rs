@@ -76,6 +76,8 @@ pub struct BlockAction {
     pub category: Option<String>,
     /// More words to find it.
     pub keywords: String,
+    /// The JSON Schema of its arguments. An action with fixed ones takes none.
+    pub args: Option<Value>,
     /// Holding the key does it again.
     pub repeats: bool,
     /// The keys that the block has for it by itself, such as `ctrl+d`. The user may have others
@@ -86,6 +88,11 @@ pub struct BlockAction {
 impl Catalog {
     pub fn block_type(&self, flavor: &str) -> Option<&BlockType> {
         self.types.iter().find(|one| one.flavor == flavor)
+    }
+
+    /// Finds an action by its full name.
+    pub fn action(&self, name: &str) -> Option<&BlockAction> {
+        self.actions.iter().find(|action| action.name == name)
     }
 
     /// The actions for a block of this type.
@@ -205,6 +212,8 @@ struct Api {
 /// A method can be an action itself, and can have more of them with fixed arguments.
 #[derive(Deserialize)]
 struct Method {
+    #[serde(default)]
+    input_schema: Value,
     action: Option<Action>,
     #[serde(default, deserialize_with = "or_default")]
     actions: Vec<Action>,
@@ -274,6 +283,7 @@ impl Creator {
                 let keys = self.api.keys.iter();
                 let keys = keys.filter(|key| key.action == method && key.args == action.args);
                 let name = action.name.as_ref().unwrap_or(&method);
+                let is_method = *name == method && action.args.is_empty();
                 let name = format!("{}.{name}", self.name);
                 // The server can write the one of the method in both places.
                 if catalog.actions.iter().any(|other| other.name == name) {
@@ -287,6 +297,7 @@ impl Creator {
                     description: action.description,
                     category: action.category,
                     keywords: action.keywords,
+                    args: is_method.then(|| api.input_schema.clone()),
                     repeats: action.repeats,
                 });
             }

@@ -68,7 +68,7 @@ impl Arguments {
         }
         let schema = match actions::find(&call.name) {
             Some(action) => action.schema()?,
-            None => keymap::get(cx).server_action(&call.name)?.args.clone()?,
+            None => remote::server_action(&call.name, cx)?.args?,
         };
         let mut missing = required(&schema);
         missing.retain(|argument| !call.args.0.contains_key(&argument.name));

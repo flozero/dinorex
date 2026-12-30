@@ -1,5 +1,6 @@
 //! What must not go from a host to another: keys, sessions, actions.
 
+use super::blocks::{INIT, NOTES, PLUGIN};
 use super::hosts::ask;
 use super::keys::Keyboard;
 use super::*;
@@ -896,4 +897,45 @@ fn back_and_forward_go_from_a_host_to_another(cx: &mut TestAppContext) {
     app.run(0, "client.navigate.back");
     app.rest();
     assert_eq!(app.place(), here);
+}
+
+/// This computer has no such plugin.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_plugins_of_a_host_have_their_actions(cx: &mut TestAppContext) {
+    let (lab, mut app, _) = Lab::open(cx);
+    let write = |name: &str, text| std::fs::write(lab.far.folder.join(name), text).unwrap();
+    write("notes.lua", PLUGIN);
+    write("init.lua", INIT);
+    super::keys::reload(&lab.rex_far);
+    let end = Instant::now() + PATIENCE;
+    while lab.rex_far.state().catalog.block_type(NOTES).is_none() {
+        assert!(Instant::now() < end, "the plugin did not start");
+        app.rest();
+    }
+    let spec = rex_client::BlockSpec::new(NOTES);
+    let (_, block) = lab.rex_far.new_window(&lab.theirs, &spec, true).unwrap();
+    app.rest_for(Duration::from_secs(1));
+    let flavor = |workspace: &mut Workspace, cx: &gpui::App| {
+        workspace.current_block(cx).map(|block| block.flavor)
+    };
+    assert_eq!(
+        app.workspace(0, |workspace, _, cx| flavor(workspace, cx))
+            .as_deref(),
+        Some(NOTES)
+    );
+
+    app.key(0, "ctrl-shift-p");
+    app.rest();
+    let (_, items) = page(&mut app);
+    assert!(items.contains(&"Count to Ten".to_owned()), "{items:?}");
+    let window = app.windows[0];
+    app.cx.simulate_input(window, "count to ten");
+    app.key(0, "enter");
+    app.rest();
+    let screen = lab
+        .rex_far
+        .call_block(&lab.theirs, &block, "format", json!({}));
+    let screen = screen.wait().unwrap();
+    assert!(screen.to_string().contains("notes 10"), "{screen}");
 }

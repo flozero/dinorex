@@ -7,16 +7,20 @@ use crate::core::kinds::{BROWSER, VIEWER};
 use crate::keymap;
 use serde_json::{Value, json};
 
-const INIT: &str = r#"rex.plugin{ name = "notes", module = "notes" }"#;
-const NOTES: &str = "com.example.notes.list";
+pub const INIT: &str = r#"rex.plugin{ name = "notes", module = "notes" }"#;
+pub const NOTES: &str = "com.example.notes.list";
 /// A block of a plugin that counts, and says the last key.
-const PLUGIN: &str = r#"
+pub const PLUGIN: &str = r#"
 local count = 0
 local Notes = rex.block_type{
   name = "com.example.notes.list", title = "Notes",
   draw = function(self, f) f:print(1, 1, "notes " .. count) end,
 }
 Notes.keys["+"] = function(self) count = count + 1; self:redraw() end
+Notes.methods.ten = {
+  title = "Count to Ten", description = "Goes to ten.",
+  run = function(self) count = 10; self:redraw() end,
+}
 "#;
 
 impl Keyboard<'_> {

@@ -217,10 +217,10 @@ pub fn title(call: &Call, cx: &App) -> SharedString {
     let title: SharedString = match find(&call.name) {
         Some(action) => action.title.into(),
         None => {
-            let action = keymap::get(cx).server_action(&call.name);
-            let title = action.map(|action| &action.title);
+            let action = remote::server_action(&call.name, cx);
+            let title = action.map(|action| action.title);
             let title = title.filter(|title| !title.is_empty());
-            title.map_or(call.name.clone(), |title| title.clone().into())
+            title.map_or(call.name.clone(), SharedString::from)
         }
     };
     let values = call.args.0.values().filter_map(|value| match value {
@@ -249,7 +249,7 @@ pub fn repeats(name: &str, cx: &App) -> bool {
     match find(name) {
         Some(action) => action.repeats,
         None => {
-            let action = keymap::get(cx).server_action(name);
+            let action = remote::server_action(name, cx);
             action.is_some_and(|action| action.repeats)
         }
     }
@@ -313,7 +313,7 @@ pub fn shortcut(call: impl Into<Call>, cx: &App) -> Option<SharedString> {
     if let Some(keys) = shortcuts.keymap().shortcut(&call) {
         return Some(keys.into());
     }
-    let action = shortcuts.server_action(&call.name)?;
+    let action = remote::server_action(&call.name, cx)?;
     let key = action.block_keys().next()?;
     let is_plain = call.args.is_empty();
     is_plain.then(|| keymap::readable_keys(&[key]).into())
