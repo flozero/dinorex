@@ -5,7 +5,7 @@
 //! has the last word: it stops only if it has no session and no other client, in one step.
 
 use super::server_process::{self, Process};
-use super::{Core, ServerStart, server};
+use super::{Core, ServerStart, origins, server};
 use crate::files;
 use crate::hosts::HERE;
 use crate::settings::compatibility::Version;
@@ -183,11 +183,18 @@ impl Core {
             };
             // It fails only when the app is closing.
             let _ = core.update(cx, |core, cx| {
-                let Some((pid, options)) = found.filter(|_| core.leaves_it_idle(cx)) else {
+                let allowed = origins::allowed(Settings::get(cx));
+                let found = found.filter(|(_, options)| {
+                    // Someone else may need the ones that are not in the list. The page of the
+                    // settings offers to replace them.
+                    let others = origins::missing(&origins::of(options), &allowed);
+                    others.is_empty() && core.leaves_it_idle(cx)
+                });
+                let Some((pid, options)) = found else {
                     core.idle_restart = IdleRestart::Over;
                     return cx.notify();
                 };
-                let options = core.next_options(Some(options), cx);
+                let options = origins::with(&options, &allowed);
                 let stop = core.rex.call("server.stop", json!({"if_idle": true}));
                 let restart = move |socket: &Path| match stop.wait() {
                     // Without an answer, it may have stopped.

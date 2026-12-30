@@ -312,6 +312,12 @@ impl Screen {
         &self.origins
     }
 
+    /// The text of the question on screen.
+    #[cfg(test)]
+    pub fn asks(&self) -> Option<SharedString> {
+        Some(self.question.as_ref()?.text.clone())
+    }
+
     pub fn ask(&mut self, question: Question, window: &mut Window, cx: &mut Context<Self>) {
         self.question = Some(question);
         self.question_focus.focus(window, cx);

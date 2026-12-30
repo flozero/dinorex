@@ -4,7 +4,7 @@
 use super::pickers::{chosen, rows, save};
 use super::screen::{Question, Screen};
 use crate::core::Core;
-use crate::core::origins::{allowed, are_ours, of, read};
+use crate::core::origins::{allowed, every_site_under, in_words, missing, of, read};
 use crate::core::server_process::Process;
 use dinorex_ui::controls::{button, text_box};
 use dinorex_ui::settings::list::{Setting, find};
@@ -26,10 +26,14 @@ enum Start {
     /// It has not answered yet, or it is not of this computer.
     #[default]
     Unknown,
-    /// As dinorex does it, with these options.
-    With(Vec<String>),
-    /// By systemd, or by hand.
-    Otherwise,
+    /// Its process cannot be read.
+    Hidden,
+    /// With these origins, whoever started it.
+    With {
+        origins: Vec<String>,
+        /// As dinorex does it, and not by systemd or by hand.
+        is_ours: bool,
+    },
 }
 
 pub struct Origins {
@@ -95,12 +99,15 @@ impl Origins {
         }
         let status = core.rex().call("server.status", json!({}));
         self.asking = Some(cx.spawn(async move |this, cx| {
-            let Ok(status) = status.await else { return };
+            let status = status.await.unwrap_or_default();
             let pid = status["pid"].as_u64().and_then(|pid| pid.try_into().ok());
-            let options = pid.and_then(|pid| Process::read(pid)?.options(&socket));
+            let start = pid.and_then(Process::read).map(|process| Start::With {
+                origins: of(&process.arguments),
+                is_ours: process.options(&socket).is_some(),
+            });
             // It fails when the window has closed.
             let _ = this.update(cx, |this, cx| {
-                this.start = options.map_or(Start::Otherwise, Start::With);
+                this.start = start.unwrap_or(Start::Hidden);
                 cx.notify();
             });
         }));
@@ -114,26 +121,49 @@ impl Origins {
                 return cx.notify();
             }
         };
-        let mut origins = chosen(setting(), cx);
-        if !origins.contains(&origin) {
-            origins.push(origin);
-            save(setting(), &origins, cx);
-        }
-        self.field
-            .update(cx, |field, cx| field.set_value("", window, cx));
+        let clear = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.field
+                .update(cx, |field, cx| field.set_value("", window, cx));
+        };
+        let Some(name) = every_site_under(&origin) else {
+            allow(origin, cx);
+            return clear(self, window, cx);
+        };
+        let question = Question {
+            title: format!("Allow Every Site Under {name}?").into(),
+            text: format!(
+                "Anyone who has a site under {name} can then control the terminals of this \
+                 computer. Allow it only if all of {name} is yours."
+            )
+            .into(),
+            button: "Allow All".into(),
+            act: Rc::new(move |_, cx| allow(origin.clone(), cx)),
+        };
+        clear(self, window, cx);
+        self.ask(question, window, cx);
     }
 
     fn restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let core = self.core.clone();
-        if core.read(cx).state().sessions.is_empty() {
-            return core.update(cx, Core::restart_server);
-        }
+        let sites = match &allowed(Settings::get(cx))[..] {
+            [] => "no web site".to_owned(),
+            origins => format!("only {}", in_words(origins)),
+        };
+        // It asks even without a session on screen: other clients can use the server.
         let question = Question {
             title: "Restart the Rex Server?".into(),
-            text: "Every program running in the sessions of this computer will stop.".into(),
+            text: format!(
+                "Every program running in the sessions of this computer will stop, and so will \
+                 copies and tunnels. The server then allows {sites}."
+            )
+            .into(),
             button: "Restart".into(),
             act: Rc::new(move |_, cx| core.update(cx, Core::restart_server)),
         };
+        self.ask(question, window, cx);
+    }
+
+    fn ask(&self, question: Question, window: &mut Window, cx: &mut Context<Self>) {
         // The panel is in the middle of its own update when a click comes from it.
         let screen = self.screen.clone();
         window.defer(cx, move |window, cx| {
@@ -142,36 +172,38 @@ impl Origins {
         });
     }
 
-    /// What the server that runs has, when it is not the list.
-    fn difference(&self, cx: &App) -> Option<Difference> {
-        let allowed = allowed(Settings::get(cx));
-        match &self.start {
-            Start::Unknown => None,
-            Start::With(options) if of(options) == allowed => None,
-            Start::With(options) if are_ours(options, &self.core.read(cx).given_origins) => {
-                Some(Difference::Waits)
+    /// What the server that runs has and the list has not, or the other way round. And whether a
+    /// restart from here changes it.
+    fn difference(&self, cx: &App) -> Option<(String, bool)> {
+        let (origins, is_ours) = match &self.start {
+            Start::Unknown => return None,
+            Start::Hidden => {
+                let text = "dinorex cannot read which sites the Rex server allows now.";
+                return Some((text.to_owned(), false));
             }
-            Start::Otherwise if allowed.is_empty() => None,
-            Start::With(_) | Start::Otherwise => Some(Difference::OwnOptions),
-        }
+            Start::With { origins, is_ours } => (origins, *is_ours),
+        };
+        let allowed = allowed(Settings::get(cx));
+        let (still, not_yet) = (missing(origins, &allowed), missing(&allowed, origins));
+        let still = (!still.is_empty())
+            .then(|| format!("The Rex server still allows {}.", in_words(&still)));
+        let not_yet = (!not_yet.is_empty())
+            .then(|| format!("The Rex server does not allow {} yet.", in_words(&not_yet)));
+        let then = match is_ours {
+            true => "It takes the list when it starts again.",
+            false => "dinorex did not start it: its own options decide.",
+        };
+        let parts: Vec<_> = still.into_iter().chain(not_yet).collect();
+        let has_some = !parts.is_empty();
+        has_some.then(|| (format!("{} {then}", parts.join(" ")), is_ours))
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Difference {
-    /// The server must start again to have the list.
-    Waits,
-    OwnOptions,
-}
-
-impl Difference {
-    fn text(self) -> &'static str {
-        match self {
-            Self::Waits => "The Rex server has this list once it starts again.",
-            Self::OwnOptions => {
-                "dinorex did not start this Rex server: the options of the server decide."
-            }
-        }
+fn allow(origin: SharedString, cx: &mut App) {
+    let mut origins = chosen(setting(), cx);
+    if !origins.contains(&origin) {
+        origins.push(origin);
+        save(setting(), &origins, cx);
     }
 }
 
@@ -209,12 +241,12 @@ impl Render for Origins {
             .child(text_box(&self.field, FIELD, window, cx))
             .child(add);
         let problem = self.problem.map(str::to_owned).or_else(|| mistake(cx));
-        let difference = self.difference(cx).map(|difference| {
-            let restart = (difference == Difference::Waits).then(|| {
+        let difference = self.difference(cx).map(|(text, is_ours)| {
+            let restart = is_ours.then(|| {
                 button("restart-for-origins", "Restart…", PillKind::Quiet)
                     .on_click(cx.listener(|this, _, window, cx| this.restart(window, cx)))
             });
-            line(difference.text(), quiet).children(restart)
+            line(text, quiet).children(restart)
         });
         div()
             .flex()
@@ -240,7 +272,7 @@ impl Origins {
     }
 
     /// What the page says: about what is typed, and about the server.
-    pub fn says(&self, cx: &App) -> (Option<&'static str>, Option<&'static str>) {
-        (self.problem, self.difference(cx).map(Difference::text))
+    pub fn says(&self, cx: &App) -> (Option<&'static str>, Option<String>) {
+        (self.problem, self.difference(cx).map(|(text, _)| text))
     }
 }

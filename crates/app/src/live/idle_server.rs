@@ -245,3 +245,40 @@ fn a_server_comes_back_when_it_is_slow_or_refuses_an_option() {
     assert!(news.unwrap().contains("without its options"));
     assert_ne!(now().1, second);
 }
+
+/// Longer than the server itself can take to stop: the app that quits must not leave it stopped.
+#[test]
+#[ignore = "needs the rex command"]
+fn quitting_waits_for_a_slow_restart() {
+    if !has_private_folders("live::idle_server::quitting_waits_for_a_slow_restart") {
+        return;
+    }
+    let started = Started::new(&[]);
+    let socket = started.0.socket();
+    let status = status(&TestApp::other(&started.0));
+    let (pid, first) = (
+        status["pid"].as_u64().unwrap() as u32,
+        &status["instance_id"],
+    );
+    // It gives up, and the server stops later.
+    let slow = r#"case "$*" in
+    *"server stop") sleep 25; (sleep 10; real "$@") >/dev/null 2>&1 & echo "too slow" >&2; exit 1 ;;
+    esac
+    real "$@""#;
+    stand_in(&started.0, slow);
+    let running = server::Running::new();
+    let (sender, ended) = std::sync::mpsc::channel();
+    let restart = std::thread::spawn(move || {
+        sender
+            .send(server::restart(Some(pid), &socket, &[]))
+            .unwrap();
+        drop(running);
+    });
+    server::Running::wait_for_all();
+    let done = ended.try_recv();
+    restart.join().unwrap();
+    // The end of the test stops it with the real one.
+    stand_in(&started.0, r#"real "$@""#);
+    assert_eq!(done, Ok(Ok(None)), "the app would have left it stopped");
+    assert_ne!(run_of(&TestApp::other(&started.0)), *first);
+}

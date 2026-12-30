@@ -55,8 +55,20 @@ impl TestApp<'_> {
         })
     }
 
-    fn says(&mut self) -> Option<&'static str> {
+    fn says(&mut self) -> Option<String> {
         self.origins(|origins, _, cx| origins.says(cx).1)
+    }
+
+    fn asks(&mut self) -> Option<String> {
+        self.workspace(0, |workspace, _, cx| {
+            let screen = workspace.settings().expect("the settings");
+            Some(screen.read(cx).asks()?.to_string())
+        })
+    }
+
+    fn allowed(&mut self) -> String {
+        self.cx
+            .update(|cx| Settings::get(cx).web_origins.to_string())
     }
 
     /// Restarts from the page, and answers its question.
@@ -91,7 +103,11 @@ fn an_allowed_site_gets_in_until_it_is_deleted(cx: &mut TestAppContext) {
 
     app.origins(|origins, window, cx| origins.type_one("https://a.example/", window, cx));
     app.rest();
-    assert!(app.says().unwrap().contains("once it starts again"));
+    assert!(
+        app.says()
+            .unwrap()
+            .contains("does not allow https://a.example yet")
+    );
     assert_eq!(knock(&server.0, SITE), 403);
     app.restart_for_origins(&server);
     assert_eq!(app.says(), None);
@@ -102,38 +118,97 @@ fn an_allowed_site_gets_in_until_it_is_deleted(cx: &mut TestAppContext) {
 
     app.change_settings(|settings| settings.web_origins = "".into());
     app.rest();
-    assert!(app.says().unwrap().contains("once it starts again"));
+    assert!(
+        app.says()
+            .unwrap()
+            .contains("still allows https://a.example")
+    );
     app.restart_for_origins(&server);
     assert_eq!(app.says(), None);
     assert_eq!(knock(&server.0, SITE), 403);
 }
 
+/// dinorex cannot tell who gave an origin that is not in the list. It says it, and the list wins
+/// once the user says so.
 #[gpui::test]
 #[ignore = "needs the rex command"]
-fn a_server_with_origins_of_its_own_is_left_alone(cx: &mut TestAppContext) {
-    if !has_private_folders("live::web_origins::a_server_with_origins_of_its_own_is_left_alone") {
+fn the_list_replaces_the_origins_of_the_server(cx: &mut TestAppContext) {
+    if !has_private_folders("live::web_origins::the_list_replaces_the_origins_of_the_server") {
         return;
     }
     let server = Started::new(&["--websocket-origin-pattern", OTHER]);
+    let first = run_of(&TestApp::other(&server.0));
     install(NEWER, cx);
     let mut app = open(&server, cx);
+    // Not by itself: someone may need it.
+    assert_eq!(run_with_a_session(&mut app), first);
+    app.open_developer_page();
+    assert!(
+        app.says()
+            .unwrap()
+            .contains("still allows https://b.example")
+    );
+    assert_eq!(knock(&server.0, OTHER), 101);
+    app.restart_for_origins(&server);
+    assert_eq!(app.says(), None);
+    assert_eq!(knock(&server.0, OTHER), 403);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_restart_asks_without_a_session_too(cx: &mut TestAppContext) {
+    if !has_private_folders("live::web_origins::a_restart_asks_without_a_session_too") {
+        return;
+    }
+    let server = Started::new(&[]);
+    let mut app = open(&server, cx);
+    let first = run_with_a_session(&mut app);
+    app.open_developer_page();
     app.change_settings(|settings| settings.web_origins = SITE.into());
+    let session = app.state().sessions[0].id.clone();
+    let rex = TestApp::other(&server.0);
+    rex.call("session.destroy", json!({"session_id": session}))
+        .wait()
+        .unwrap();
+    app.wait("no session", |state| state.sessions.is_empty());
+    app.origins(|origins, window, cx| origins.press_restart(window, cx));
+    app.rest();
+    assert!(app.asks().unwrap().contains("only https://a.example"));
+    app.key(0, "escape");
+    app.rest();
+    assert_eq!(run_of(&rex), first);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_whole_domain_needs_a_second_yes(cx: &mut TestAppContext) {
+    const ALL: &str = "https://*.github.io";
+    let server = Server::start();
+    let mut app = TestApp::open(&server.socket(), vec![WindowMemory::default()], cx);
     run_with_a_session(&mut app);
     app.open_developer_page();
-    assert!(app.says().unwrap().contains("did not start"));
-    // It has started again for the newer rex, with its own ones.
-    assert_eq!(knock(&server.0, OTHER), 101);
-    assert_eq!(knock(&server.0, SITE), 403);
+    for (answer, allowed) in [("escape", ""), ("enter", ALL)] {
+        app.origins(|origins, window, cx| origins.type_one(ALL, window, cx));
+        app.rest();
+        assert!(app.asks().unwrap().contains("a site under github.io"));
+        assert_eq!(app.allowed(), "", "not before the answer");
+        app.key(0, answer);
+        app.rest();
+        assert_eq!(app.allowed(), allowed);
+    }
 }
 
 #[gpui::test]
 #[ignore = "needs the rex command"]
 fn a_server_started_by_hand_decides_itself(cx: &mut TestAppContext) {
-    let server = Server::start();
+    let server = Server::with(&["--websocket-origin-pattern", OTHER]);
     let mut app = TestApp::open(&server.socket(), vec![WindowMemory::default()], cx);
     run_with_a_session(&mut app);
     app.open_developer_page();
+    // Such as the last one that the user has deleted.
+    let says = app.says().unwrap();
+    assert!(says.contains("still allows https://b.example"), "{says}");
+    assert!(says.contains("did not start it"), "{says}");
+    app.change_settings(|settings| settings.web_origins = OTHER.into());
     assert_eq!(app.says(), None);
-    app.change_settings(|settings| settings.web_origins = SITE.into());
-    assert!(app.says().unwrap().contains("did not start"));
 }

@@ -1,6 +1,7 @@
 //! The web pages of other addresses that can use the Rex server of this computer. A server takes
 //! its list when it starts. It takes any text: what is wrong in it is said here.
 
+use crate::untrusted::clean;
 use dinorex_ui::{Settings, listed};
 
 const OPTION: &str = "--websocket-origin-pattern";
@@ -66,7 +67,7 @@ pub fn allowed(settings: &Settings) -> Vec<String> {
     origins
 }
 
-/// The origins in the options of a server.
+/// The origins in the options of a server, or in its whole command line.
 pub fn of(options: &[String]) -> Vec<String> {
     let mut origins = Vec::new();
     let mut options = options.iter();
@@ -98,19 +99,28 @@ pub fn with(options: &[String], origins: &[String]) -> Vec<String> {
     kept
 }
 
-/// Whether dinorex decides the origins of the server with these options: not when someone gave
-/// it others. `given`: the ones that dinorex has given.
-pub fn are_ours(options: &[String], given: &[String]) -> bool {
-    of(options).iter().all(|origin| given.contains(origin))
+/// The ones of `these` that are not in `others`.
+pub fn missing(these: &[String], others: &[String]) -> Vec<String> {
+    let missing = these.iter().filter(|origin| !others.contains(origin));
+    missing.cloned().collect()
 }
 
-/// The options of the next server. `now`: the ones of the server that runs, when it was started as
-/// dinorex does it.
-pub fn next(now: Option<Vec<String>>, given: &[String], allowed: &[String]) -> Vec<String> {
-    match now {
-        Some(options) if !are_ours(&options, given) => options,
-        options => with(&options.unwrap_or_default(), allowed),
-    }
+/// The sites, in words for the user. The text can come from the options of a server.
+pub fn in_words(origins: &[String]) -> String {
+    let words = origins.iter().map(|origin| {
+        let origin = clean(origin, 80);
+        match every_site_under(&origin) {
+            Some(name) => format!("every site under {name}"),
+            None => origin,
+        }
+    });
+    words.collect::<Vec<_>>().join(", ")
+}
+
+/// `example.com` for `https://*.example.com`. Whoever has a site there gets in: many names, such as
+/// the ones that host pages, belong to everyone.
+pub fn every_site_under(origin: &str) -> Option<&str> {
+    origin.strip_prefix("https://*.")
 }
 
 #[cfg(test)]
@@ -203,15 +213,12 @@ mod tests {
     }
 
     #[test]
-    fn the_options_of_someone_else_stay_theirs() {
-        let options = with(&[], &texts(&["https://a.example"]));
-        assert!(are_ours(&options, &texts(&["https://a.example"])));
-        assert!(!are_ours(&options, &texts(&["https://b.example"])));
-        assert!(are_ours(&[], &[]));
-
-        let (a, b) = (texts(&["https://a.example"]), texts(&["https://b.example"]));
-        assert_eq!(next(Some(options.clone()), &b, &b), options);
-        assert_eq!(next(Some(options), &a, &b), with(&[], &b));
-        assert_eq!(next(None, &a, &b), with(&[], &b));
+    fn a_wildcard_says_what_it_lets_in() {
+        let origins = texts(&["https://*.github.io", "https://a.example"]);
+        assert_eq!(
+            in_words(&origins),
+            "every site under github.io, https://a.example"
+        );
+        assert_eq!(missing(&origins, &origins[1..]), origins[..1]);
     }
 }

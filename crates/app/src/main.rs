@@ -128,10 +128,7 @@ fn open(memory: Memory, server: rex_client::Options, request: Request, cx: &mut 
     sound::init(cx);
     match Core::start(server, memory.marks.clone(), cx) {
         Ok(core) => {
-            core.update(cx, |core, _| {
-                core.is_first_run = !memory.welcomed;
-                core.given_origins = memory.given_origins.clone();
-            });
+            core.update(cx, |core, _| core.is_first_run = !memory.welcomed);
             let saved = hosts::File::of_the_user();
             hosts::start(core.clone(), saved, memory.hosts.clone(), cx);
             hosts::network::follow(cx);

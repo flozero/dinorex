@@ -27,8 +27,6 @@ pub struct Memory {
     pub marks: Marks,
     /// The same for each remote host, by its id.
     pub hosts: BTreeMap<String, Marks>,
-    /// The web origins that dinorex has given to the server of this computer.
-    pub given_origins: Vec<String>,
     /// The onboarding has opened by itself. A file from before this was written is of a user who
     /// knows the app.
     #[serde(default = "yes")]

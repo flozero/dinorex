@@ -146,6 +146,7 @@ fn debug_info(cx: &App) -> String {
         // A text of the user can be private.
         let value = match setting.control {
             list::Control::Text
+            | list::Control::Origins
             | list::Control::Host
             | list::Control::Folder
             | list::Control::Shell => "changed".to_owned(),

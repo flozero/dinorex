@@ -3,8 +3,9 @@
 
 use super::args::{Args, Kind, Param, may_have, needs};
 use super::{Action, Category};
+use crate::core::origins;
 use dinorex_ui::settings::list::{self, Control, Range, Setting};
-use dinorex_ui::{Settings, change_setting, number, reset_setting};
+use dinorex_ui::{Settings, change_setting, listed, number, reset_setting};
 use gpui::App;
 use serde_json::Value;
 
@@ -82,6 +83,18 @@ fn new_value(setting: &Setting, now: &Value, args: &Args) -> Result<Value, Strin
             };
             stepped(range, now, args)
         }
+        Control::Origins => {
+            let text = given.and_then(Value::as_str).unwrap_or_default();
+            let before: Vec<_> = listed(now.as_str().unwrap_or_default()).collect();
+            for origin in listed(text).filter(|origin| !before.contains(origin)) {
+                let origin = origins::read(origin)?;
+                if origins::every_site_under(&origin).is_some() {
+                    // It asks before.
+                    return Err("Allow every site under a name in Settings > Developer.".into());
+                }
+            }
+            Ok(text.into())
+        }
         _ => Ok(given.cloned().unwrap_or_default()),
     }
 }
@@ -124,6 +137,18 @@ mod tests {
             next(density, json!("compact"), json!({})),
             Ok(json!("comfortable"))
         );
+    }
+
+    #[test]
+    fn no_action_allows_a_whole_domain() {
+        let origins = "developer.web_origins";
+        let next = |now: &str, value: &str| next(origins, json!(now), json!({"value": value}));
+        let (site, all) = ("https://a.example", "https://*.a.example");
+        assert_eq!(next("", site), Ok(json!(site)));
+        assert!(next("", all).is_err());
+        assert!(next(site, "*").is_err());
+        assert_eq!(next(all, all), Ok(json!(all)));
+        assert_eq!(next(all, ""), Ok(json!("")));
     }
 
     #[test]

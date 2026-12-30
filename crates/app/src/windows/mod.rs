@@ -440,7 +440,6 @@ pub fn save(cx: &mut App) {
     };
     let core = windows.core.read(cx);
     let (marks, welcomed) = (core.marks().clone(), !core.is_first_run);
-    let given_origins = core.given_origins.clone();
     let hosts = hosts::shared(cx).read(cx).marks(cx);
     let settings = Settings::get(cx);
     let sidebar_width = settings.sidebar_width.into();
@@ -460,7 +459,6 @@ pub fn save(cx: &mut App) {
             recent_paths,
             marks,
             hosts,
-            given_origins,
             welcomed,
         };
         if memory != windows.saved {

@@ -327,11 +327,15 @@ fn has_private_folders(test: &str) -> bool {
         return true;
     }
     let private = Server::prepare(&[]);
+    // A test can put its own programs first: see `stand_in`.
+    let mut path = private.folder.join("home/bin").into_os_string();
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap());
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([test, "--exact", "--ignored", "--nocapture"])
         .env_clear()
         .env(PRIVATE, "yes")
-        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("PATH", path)
         .env("LANG", "C.UTF-8")
         .env("SHELL", "/bin/sh")
         .env("HOME", private.folder.join("home"))
@@ -343,6 +347,18 @@ fn has_private_folders(test: &str) -> bool {
     assert!(output.status.success(), "{said}{errors}");
     assert!(said.contains("1 passed"), "{said}");
     false
+}
+
+/// Puts a `rex` of ours before the real one, that the text runs with `real "$@"`. Only in a test
+/// with private folders.
+fn stand_in(server: &Server, text: &str) {
+    let folder = PathBuf::from(std::env::var_os("HOME").unwrap()).join("bin");
+    std::fs::create_dir_all(&folder).unwrap();
+    server.program(
+        "rex",
+        &format!("real() {{ PATH=${{PATH#*:}} rex \"$@\"; }}\n{text}"),
+    );
+    std::fs::rename(server.folder.join("rex"), folder.join("rex")).unwrap();
 }
 
 #[gpui::test]

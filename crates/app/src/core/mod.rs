@@ -83,9 +83,6 @@ pub struct Core {
     first_ids: HashMap<WindowId, WindowId>,
     server_start: ServerStart,
     idle_restart: IdleRestart,
-    /// The web origins that dinorex has ever given to the server: another one there is of someone
-    /// else.
-    pub given_origins: Vec<String>,
     /// Whether the app had its chance to open a first session by itself.
     welcomed: bool,
     /// The folder of the command line, until a window opens a tab there.
@@ -211,7 +208,6 @@ impl Core {
             first_ids: Default::default(),
             server_start: Default::default(),
             idle_restart: Default::default(),
-            given_origins: Default::default(),
             welcomed: is_remote,
             folder_to_open: None,
             is_first_run: false,
@@ -449,7 +445,7 @@ impl Core {
     }
 
     pub fn start_server(&mut self, cx: &mut Context<Self>) {
-        let options = self.next_options(None, cx);
+        let options = origins::with(&[], &origins::allowed(Settings::get(cx)));
         let start = move |socket: &Path| server::start(socket, &options);
         self.run_server(ServerStart::Starting, start, cx);
     }
@@ -464,7 +460,7 @@ impl Core {
     }
 
     pub fn restart_server(&mut self, cx: &mut Context<Self>) {
-        let (given, allowed) = self.give_origins(cx);
+        let allowed = origins::allowed(Settings::get(cx));
         // It fails at once without a connection.
         let status = self.rex.call("server.status", json!({}));
         let is_here = self.same_computer;
@@ -472,29 +468,10 @@ impl Core {
             let running = status.wait().ok().filter(|_| is_here);
             let running = running.and_then(|status| status["pid"].as_u64()?.try_into().ok());
             let options = running.and_then(|pid| Process::read(pid)?.options(socket));
-            let options = origins::next(options, &given, &allowed);
+            let options = origins::with(&options.unwrap_or_default(), &allowed);
             server::restart(running, socket, &options)
         };
         self.run_server(ServerStart::Restarting, restart, cx);
-    }
-
-    /// Notes that the next server gets the origins of the user. Returns `given_origins`, and them.
-    fn give_origins(&mut self, cx: &mut Context<Self>) -> (Vec<String>, Vec<String>) {
-        let allowed = origins::allowed(Settings::get(cx));
-        for origin in &allowed {
-            if !self.given_origins.contains(origin) {
-                self.given_origins.push(origin.clone());
-            }
-        }
-        // It reads this entity.
-        cx.defer(windows::save);
-        (self.given_origins.clone(), allowed)
-    }
-
-    /// How the next server starts. `now`: the options of the one that runs.
-    fn next_options(&mut self, now: Option<Vec<String>>, cx: &mut Context<Self>) -> Vec<String> {
-        let (given, allowed) = self.give_origins(cx);
-        origins::next(now, &given, &allowed)
     }
 
     pub fn stop_server(&mut self, cx: &mut Context<Self>) {

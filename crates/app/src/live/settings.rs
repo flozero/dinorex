@@ -261,6 +261,7 @@ fn another(setting: &Setting, now: &Settings) -> serde_json::Value {
         Control::Share => 0.5.into(),
         Control::Theme { dark: true } => "Nord".into(),
         Control::Theme { dark: false } => "Solarized Light".into(),
+        Control::Origins => "https://a.example".into(),
         Control::Text
         | Control::Host
         | Control::Folder
@@ -269,7 +270,6 @@ fn another(setting: &Setting, now: &Settings) -> serde_json::Value {
         | Control::FontStyle
         | Control::Fonts
         | Control::Words
-        | Control::Origins
         | Control::Buttons(_) => "true".into(),
     }
 }

@@ -8,6 +8,10 @@ use std::time::{Duration, Instant};
 /// How long a server that stops can take.
 const STOPS_WITHIN: Duration = Duration::from_secs(30);
 
+/// More than a restart takes at worst: the question to the server, the stop, the wait for its
+/// process, then three starts.
+const RESTARTS_WITHIN: Duration = Duration::from_secs(180);
+
 /// What the user should know after it went well, or why it did not.
 pub type Done = Result<Option<String>, String>;
 
@@ -51,10 +55,12 @@ pub fn stop(socket: &Path) -> Result<(), String> {
 /// Every program of the server ends. Its sessions come back, with new shells. `running`: its
 /// process, when it is known.
 pub fn restart(running: Option<u32>, socket: &Path, options: &[String]) -> Done {
-    stop(socket)?;
-    match running {
-        Some(running) => start_after(running, socket, options),
-        None => start(socket, options),
+    match (stop(socket), running) {
+        // The command gives up after a moment, and the server can still stop after that.
+        (Err(why), Some(running)) => start_after(running, socket, options).map_err(|_| why),
+        (Err(why), None) => Err(why),
+        (Ok(()), Some(running)) => start_after(running, socket, options),
+        (Ok(()), None) => start(socket, options),
     }
 }
 
@@ -74,7 +80,7 @@ impl Running {
     /// Waits until there is none.
     pub fn wait_for_all() {
         let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = ENDED.wait_timeout_while(running, STOPS_WITHIN, |running| *running > 0);
+        let _ = ENDED.wait_timeout_while(running, RESTARTS_WITHIN, |running| *running > 0);
     }
 }
 
