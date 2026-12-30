@@ -4,6 +4,7 @@
 //! A wrong restart loses work. So any answer that is missing or unclear means no, and the server
 //! has the last word: it stops only if it has no session and no other client, in one step.
 
+use super::server_process::{self, Process};
 use super::{Core, ServerStart, server};
 use crate::files;
 use crate::hosts::HERE;
@@ -36,11 +37,7 @@ struct Facts {
     clients: Clients,
     help: Help,
     process: Process,
-}
-
-/// The process of the server.
-struct Process {
-    arguments: Vec<String>,
+    /// The variables of dinorex, that the next server gets.
     environment: Vec<String>,
 }
 
@@ -112,41 +109,10 @@ impl Facts {
         let mut methods = self.help.methods.iter();
         let stop = methods.find(|method| method.name == "server.stop")?;
         let can_look = stop.input_schema.pointer("/properties/if_idle").is_some();
-        (is_idle && !self.status.exit_empty && can_look)
+        let is_alike = self.process.starts_alike(&self.environment);
+        (is_idle && !self.status.exit_empty && can_look && is_alike)
             .then(|| self.process.options(socket))
             .flatten()
-    }
-}
-
-/// What `rex server start` gives to the server that it leaves running on its own. The one of
-/// systemd, or one in a terminal, does not have it: whoever started it must start it again.
-const LEFT_RUNNING: &str = "REX_SERVER_LOG_PATH=";
-
-impl Process {
-    fn read(pid: u32) -> Option<Self> {
-        let lines = |file: &str| {
-            let text = std::fs::read(format!("/proc/{pid}/{file}")).ok()?;
-            let text = String::from_utf8(text).ok()?;
-            Some(text.split_terminator('\0').map(str::to_owned).collect())
-        };
-        Some(Self {
-            arguments: lines("cmdline")?,
-            environment: lines("environ")?,
-        })
-    }
-
-    /// The options that the server was started with, but for the socket. `None` when it was not
-    /// started by `rex server start` for this socket only.
-    fn options(&self, socket: &Path) -> Option<Vec<String>> {
-        let address = format!("unix://{}", socket.display());
-        let [_, server, run, listen, at, options @ ..] = &self.arguments[..] else {
-            return None;
-        };
-        let is_ours = [server, run, listen, at] == ["server", "run", "--listen", &address];
-        let listens_elsewhere = options.iter().any(|option| option.contains("listen"));
-        let mut environment = self.environment.iter();
-        let was_left_running = environment.any(|variable| variable.starts_with(LEFT_RUNNING));
-        (is_ours && !listens_elsewhere && was_left_running).then(|| options.to_vec())
     }
 }
 
@@ -165,6 +131,7 @@ async fn facts(rex: &Rex) -> Option<Facts> {
         clients: answer(rex.call("client.list", json!({}))).await?,
         help: answer(rex.call("help.all", json!({}))).await?,
         process: Process::read(status.pid)?,
+        environment: server_process::environment(),
         status,
     })
 }
@@ -214,28 +181,23 @@ impl Core {
                 found = options.boxed_local().fuse() => found,
                 _ = limit.fuse() => None,
             };
-            let stop = core.update(cx, |core, cx| {
-                let found = found.filter(|_| core.leaves_it_idle(cx))?;
-                let idle = json!({"if_idle": true});
-                Some((found, core.rex.call("server.stop", idle)))
-            });
-            let stopped = match stop {
-                Ok(Some((found, reply))) => match reply.await {
-                    Ok(_) => Some(found),
-                    // It may have stopped. To start one that still runs changes nothing.
-                    Err(Error::ConnectionLost | Error::Timeout { .. }) => Some(found),
-                    Err(_) => None,
-                },
-                _ => None,
-            };
             // It fails only when the app is closing.
             let _ = core.update(cx, |core, cx| {
-                let Some((pid, options)) = stopped else {
+                let Some((pid, options)) = found.filter(|_| core.leaves_it_idle(cx)) else {
                     core.idle_restart = IdleRestart::Over;
                     return cx.notify();
                 };
-                let start = move |socket: &Path| server::start_after(pid, socket, &options);
-                core.run_server(ServerStart::Restarting, start, cx);
+                let options = core.next_options(Some(options), cx);
+                let stop = core.rex.call("server.stop", json!({"if_idle": true}));
+                let restart = move |socket: &Path| match stop.wait() {
+                    // Without an answer, it may have stopped.
+                    Ok(_) | Err(Error::ConnectionLost | Error::Timeout { .. }) => {
+                        server::start_after(pid, socket, &options)
+                    }
+                    // Someone uses it now.
+                    Err(_) => Ok(None),
+                };
+                core.run_server(ServerStart::Restarting, restart, cx);
             });
         })
         .detach();
@@ -255,7 +217,8 @@ mod tests {
     fn process(line: &str) -> Process {
         Process {
             arguments: arguments(line),
-            environment: vec!["REX_SERVER_LOG_PATH=/state/server.log".into()],
+            environment: arguments("REX_SERVER_LOG_PATH=/state/server.log HOME=/home"),
+            is_of_service: false,
         }
     }
 
@@ -286,6 +249,7 @@ mod tests {
                 }],
             },
             process: process("rex server run --listen unix:///run/rex.sock --max-sessions 9"),
+            environment: arguments("HOME=/home"),
         }
     }
 
@@ -331,21 +295,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_server_that_a_command_started_here_is_known() {
-        let known = |line| process(line).options(Path::new(SOCKET)).is_some();
-        assert!(known("rex server run --listen unix:///run/rex.sock"));
-        for line in [
-            "rex server run --log-format text",
-            "rex server run --listen unix:///run/other.sock",
-            "rex server run --listen unix:///run/rex.sock --listen http://127.0.0.1:1",
-            "rex server run --listen unix:///run/rex.sock --extra-listen=http://127.0.0.1:1",
-            "other",
-        ] {
-            assert!(!known(line), "{line}");
-        }
-        let mut in_a_terminal = process("rex server run --listen unix:///run/rex.sock");
-        in_a_terminal.environment.clear();
-        assert_eq!(in_a_terminal.options(Path::new(SOCKET)), None);
+    fn other_variables_leave_it_alone() {
+        let mut other = facts(json!({}));
+        other.environment = arguments("HOME=/home XDG_CONFIG_HOME=/other");
+        assert_eq!(options(&other), None);
     }
 
     #[test]

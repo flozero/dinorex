@@ -87,6 +87,7 @@ impl Screen {
                 Some(rows) => row.below(rows),
                 None => row,
             },
+            Control::Origins => row.below(self.origins.clone()),
             _ => row,
         };
         match can_reset(setting, cx) {

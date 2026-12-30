@@ -111,7 +111,7 @@ fn split(value: &str) -> Vec<SharedString> {
     fonts
 }
 
-fn chosen(setting: &Setting, cx: &App) -> Vec<SharedString> {
+pub fn chosen(setting: &Setting, cx: &App) -> Vec<SharedString> {
     let value = setting.value(Settings::get(cx)).unwrap_or_default();
     split(value.as_str().unwrap_or_default())
 }
@@ -124,7 +124,7 @@ fn moved(mut names: Vec<SharedString>, from: usize, to: usize) -> Vec<SharedStri
     names
 }
 
-fn save(setting: &'static Setting, names: &[SharedString], cx: &mut App) {
+pub fn save(setting: &'static Setting, names: &[SharedString], cx: &mut App) {
     change(setting, names.join(", "), cx);
 }
 

@@ -107,9 +107,19 @@ impl Server {
     }
 
     pub fn stop(&mut self) {
+        self.end(Signal::TERM);
+    }
+
+    /// It has no time to say goodbye. For the tests of the app.
+    #[allow(dead_code)]
+    pub fn kill(&mut self) {
+        self.end(Signal::KILL);
+    }
+
+    fn end(&mut self, signal: Signal) {
         if let Some(mut process) = self.process.take() {
             let pid = Pid::from_child(&process);
-            kill_process(pid, Signal::TERM).unwrap();
+            kill_process(pid, signal).unwrap();
             process.wait().unwrap();
         }
     }

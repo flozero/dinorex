@@ -6,6 +6,7 @@ use super::controls::Fields;
 use super::diagnostics_page::DiagnosticsPage;
 use super::hosts_page::HostsPage;
 use super::nav::beside;
+use super::origins::Origins;
 use super::route::{History, Route};
 use super::server_page::ServerPage;
 use super::shortcuts_page::ShortcutsPage;
@@ -87,6 +88,7 @@ pub struct Screen {
     pub(super) hosts: Entity<HostsPage>,
     pub(super) agent: Entity<AgentStatus>,
     pub(super) diagnostics: Entity<DiagnosticsPage>,
+    pub(super) origins: Entity<Origins>,
     pub(super) shortcuts: Entity<ShortcutsPage>,
     pub(crate) editor: Option<Entity<ThemeEditor>>,
     /// Why an import or a file did not work.
@@ -133,11 +135,14 @@ impl Screen {
         cx.observe(&access, |_, _, cx| cx.notify()).detach();
         let hosts = cx.new(|cx| HostsPage::new(screen.clone(), cx));
         cx.observe(&hosts, |_, _, cx| cx.notify()).detach();
+        let origins = cx.new(|cx| Origins::new(screen.clone(), core.clone(), window, cx));
+        cx.observe(&origins, |_, _, cx| cx.notify()).detach();
         let shortcuts = cx.new(|cx| ShortcutsPage::new(screen, window, cx));
         cx.observe(&shortcuts, |_, _, cx| cx.notify()).detach();
         Self {
             server: cx.new(|cx| ServerPage::new(workspace.clone(), core.clone(), cx)),
             access,
+            origins,
             hosts,
             agent: cx.new(|_| AgentStatus::default()),
             diagnostics: cx.new(|_| DiagnosticsPage::new(core.clone())),
@@ -300,6 +305,11 @@ impl Screen {
             .update(cx, |search, cx| search.set_value(text, window, cx));
         self.search.focus_handle(cx).focus(window, cx);
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn origins(&self) -> &Entity<Origins> {
+        &self.origins
     }
 
     pub fn ask(&mut self, question: Question, window: &mut Window, cx: &mut Context<Self>) {

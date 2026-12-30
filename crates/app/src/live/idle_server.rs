@@ -1,24 +1,29 @@
 //! A server that nobody uses starts again when a newer `rex` is installed. Any other is left alone.
 
+use super::two_hosts::tab_on;
 use super::*;
+use crate::core::server;
 use crate::settings::compatibility::Version;
 use serde_json::{Value, json};
 
-const NEWER: &str = "2999-01-01T00:00:00Z";
+pub const NEWER: &str = "2999-01-01T00:00:00Z";
 const OLDER: &str = "2000-01-01T00:00:00Z";
 
-fn install(built_at: &str, cx: &mut TestAppContext) {
+pub fn install(built_at: &str, cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(Version::built_at(built_at)));
 }
 
+fn status(rex: &Rex) -> Value {
+    rex.call("server.status", json!({})).wait().unwrap()
+}
+
 /// Which run of the server this is.
-fn run_of(rex: &Rex) -> Value {
-    let status = rex.call("server.status", json!({})).wait().unwrap();
-    status["instance_id"].clone()
+pub fn run_of(rex: &Rex) -> Value {
+    status(rex)["instance_id"].clone()
 }
 
 /// The run that the app sees at the end, with its first session.
-fn run_with_a_session(app: &mut TestApp) -> Value {
+pub fn run_with_a_session(app: &mut TestApp) -> Value {
     app.wait("the first session", |state| {
         state.is_connected() && !state.sessions.is_empty()
     });
@@ -28,7 +33,7 @@ fn run_with_a_session(app: &mut TestApp) -> Value {
     json!(state.server.unwrap().instance_id)
 }
 
-fn open<'a>(server: &Started, cx: &'a mut TestAppContext) -> TestApp<'a> {
+pub fn open<'a>(server: &Started, cx: &'a mut TestAppContext) -> TestApp<'a> {
     TestApp::open(&server.0.socket(), vec![WindowMemory::default()], cx)
 }
 
@@ -147,4 +152,96 @@ fn a_server_that_no_command_left_running_is_left_alone(cx: &mut TestAppContext) 
     install(NEWER, cx);
     let mut app = TestApp::open(&server.socket(), vec![WindowMemory::default()], cx);
     assert_eq!(run_with_a_session(&mut app), first);
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_server_with_other_folders_is_left_alone(cx: &mut TestAppContext) {
+    if !has_private_folders("live::idle_server::a_server_with_other_folders_is_left_alone") {
+        return;
+    }
+    let server = Started(Server::prepare(&[]));
+    let mut start = server.rex("start");
+    start.env("XDG_CONFIG_HOME", server.0.folder.join("other"));
+    assert!(start.status().unwrap().success());
+    let first = run_of(&TestApp::other(&server.0));
+    install(NEWER, cx);
+    let mut app = open(&server, cx);
+    assert_eq!(run_with_a_session(&mut app), first);
+}
+
+/// Another server runs a terminal on this one, and has gone without a word.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_terminal_of_a_lost_server_keeps_its_server(cx: &mut TestAppContext) {
+    if !has_private_folders("live::idle_server::a_terminal_of_a_lost_server_keeps_its_server") {
+        return;
+    }
+    let (server, mut other) = (Started::new(&[]), Server::start());
+    let theirs = TestApp::other(&other);
+    let (session, _) = session(&theirs, 1);
+    tab_on(&theirs, &session, &server.0, &["cat"]);
+    drop(theirs);
+    other.kill();
+
+    let rex = TestApp::other(&server.0);
+    let is_alone = || {
+        let clients = rex.call("client.list", json!({})).wait().unwrap();
+        let clients = clients["clients"].as_array().unwrap().iter();
+        let connected = clients.filter(|client| client["connection_state"] == "connected");
+        connected.count() == 1
+    };
+    let end = Instant::now() + PATIENCE;
+    while !is_alone() {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let first = run_of(&rex);
+    assert_eq!(status(&rex)["session_count"], 1, "it counts the terminal");
+    let stop = rex.call("server.stop", json!({"if_idle": true})).wait();
+    assert!(matches!(stop, Err(Error::Server { status: 409, .. })));
+    drop(rex);
+    install(NEWER, cx);
+    let mut app = open(&server, cx);
+    app.wait("the first session", |state| !state.sessions.is_empty());
+    app.rest();
+    assert_eq!(run_of(&TestApp::other(&server.0)), first);
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_server_comes_back_when_it_is_slow_or_refuses_an_option() {
+    if !has_private_folders(
+        "live::idle_server::a_server_comes_back_when_it_is_slow_or_refuses_an_option",
+    ) {
+        return;
+    }
+    let started = Started::new(&[]);
+    let socket = started.0.socket();
+    let now = || {
+        let status = status(&TestApp::other(&started.0));
+        (
+            status["pid"].as_u64().unwrap() as u32,
+            status["instance_id"].clone(),
+        )
+    };
+    let (pid, first) = now();
+    let stop = {
+        let mut stop = started.rex("stop");
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(1));
+            assert!(stop.status().unwrap().success());
+        })
+    };
+    // Until then the command finds it running, and would do nothing.
+    assert_eq!(server::start_after(pid, &socket, &[]), Ok(None));
+    stop.join().unwrap();
+    let (pid, second) = now();
+    assert_ne!(second, first);
+
+    assert!(started.rex("stop").status().unwrap().success());
+    let options = ["--no-such-option".to_owned()];
+    let news = server::start_after(pid, &socket, &options).unwrap();
+    assert!(news.unwrap().contains("without its options"));
+    assert_ne!(now().1, second);
 }

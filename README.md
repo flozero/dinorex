@@ -46,12 +46,12 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Every shortcut on one page: find one by its name or its keys, change it, add one, reset
 - A toolbar and pane headers that hide until the pointer comes, and buttons that you hide one by one with a right click
 - A start with the desktop, with a window or without one. Off until you turn it on in the settings.
+- Web pages that may use the server of this computer, in Settings > Developer. The list is empty at first, and the server takes it when it starts again.
 
 ## Not there yet
 
-- The web addresses that may use the server: it takes them only when it starts, from `rex server start --websocket-origin-pattern`
 - A pairing code for a server on another computer: a server gives its code only to its own computer
-- Touch screens
+- Touch screens: nobody has one to test it
 
 ## Install
 

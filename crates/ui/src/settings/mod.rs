@@ -255,6 +255,8 @@ pub struct Settings {
     pub app_links: Access,
     /// The kinds of links that open without a question, with commas: `ssh, vscode`.
     pub trusted_links: SharedString,
+    /// With commas: the web origins that can use the Rex server of this computer.
+    pub web_origins: SharedString,
 
     /// The name of the program and its folder, instead of the title that a shell sets.
     pub generated_titles: bool,
@@ -401,6 +403,7 @@ impl Default for Settings {
             clipboard_access: Access::default(),
             app_links: Access::default(),
             trusted_links: SharedString::default(),
+            web_origins: SharedString::default(),
 
             generated_titles: true,
             new_session_folder: SharedString::default(),

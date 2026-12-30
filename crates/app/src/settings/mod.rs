@@ -27,6 +27,7 @@ mod ghostty;
 mod hosts_page;
 mod mistakes;
 mod nav;
+mod origins;
 mod page;
 mod pickers;
 mod pictures;
@@ -42,6 +43,8 @@ pub use controls::{change, names, theme_setting, try_value};
 pub use desktop_shortcuts::program_path;
 pub use files::{copy_debug_info, import_theme, open_file, short};
 pub use mistakes::follow as follow_mistakes;
+#[cfg(test)]
+pub use origins::Origins;
 pub use pickers::hosts_to_choose;
 pub use route::Route;
 pub use screen::Screen;

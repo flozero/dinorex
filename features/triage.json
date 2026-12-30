@@ -3249,8 +3249,7 @@
   "lot": 5,
   "same_as": "setting:setting-web-client-origins-allowed-origins",
   "seen": "2026-12-28",
-  "status": "skip",
-  "why": "the server takes the origins only as an option of its start"
+  "status": "done"
  },
  "log:mac:6e2bfd74ca": {
   "lot": 5,
@@ -7913,7 +7912,7 @@
   "lot": 1,
   "seen": "2026-12-28",
   "status": "skip",
-  "why": "needs a real touch screen to build and test: the hidden compositor has none"
+  "why": "needs a touch screen, and nobody here can test one"
  },
  "log:windows:1cce11a6d5": {
   "lot": 1,
@@ -9002,8 +9001,7 @@
   "lot": 5,
   "same_as": "setting:setting-web-client-origins-allowed-origins",
   "seen": "2026-12-28",
-  "status": "skip",
-  "why": "the server takes the origins only as an option of its start"
+  "status": "done"
  },
  "log:windows:b6898df089": {
   "lot": 4,
@@ -10281,14 +10279,12 @@
  "setting:setting-web-client-origins-allowed-origins": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "skip",
-  "why": "the server takes the origins only as an option of its start"
+  "status": "done"
  },
  "setting:setting-web-client-origins-origin-pattern": {
   "lot": 5,
   "seen": "2026-12-28",
-  "status": "skip",
-  "why": "the server takes the origins only as an option of its start"
+  "status": "done"
  },
  "setting:setting-window-preserve-width-when-resizing-sidebar": {
   "lot": "skip",

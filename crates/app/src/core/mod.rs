@@ -15,16 +15,20 @@ mod layouts;
 mod link;
 mod marks;
 mod news;
+pub mod origins;
 mod programs;
 mod recent;
 mod says;
 mod screens;
-mod server;
+pub mod server;
+pub mod server_process;
 mod status;
 mod tab;
 mod titles;
 
 use idle_restart::IdleRestart;
+use server::Running;
+use server_process::Process;
 
 pub use activity::{Entry, Group};
 pub use closing::Concern;
@@ -45,6 +49,7 @@ use rex_client::{
     Address, BlockId, BlockSpec, Made, Options, Reopened, Reply, Result, Rex, SessionId, State,
     Update, WindowId,
 };
+use serde_json::json;
 use status::Shown;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -78,6 +83,9 @@ pub struct Core {
     first_ids: HashMap<WindowId, WindowId>,
     server_start: ServerStart,
     idle_restart: IdleRestart,
+    /// The web origins that dinorex has ever given to the server: another one there is of someone
+    /// else.
+    pub given_origins: Vec<String>,
     /// Whether the app had its chance to open a first session by itself.
     welcomed: bool,
     /// The folder of the command line, until a window opens a tab there.
@@ -203,6 +211,7 @@ impl Core {
             first_ids: Default::default(),
             server_start: Default::default(),
             idle_restart: Default::default(),
+            given_origins: Default::default(),
             welcomed: is_remote,
             folder_to_open: None,
             is_first_run: false,
@@ -225,7 +234,10 @@ impl Core {
                 core.refresh(cx);
                 let rex = core.rex.clone();
                 // Once the windows are gone: it can wait for the files of a stopped copy.
-                async move { rex.close() }
+                async move {
+                    Running::wait_for_all();
+                    rex.close()
+                }
             };
             cx.on_app_quit(leave).detach();
         });
@@ -437,7 +449,9 @@ impl Core {
     }
 
     pub fn start_server(&mut self, cx: &mut Context<Self>) {
-        self.run_server(ServerStart::Starting, server::start, cx);
+        let options = self.next_options(None, cx);
+        let start = move |socket: &Path| server::start(socket, &options);
+        self.run_server(ServerStart::Starting, start, cx);
     }
 
     /// Asks before, or takes the question back.
@@ -450,17 +464,48 @@ impl Core {
     }
 
     pub fn restart_server(&mut self, cx: &mut Context<Self>) {
-        self.run_server(ServerStart::Restarting, server::restart, cx);
+        let (given, allowed) = self.give_origins(cx);
+        // It fails at once without a connection.
+        let status = self.rex.call("server.status", json!({}));
+        let is_here = self.same_computer;
+        let restart = move |socket: &Path| {
+            let running = status.wait().ok().filter(|_| is_here);
+            let running = running.and_then(|status| status["pid"].as_u64()?.try_into().ok());
+            let options = running.and_then(|pid| Process::read(pid)?.options(socket));
+            let options = origins::next(options, &given, &allowed);
+            server::restart(running, socket, &options)
+        };
+        self.run_server(ServerStart::Restarting, restart, cx);
+    }
+
+    /// Notes that the next server gets the origins of the user. Returns `given_origins`, and them.
+    fn give_origins(&mut self, cx: &mut Context<Self>) -> (Vec<String>, Vec<String>) {
+        let allowed = origins::allowed(Settings::get(cx));
+        for origin in &allowed {
+            if !self.given_origins.contains(origin) {
+                self.given_origins.push(origin.clone());
+            }
+        }
+        // It reads this entity.
+        cx.defer(windows::save);
+        (self.given_origins.clone(), allowed)
+    }
+
+    /// How the next server starts. `now`: the options of the one that runs.
+    fn next_options(&mut self, now: Option<Vec<String>>, cx: &mut Context<Self>) -> Vec<String> {
+        let (given, allowed) = self.give_origins(cx);
+        origins::next(now, &given, &allowed)
     }
 
     pub fn stop_server(&mut self, cx: &mut Context<Self>) {
-        self.run_server(ServerStart::Stopping, server::stop, cx);
+        let stop = |socket: &Path| server::stop(socket).map(|()| None);
+        self.run_server(ServerStart::Stopping, stop, cx);
     }
 
     fn run_server(
         &mut self,
         meanwhile: ServerStart,
-        command: impl FnOnce(&Path) -> std::result::Result<(), String> + Send + 'static,
+        command: impl FnOnce(&Path) -> server::Done + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         // Only a server of this computer can be started from here. The socket of another host
@@ -473,13 +518,23 @@ impl Core {
         }
         self.server_start = meanwhile;
         cx.notify();
-        let start = cx.background_spawn(async move { command(&socket) });
+        let running = Running::new();
+        let start = cx.background_spawn(async move {
+            let done = command(&socket);
+            drop(running);
+            done
+        });
         cx.spawn(async move |core, cx| {
             let result = start.await;
             // It fails only when the app is closing.
             let _ = core.update(cx, |core, cx| {
                 core.server_start = match result {
-                    Ok(()) => ServerStart::NotAsked,
+                    Ok(news) => {
+                        if let Some(news) = news {
+                            failure::say(failure::sentence(news), cx);
+                        }
+                        ServerStart::NotAsked
+                    }
                     // It still runs, so nothing else in the window would say it.
                     Err(message) if core.state.is_connected() => {
                         failure::say(failure::sentence(message), cx);

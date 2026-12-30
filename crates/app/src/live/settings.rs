@@ -269,6 +269,7 @@ fn another(setting: &Setting, now: &Settings) -> serde_json::Value {
         | Control::FontStyle
         | Control::Fonts
         | Control::Words
+        | Control::Origins
         | Control::Buttons(_) => "true".into(),
     }
 }

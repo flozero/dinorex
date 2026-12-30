@@ -29,6 +29,7 @@ mod settings;
 mod sound;
 mod tunnels;
 mod two_hosts;
+mod web_origins;
 mod welcome;
 
 use crate::actions;

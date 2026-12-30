@@ -2,25 +2,45 @@
 
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long a server that stops can take.
-const STOPS_WITHIN: Duration = Duration::from_secs(10);
+const STOPS_WITHIN: Duration = Duration::from_secs(30);
 
-/// Leaves the server running on its own. The error is a text for the user.
-pub fn start(socket: &Path) -> Result<(), String> {
-    run(socket, "start", &[])
+/// What the user should know after it went well, or why it did not.
+pub type Done = Result<Option<String>, String>;
+
+/// Leaves the server running on its own. Without the options, if it does not start with them: the
+/// user needs a server more than its options.
+pub fn start(socket: &Path, options: &[String]) -> Done {
+    let Err(why) = run(socket, "start", options) else {
+        return Ok(None);
+    };
+    if options.is_empty() || run(socket, "start", &[]).is_err() {
+        return Err(why);
+    }
+    Ok(Some(format!(
+        "The Rex server runs without its options. With them: {why}"
+    )))
 }
 
-/// Starts it with these options, once the process of the one before has ended: until then the
-/// command would find it running, and do nothing.
-pub fn start_after(before: u32, socket: &Path, options: &[String]) -> Result<(), String> {
+/// Starts it once the process of the one before has ended: until then the command would find it
+/// running, and do nothing.
+pub fn start_after(before: u32, socket: &Path, options: &[String]) -> Done {
     let process = format!("/proc/{before}");
     let end = Instant::now() + STOPS_WITHIN;
-    while Path::new(&process).exists() && Instant::now() < end {
+    while Path::new(&process).exists() {
+        if Instant::now() > end {
+            return Err("The Rex server does not stop.".into());
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
-    run(socket, "start", options)
+    // What the one before leaves behind can be in the way for a moment.
+    match run(socket, "start", options) {
+        Ok(()) => Ok(None),
+        Err(_) => start(socket, options),
+    }
 }
 
 /// Every program of the server ends.
@@ -28,10 +48,41 @@ pub fn stop(socket: &Path) -> Result<(), String> {
     run(socket, "stop", &[])
 }
 
-/// Every program of the server ends. Its sessions come back, with new shells.
-pub fn restart(socket: &Path) -> Result<(), String> {
+/// Every program of the server ends. Its sessions come back, with new shells. `running`: its
+/// process, when it is known.
+pub fn restart(running: Option<u32>, socket: &Path, options: &[String]) -> Done {
     stop(socket)?;
-    start(socket)
+    match running {
+        Some(running) => start_after(running, socket, options),
+        None => start(socket, options),
+    }
+}
+
+/// The commands that run now.
+static RUNNING: Mutex<usize> = Mutex::new(0);
+static ENDED: Condvar = Condvar::new();
+
+/// While there is one, the app does not end: a server that it stops must start again.
+pub struct Running(());
+
+impl Running {
+    pub fn new() -> Self {
+        *RUNNING.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        Self(())
+    }
+
+    /// Waits until there is none.
+    pub fn wait_for_all() {
+        let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = ENDED.wait_timeout_while(running, STOPS_WITHIN, |running| *running > 0);
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        *RUNNING.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        ENDED.notify_all();
+    }
 }
 
 /// Runs `rex server start` or `rex server stop`.
@@ -58,4 +109,22 @@ fn run(socket: &Path, command: &str, options: &[String]) -> Result<(), String> {
     let message = String::from_utf8_lossy(&output.stderr);
     let last = message.lines().rfind(|line| !line.trim().is_empty());
     Err(last.map_or(format!("The Rex server did not {command}."), str::to_owned))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_app_waits_for_a_command_that_runs() {
+        const TIME: Duration = Duration::from_millis(50);
+        let (running, start) = (Running::new(), Instant::now());
+        let command = std::thread::spawn(move || {
+            std::thread::sleep(TIME);
+            drop(running);
+        });
+        Running::wait_for_all();
+        assert!(start.elapsed() >= TIME);
+        command.join().unwrap();
+    }
 }

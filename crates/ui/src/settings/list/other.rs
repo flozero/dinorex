@@ -390,4 +390,19 @@ pub const SECTIONS: &[Section] = &[
         ],
         more: None,
     },
+    Section {
+        page: Page::Developer,
+        title: "Web clients",
+        settings: &[setting(
+            "developer.web_origins",
+            "Allowed web origins",
+            Control::Origins,
+        )
+        .about("A page of these sites can control the terminals of this computer.")
+        .words("websocket cors browser allowlist domain security site")
+        .feature("web-client-origins-allowed-origins")
+        .checked("the changelog of the Mac app: it is empty")
+        .ready(field!(web_origins))],
+        more: None,
+    },
 ];

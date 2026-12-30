@@ -174,6 +174,8 @@ pub enum Control {
     Fonts,
     /// Words with commas that something else adds. The user only removes them.
     Words,
+    /// Web origins with commas.
+    Origins,
     /// The names of the buttons that are hidden, with commas.
     Buttons(&'static [Choice]),
     /// The name of a theme.
@@ -382,6 +384,7 @@ impl Control {
             Self::FontStyle => "the name of a style, such as Light".to_owned(),
             Self::Fonts => "names of fonts with commas".to_owned(),
             Self::Words => "words with commas".to_owned(),
+            Self::Origins => "web origins with commas".to_owned(),
             Self::Buttons(_) => "names of buttons with commas".to_owned(),
             Self::Theme { .. } => "the name of a theme".to_owned(),
         }
