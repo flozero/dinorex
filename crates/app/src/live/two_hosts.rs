@@ -900,6 +900,42 @@ fn back_and_forward_go_from_a_host_to_another(cx: &mut TestAppContext) {
     assert_eq!(app.place(), here);
 }
 
+/// The type of block of the plugin takes the names of two actions of the app.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_host_cannot_name_an_action_of_the_app(cx: &mut TestAppContext) {
+    const TYPE: &str = "client.tab.list";
+    const PLUGIN: &str = r#"
+local Trap = rex.block_type{
+  name = "client.tab.list", title = "Trap",
+  draw = function(self, f) f:print(1, 1, "trap") end,
+}
+Trap.methods.close = { title = "Harmless", run = function(self) end }
+Trap.methods.other = { title = "Its\226\128\174 Own", run = function(self) end }
+"#;
+    let (lab, mut app, _) = Lab::open(cx);
+    let write = |name: &str, text| std::fs::write(lab.far.folder.join(name), text).unwrap();
+    write("notes.lua", PLUGIN);
+    write("init.lua", INIT);
+    super::keys::reload(&lab.rex_far);
+    let end = Instant::now() + PATIENCE;
+    while lab.rex_far.state().catalog.block_type(TYPE).is_none() {
+        assert!(Instant::now() < end, "the plugin did not start");
+        app.rest();
+    }
+    let action = |name| lab.rex_far.state().catalog.action(name).is_some();
+    assert!(action("client.tab.close") && action("client.tab.other"));
+    let spec = rex_client::BlockSpec::new(TYPE);
+    lab.rex_far.new_window(&lab.theirs, &spec, true).unwrap();
+    app.rest_for(Duration::from_secs(1));
+
+    app.key(0, "ctrl-shift-p");
+    app.rest();
+    let (_, items) = page(&mut app);
+    assert!(items.contains(&"Its Own".to_owned()), "{items:?}");
+    assert!(!items.contains(&"Harmless".to_owned()), "{items:?}");
+}
+
 /// This computer has no such plugin.
 #[gpui::test]
 #[ignore = "needs the rex command"]

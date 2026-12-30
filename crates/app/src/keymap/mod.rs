@@ -34,6 +34,7 @@ pub use press::Press;
 
 use crate::actions::{self, Call};
 use crate::core::Core;
+use crate::untrusted::clean;
 use dinorex_ui::{Notice, NoticeKind};
 use futures::StreamExt;
 use gpui::{App, AppContext, Context, Entity, Global, Task};
@@ -134,7 +135,8 @@ impl ServerAction {
     }
 }
 
-/// As the server that has the block says it, without the shortcuts.
+/// As the server that has the block says it, without the shortcuts. It can be the one of another
+/// computer.
 impl From<&BlockAction> for ServerAction {
     fn from(action: &BlockAction) -> Self {
         let key = |key: &String| BlockKey {
@@ -144,10 +146,10 @@ impl From<&BlockAction> for ServerAction {
         Self {
             name: action.name.clone(),
             kind: "block".to_owned(),
-            title: action.title.clone(),
-            description: action.description.clone(),
-            category: action.category.clone().unwrap_or_default(),
-            keywords: action.keywords.clone(),
+            title: clean(&action.title, 80),
+            description: clean(&action.description, 400),
+            category: clean(action.category.as_deref().unwrap_or_default(), 40),
+            keywords: clean(&action.keywords, 400),
             args: action.args.clone(),
             repeats: action.repeats,
             keys: action.keys.iter().map(key).collect(),

@@ -113,8 +113,11 @@ pub fn why_not(name: &str, workspace: &Workspace, cx: &App) -> Option<&'static s
 }
 
 /// An action of `init.lua`, or of a type of block. Another host can have types that this computer
-/// does not know.
+/// does not know. It cannot take the name of an action of the app, which would run in its place.
 pub fn server_action(name: &str, cx: &App) -> Option<ServerAction> {
+    if actions::find(name).is_some() {
+        return None;
+    }
     if let Some(action) = keymap::get(cx).server_action(name) {
         return Some(action.clone());
     }
@@ -131,9 +134,12 @@ pub fn block_actions(workspace: &Workspace, cx: &App) -> Vec<ServerAction> {
     };
     let catalog = &workspace.core().read(cx).state().catalog;
     let actions = catalog.actions_of(&block.flavor);
-    actions
-        .filter_map(|action| server_action(&action.name, cx))
-        .collect()
+    let actions = actions.filter_map(|action| server_action(&action.name, cx));
+    let is_here = |action: &ServerAction| {
+        // Those without title are for scripts.
+        action.block_type() == Some(&block.creator) && !action.title.is_empty()
+    };
+    actions.filter(is_here).collect()
 }
 
 /// The key of an action that needs arguments: with it, the block asks for them itself.
