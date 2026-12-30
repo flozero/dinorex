@@ -7,10 +7,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::Result;
+use crate::control::Pending;
 use crate::ids::SessionId;
 use crate::outbox::{Op, Task};
 use crate::rex::Rex;
 use crate::shared::{Link, Shared, lock};
+use crate::sync::read_view;
 
 /// The place of a request in its chain.
 #[derive(Clone)]
@@ -28,8 +30,8 @@ pub(crate) struct Chain {
     broken: AtomicBool,
     /// One group for each step that can be undone. The last step is undone first.
     repairs: Mutex<Vec<Vec<Op>>>,
-    /// A request got no answer in time: the server can still do it after the end.
-    unsure: AtomicBool,
+    /// The requests that got no answer in time: the server can still do them after the end.
+    late: Mutex<Vec<Pending>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -56,8 +58,8 @@ impl Step {
         }
     }
 
-    pub fn had_no_answer(&self) {
-        self.chain.unsure.store(true, Ordering::Relaxed);
+    pub fn had_no_answer(&self, request: Pending) {
+        lock(&self.chain.late).push(request);
     }
 
     pub fn is_repair(&self) -> bool {
@@ -87,11 +89,24 @@ pub(crate) fn put_off(op: Op) -> Option<Op> {
 
 impl Chain {
     /// Everything was answered, the repairs too.
-    pub fn end(&self, shared: &Shared) {
-        // After a request without an answer, nobody knows what the sessions will have.
-        if !self.unsure.load(Ordering::Relaxed) {
-            shared.edit(|model| model.let_go(&self.sessions));
+    pub fn end(self: Arc<Self>, shared: &Arc<Shared>) {
+        let late = std::mem::take(&mut *lock(&self.late));
+        if late.is_empty() {
+            return shared.edit(|model| model.let_go(&self.sessions));
         }
+        // Nobody knows what the sessions will have, until the server answers or the connection
+        // ends: it drops what it still does for a client that leaves.
+        let shared = shared.clone();
+        shared.runtime.clone().spawn(async move {
+            for mut request in late {
+                let _ = request.end().await;
+            }
+            for session in &self.sessions {
+                // Without it, the next connection brings the view.
+                let _ = read_view(&shared, session).await;
+            }
+            shared.edit(|model| model.let_go(&self.sessions));
+        });
     }
 }
 
@@ -108,7 +123,7 @@ impl Rex {
             link: self.shared.link()?,
             broken: AtomicBool::new(false),
             repairs: Mutex::default(),
-            unsure: AtomicBool::new(false),
+            late: Mutex::default(),
         });
         self.shared.edit(|model| model.hold(&chain.sessions));
         let result = steps(&self.linked(&chain, Leaves::WhileWhole, None));

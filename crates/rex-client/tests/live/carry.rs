@@ -86,6 +86,13 @@ impl Scene {
         assert_eq!(self.shown(), server, "in the end");
     }
 
+    /// What the client shows once all is settled is what the server has.
+    #[track_caller]
+    fn check_end(&self) {
+        self.settle();
+        self.check(self.shown());
+    }
+
     /// The actions that failed: this many at least. They come through another thread, a moment
     /// after the state.
     #[track_caller]
@@ -444,8 +451,7 @@ fn check_cuts(carry: impl Fn(&Scene) -> Result<(), Error>) {
                     scene.proxy.connections() > connections
                 });
             }
-            scene.settle();
-            scene.check(scene.shown());
+            scene.check_end();
             let now = panes(&scene);
             let count = now.concat().matches("block:").count();
             assert_eq!(count, 6, "{lost:?} {message}: {now:#?}");
@@ -548,4 +554,32 @@ fn a_session_is_not_settled_while_its_tabs_can_come_back() {
     }
     assert!(was_empty);
     assert_eq!(scene.blocks(a).len(), 2);
+}
+
+#[test]
+#[ignore = "needs the rex command"]
+fn a_late_answer_does_not_leave_a_session_unsettled() {
+    let scene = Scene::new();
+    let windows: Vec<_> = scene
+        .client
+        .view(&scene.a)
+        .windows
+        .iter()
+        .map(id_of)
+        .collect();
+    let into = place(
+        Anchor::Block(scene.first_ids[&scene.b][0].clone()),
+        Side::After,
+    );
+    scene.proxy.hold();
+    let sent = scene
+        .rex()
+        .carry_windows_into(&scene.a, &windows, &scene.b, &into);
+    sent.unwrap();
+    // The first request has had its time.
+    scene.failures(1);
+    let is_settled = |id| scene.client.view(id).settled;
+    assert!(!is_settled(&scene.a) && !is_settled(&scene.b));
+    scene.proxy.release();
+    scene.check_end();
 }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
@@ -27,6 +27,8 @@ pub(crate) type Events = mpsc::UnboundedReceiver<Numbered>;
 pub(crate) struct Control {
     /// `None` closes the connection.
     requests: mpsc::UnboundedSender<Option<Request>>,
+    /// Fails once the connection has ended.
+    open: watch::Receiver<()>,
     next_id: Arc<AtomicU64>,
     max_message: usize,
 }
@@ -61,6 +63,7 @@ pub(crate) struct Pending {
     method: String,
     sent: std::time::Instant,
     answer: oneshot::Receiver<Result<Answer>>,
+    open: watch::Receiver<()>,
 }
 
 impl Control {
@@ -87,6 +90,7 @@ impl Control {
             method,
             sent: std::time::Instant::now(),
             answer: receiver,
+            open: self.open.clone(),
         })
     }
 
@@ -110,16 +114,31 @@ impl Control {
 }
 
 impl Pending {
-    pub async fn within(self, limit: Duration) -> Result<Answer> {
-        let result = match timeout(limit, self.answer).await {
-            Ok(Ok(answer)) => answer,
-            Ok(Err(_)) => Err(Error::ConnectionLost),
+    pub async fn within(mut self, limit: Duration) -> Result<Answer> {
+        self.wait(limit).await
+    }
+
+    /// The same, for a caller that needs to know when a late answer comes.
+    pub async fn wait(&mut self, limit: Duration) -> Result<Answer> {
+        let result = match timeout(limit, self.end()).await {
+            Ok(result) => result,
             Err(_) => Err(Error::Timeout {
                 method: self.method.clone(),
             }),
         };
         traffic::ended(&self.method, self.sent, &result);
         result
+    }
+
+    /// The answer, or the end of the connection. A request that was sent at the moment of that end
+    /// can stay in the queue: its `Call` is not dropped then, and only `open` tells.
+    pub async fn end(&mut self) -> Result<Answer> {
+        let answer = tokio::select! {
+            biased;
+            answer = &mut self.answer => answer.ok(),
+            _ = self.open.changed() => self.answer.try_recv().ok(),
+        };
+        answer.unwrap_or(Err(Error::ConnectionLost))
     }
 }
 
@@ -141,9 +160,11 @@ pub(crate) async fn connect(
     };
     let (requests, request_receiver) = mpsc::unbounded_channel();
     let (events, event_receiver) = mpsc::unbounded_channel();
-    tokio::spawn(run(socket, request_receiver, events));
+    let (is_open, open) = watch::channel(());
+    tokio::spawn(run(socket, request_receiver, events, is_open));
     let control = Control {
         requests,
+        open,
         next_id: Arc::new(AtomicU64::new(1)),
         max_message: welcome.max_message(),
     };
@@ -176,12 +197,13 @@ async fn greet(shared: &Arc<Shared>, hello: &Hello) -> Result<(Socket, Welcome)>
     }
 }
 
-/// Serves the connection until it ends. The waiting calls then fail, because their senders are
-/// dropped, and the event channel closes.
+/// Serves the connection until it ends. The waiting calls then fail, because `_is_open` and their
+/// senders are dropped, and the event channel closes.
 async fn run(
     socket: Socket,
     requests: mpsc::UnboundedReceiver<Option<Request>>,
     events: mpsc::UnboundedSender<Numbered>,
+    _is_open: watch::Sender<()>,
 ) {
     let mut waiting = HashMap::new();
     move_messages(socket, requests, &events, &mut waiting).await;

@@ -184,7 +184,7 @@ async fn wait_answer(shared: Arc<Shared>, op: Op, sent: Result<Sent>) {
     let mut result = match sent {
         Ok(sent) => {
             instance_id = Some(sent.instance_id);
-            sent.answer.within(limit).await
+            answer_of(sent.answer, limit, op.chain.as_ref()).await
         }
         Err(error) => Err(error),
     };
@@ -195,10 +195,20 @@ async fn wait_answer(shared: Arc<Shared>, op: Op, sent: Result<Sent>) {
             None => RETRY_TIMEOUT,
         };
         let instance_id = instance_id.as_deref();
-        result = send_again(&shared, op.method, &op.payload, instance_id, patience).await;
+        let chain = op.chain.as_ref();
+        result = send_again(
+            &shared,
+            op.method,
+            &op.payload,
+            instance_id,
+            patience,
+            chain,
+        )
+        .await;
     }
     while op.creates.is_none() && op.cleans() && result.as_ref().is_err_and(Error::is_connection) {
-        result = send_again(&shared, op.method, &op.payload, None, Duration::MAX).await;
+        let chain = op.chain.as_ref();
+        result = send_again(&shared, op.method, &op.payload, None, Duration::MAX, chain).await;
     }
     finish(&shared, op, result);
 }
@@ -213,6 +223,7 @@ pub(crate) async fn send_again(
     payload: &Value,
     instance_id: Option<&str>,
     patience: Duration,
+    chain: Option<&chain::Step>,
 ) -> Result<Answer> {
     let link = timeout(patience, shared.wait_link())
         .await
@@ -220,10 +231,21 @@ pub(crate) async fn send_again(
     if instance_id.is_some_and(|id| id != link.instance_id) {
         return Err(Error::ConnectionLost);
     }
-    link.control
-        .send(method, payload)?
-        .within(CREATE_TIMEOUT)
-        .await
+    let sent = link.control.send(method, payload)?;
+    answer_of(sent, CREATE_TIMEOUT, chain).await
+}
+
+/// Its chain keeps a request that gets no answer in time.
+async fn answer_of(
+    mut sent: Pending,
+    limit: Duration,
+    chain: Option<&chain::Step>,
+) -> Result<Answer> {
+    let result = sent.wait(limit).await;
+    if let (Err(Error::Timeout { .. }), Some(step)) = (&result, chain) {
+        step.had_no_answer(sent);
+    }
+    result
 }
 
 /// Puts the server's ids in the arguments, and waits for the ones that are not there yet. Fails
@@ -279,9 +301,6 @@ fn finish(shared: &Arc<Shared>, mut op: Op, result: Result<Answer>) {
         Ok(answer) => answer,
         Err(error) => {
             op.chain.iter().for_each(chain::Step::failed);
-            if matches!(error, Error::Timeout { .. }) {
-                op.chain.iter().for_each(chain::Step::had_no_answer);
-            }
             match op.shows() {
                 true => shared.fail(op.id, op.method, error),
                 // The refusal it follows was already told.

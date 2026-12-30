@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
+use tokio::time::timeout;
 
 use crate::ids::*;
 use crate::outbox::{Op, send_again};
@@ -15,6 +16,9 @@ use crate::spec::BlockSpec;
 use crate::status::{Processes, Program};
 use crate::view::or_default;
 use crate::{Error, Result};
+
+/// How long a new session waits for a connection.
+const CUT: Duration = Duration::from_secs(2);
 
 /// What `Rex::undo_close` brought back.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -101,11 +105,13 @@ impl Rex {
         }
         let shared = self.shared.clone();
         self.spawn(async move {
-            let link = shared.link()?;
+            // A connection that is cut mostly comes back at once.
+            let link = timeout(CUT, shared.wait_link()).await;
+            let link = link.map_err(|_| Error::NotConnected)??;
             let mut answer = link.control.call(METHOD, &payload).await;
             if answer.as_ref().is_err_and(Error::is_connection) {
                 let run = Some(link.instance_id.as_str());
-                answer = send_again(&shared, METHOD, &payload, run, RETRY_TIMEOUT).await;
+                answer = send_again(&shared, METHOD, &payload, run, RETRY_TIMEOUT, None).await;
             }
             let created: Created = parse(METHOD, answer?.payload)?;
             Ok(created.session_id)

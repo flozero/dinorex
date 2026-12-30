@@ -181,6 +181,16 @@ pub(crate) fn read_status(
     });
 }
 
+pub(crate) async fn read_view(shared: &Shared, session: &SessionId) -> Result<()> {
+    const METHOD: &str = "session.view";
+    let answer = shared
+        .call(METHOD, &json!({ "session_id": session }))
+        .await?;
+    let view = parse::<Session>(METHOD, answer.payload)?;
+    shared.edit(|model| model.set_view(view));
+    Ok(())
+}
+
 /// Reads the session's view again if the server has a newer one.
 pub(crate) fn refresh(shared: &Arc<Shared>, session: &SessionId) {
     if !shared.model().start_refresh(session) {
@@ -190,15 +200,10 @@ pub(crate) fn refresh(shared: &Arc<Shared>, session: &SessionId) {
     let session = session.clone();
     shared.runtime.clone().spawn(async move {
         loop {
-            let arguments = json!({ "session_id": session });
-            let result = shared.call("session.view", &arguments).await;
-            match result.and_then(|answer| parse::<Session>("session.view", answer.payload)) {
-                Ok(view) => shared.edit(|model| model.set_view(view)),
-                Err(error) => {
-                    log::info!("could not read a session: {error}");
-                    shared.model().view_failed(&session);
-                    return;
-                }
+            if let Err(error) = read_view(&shared, &session).await {
+                log::info!("could not read a session: {error}");
+                shared.model().view_failed(&session);
+                return;
             }
             // More changes came while the view was on its way.
             if !shared.model().start_refresh(&session) {

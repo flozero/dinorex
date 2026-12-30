@@ -99,3 +99,24 @@ async fn a_request_that_is_too_large_is_not_sent() {
     assert!(matches!(error, Err(Error::TooLarge { .. })));
     assert!(control.is_open());
 }
+
+/// The order that a cut at the wrong moment gives: the connection has ended, and its queue still
+/// has the request.
+#[tokio::test(start_paused = true)]
+async fn a_request_left_in_the_queue_does_not_wait_for_its_limit() {
+    let (requests, queue) = mpsc::unbounded_channel();
+    let (is_open, open) = watch::channel(());
+    let control = Control {
+        requests,
+        open,
+        next_id: Arc::default(),
+        max_message: 1000,
+    };
+    let start = Instant::now();
+    let call = control.send("session.new_split", &json!({})).unwrap();
+    drop(is_open);
+    let error = call.within(CALL_TIMEOUT).await.unwrap_err();
+    assert_eq!(error, Error::ConnectionLost);
+    assert_eq!(start.elapsed(), Duration::ZERO);
+    drop(queue);
+}
