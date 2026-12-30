@@ -1,5 +1,6 @@
 //! What must not go from a host to another: keys, sessions, actions.
 
+use super::activity::status;
 use super::blocks::{INIT, NOTES, PLUGIN};
 use super::hosts::ask;
 use super::keys::Keyboard;
@@ -938,4 +939,77 @@ fn the_plugins_of_a_host_have_their_actions(cx: &mut TestAppContext) {
         .call_block(&lab.theirs, &block, "format", json!({}));
     let screen = screen.wait().unwrap();
     assert!(screen.to_string().contains("notes 10"), "{screen}");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_palette_says_what_the_programs_of_every_host_do(cx: &mut TestAppContext) {
+    let (lab, mut app, _) = Lab::open(cx);
+    app.enter(&HERE);
+    app.key(0, "ctrl-shift-p");
+    app.rest();
+    let detail = |app: &mut TestApp| {
+        app.workspace(0, |workspace, _, cx| {
+            let page = workspace.picker().unwrap().0.read(cx).page();
+            let tab = lab.rex_far.state().session(&lab.theirs).unwrap().windows[0].clone();
+            let mut items = page.sections.iter().flat_map(|section| &section.items);
+            let of_studio = |item: &&dinorex_ui::picker::Item| {
+                item.id.starts_with("tab:") && item.keywords.contains(tab.id.as_str())
+            };
+            let item = items.find(of_studio).expect("the tab of Studio");
+            item.detail.clone().unwrap_or_default().to_string()
+        })
+    };
+    assert_eq!(detail(&mut app), "");
+    let state = lab.rex_far.state();
+    let pane = state.session(&lab.theirs).unwrap().blocks().next();
+    let pane = pane.unwrap().id.clone();
+    let text = Input::Text(status("working", "Build") + "\n");
+    lab.rex_far.input(&lab.theirs, &pane, &text).unwrap();
+    app.rest_for(Duration::from_secs(1));
+    assert_eq!(detail(&mut app), "Working");
+}
+
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn the_sidebar_starts_sessions_on_a_host(cx: &mut TestAppContext) {
+    let (lab, mut app, host) = Lab::open(cx);
+    app.enter(&HERE);
+    let labels = |app: &mut TestApp, host: &HostId| {
+        app.workspace(0, |workspace, _, cx| {
+            let items = crate::menu::host_items(host, workspace, cx);
+            let labels = items.into_iter().filter_map(|item| match item {
+                crate::menu::Item::Action {
+                    label,
+                    enabled: true,
+                    ..
+                } => Some(label.to_string()),
+                _ => None,
+            });
+            labels.collect::<Vec<_>>()
+        })
+    };
+    for label in ["New Session", "Edit Host\u{2026}", "Remove Host\u{2026}"] {
+        assert!(
+            labels(&mut app, &host).contains(&label.to_owned()),
+            "{label}"
+        );
+    }
+    let here = labels(&mut app, &HERE);
+    assert!(here.contains(&"New Session".to_owned()));
+    assert!(!here.contains(&"Remove Host\u{2026}".to_owned()));
+
+    let shell = app.windows[0].downcast::<Shell>().unwrap();
+    let start = |shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+        shell
+            .sidebar()
+            .clone()
+            .update(cx, |sidebar, cx| sidebar.new_session_on(&host, window, cx));
+    };
+    shell.update(app.cx, start).unwrap();
+    app.rest();
+    let (shown, session) = app.place();
+    assert_eq!(shown, host);
+    assert!(session.is_some() && session != Some(lab.theirs.clone()));
+    assert_eq!(lab.rex_here.state().sessions.len(), 1);
 }

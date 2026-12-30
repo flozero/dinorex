@@ -13,8 +13,8 @@ use dinorex_ui::{
     fading_text, text_width, ui_font_size,
 };
 use gpui::{
-    AnyElement, App, BoxShadow, Context, Hsla, MouseButton, MouseDownEvent, Pixels, SharedString,
-    Transformation, Window, black, div, prelude::*, px, radians,
+    AnyElement, App, BoxShadow, Context, Div, ElementId, Hsla, MouseButton, MouseDownEvent, Pixels,
+    SharedString, Stateful, Transformation, Window, black, div, prelude::*, px, radians,
 };
 use gpui_base::motion::transition;
 use rex_client::{Session, SessionId};
@@ -41,7 +41,35 @@ pub struct HeadingState {
     pub hovered: bool,
 }
 
-fn hover_share(key: &SharedString, hovered: bool, window: &mut Window, cx: &mut App) -> f32 {
+/// The button at the end of a heading, while the pointer is on it.
+pub(super) fn plus_button(
+    id: ElementId,
+    label: &'static str,
+    share: f32,
+    cx: &App,
+) -> Stateful<Div> {
+    let surfaces = Theme::get(cx).surfaces.clone();
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(20.))
+        .rounded_full()
+        .opacity(share)
+        .hover(move |button| button.bg(surfaces.button_hover))
+        .tooltip(Tooltip::new(label).build())
+        .child(Icon::Plus.view(px(12.)).text_color(surfaces.text))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+pub(super) fn hover_share(
+    key: &SharedString,
+    hovered: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
     let policy = Motion::Hover.transition(AnimationStyle::Snappy);
     transition(
         part(key, "row-hover"),
@@ -247,19 +275,8 @@ impl Sidebar {
             })
             .child(div().flex_1())
             .child(
-                div()
-                    .id(part(key, "new-tab"))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(20.))
-                    .rounded_full()
-                    .opacity(hover)
-                    .hover(move |button| button.bg(surfaces.button_hover))
-                    .tooltip(Tooltip::new("New Tab").build())
-                    .child(Icon::Plus.view(px(12.)).text_color(surfaces.text))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                plus_button(part(key, "new-tab"), "New Tab", hover, cx).on_click(cx.listener(
+                    move |this, _, window, cx| {
                         this.workspace.update(cx, |workspace, cx| {
                             if let Some(host) = &plus
                                 && !workspace.enter_host(host, window, cx)
@@ -269,7 +286,8 @@ impl Sidebar {
                             workspace.set_collapsed(&id, false, cx);
                             workspace.new_tab(&id, cx);
                         });
-                    })),
+                    },
+                )),
             )
             .on_mouse_down(
                 MouseButton::Left,

@@ -1443,7 +1443,7 @@
  "log:mac:09def74859": {
   "lot": 2,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:0a18d0884b": {
   "lot": 2,
@@ -1664,7 +1664,7 @@
  "log:mac:15f80db5d5": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:1604376af3": {
   "lot": 4,
@@ -2090,7 +2090,7 @@
  "log:mac:2f3ec1e2a5": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:2f436bb933": {
   "lot": "server",
@@ -2694,7 +2694,7 @@
  "log:mac:4e58002057": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:4e92f9b83e": {
   "lot": "server",
@@ -3541,7 +3541,7 @@
  "log:mac:7e847a9bda": {
   "lot": 3,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:7ebf25fd38": {
   "lot": "skip",
@@ -4238,7 +4238,7 @@
  "log:mac:a4ee3cb019": {
   "lot": 3,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:a5420e5ef4": {
   "lot": 1,
@@ -4461,7 +4461,8 @@
  "log:mac:b2ebef8a74": {
   "lot": 1,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "The documentation of the server says that data connections are never compressed, and gives no way to ask for it."
  },
  "log:mac:b30edeb1fd": {
   "lot": 4,
@@ -4539,7 +4540,7 @@
  "log:mac:b941df3d24": {
   "lot": 2,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:b9eb6d749c": {
   "lot": "server",
@@ -4631,7 +4632,8 @@
   "lot": 1,
   "same_as": "log:mac:b2ebef8a74",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "The documentation of the server says that data connections are never compressed, and gives no way to ask for it. dinorex runs the ssh of the user, which compresses all that it carries with `Compression yes` in its configuration."
  },
  "log:mac:c0409cda0b": {
   "lot": 4,
@@ -4869,7 +4871,7 @@
   "lot": 2,
   "same_as": "log:mac:09def74859",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:cf0d8f9815": {
   "lot": "server",
@@ -5559,7 +5561,7 @@
   "lot": 1,
   "same_as": "log:mac:02fff7b8c7",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:mac:f720cdd890": {
   "lot": 5,
@@ -7683,7 +7685,8 @@
   "lot": 1,
   "same_as": "log:mac:b2ebef8a74",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "skip",
+  "why": "A change of the server. The documentation of the server says that data connections are never compressed, and gives no way to ask for it."
  },
  "log:server:f19235627f": {
   "lot": "server",
@@ -7877,7 +7880,7 @@
  "log:windows:16a7c5f768": {
   "lot": 3,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:17f83dcabd": {
   "lot": 4,
@@ -7928,7 +7931,7 @@
  "log:windows:1db5c422b2": {
   "lot": 2,
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done"
  },
  "log:windows:1e00fa418b": {
   "lot": "skip",
@@ -8519,7 +8522,8 @@
   "lot": 4,
   "same_as": "log:mac:92c6311b74",
   "seen": "2026-12-28",
-  "status": "todo"
+  "status": "done",
+  "why": "All but the updates, which come from the package manager"
  },
  "log:windows:76dcbaa514": {
   "lot": "skip",

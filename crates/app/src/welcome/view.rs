@@ -2,9 +2,9 @@
 
 use super::pairs;
 use super::{SCHEMES, Step, Welcome};
-use crate::actions::shortcut;
+use crate::actions::{shortcut, why_not};
 use crate::agents;
-use dinorex_ui::controls::card as card_of_rows;
+use dinorex_ui::controls::{button, card as card_of_rows, setting_row};
 use dinorex_ui::{
     ColorScheme, Icon, PillKind, Settings, TextRole, Theme, ToolbarPlacement, Typography,
     pill_button, update_settings,
@@ -53,7 +53,7 @@ impl Welcome {
             Step::Keys => (
                 "A Few Useful Keys",
                 "Any of them can be changed from the command palette.",
-                keys(cx).into_any_element(),
+                self.keys(cx).into_any_element(),
             ),
         }
     }
@@ -96,6 +96,25 @@ impl Welcome {
             .child(pairs::grid(cx))
             .child(heading("Tabs", cx).mt(px(8.)))
             .child(row().children(places))
+    }
+
+    /// Then the phone, which needs no account.
+    fn keys(&self, cx: &mut Context<Self>) -> Div {
+        let workspace = self.workspace.read(cx);
+        let can_pair = why_not(&"client.pair_device".into(), workspace, cx).is_none();
+        let phone = can_pair.then(|| {
+            let pair = button("pair", "Pair…", PillKind::Quiet).on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.workspace
+                        .update(cx, |workspace, cx| workspace.pair_device(window, cx))
+                },
+            ));
+            let row = setting_row("Use it from a phone")
+                .about("The phone reads a code. It works without Tailscale.")
+                .control(pair);
+            div().mt(px(8.)).child(card_of_rows().child(row))
+        });
+        keys(cx).children(phone)
     }
 
     fn steps(&self, cx: &App) -> Div {

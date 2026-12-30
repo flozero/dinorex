@@ -22,7 +22,7 @@ Unofficial: not made or endorsed by Superlogical, the company behind Rex.
 - Search, jumps between prompts, and copy mode with the keys of vim
 - Your own shortcuts, from the palette, `init.lua` or a file of the app, and `rex do`
 - Every type of block: file browser, file viewer, and the plugins of your `init.lua`, with their own actions and keys
-- Files: drop them on a terminal, a file browser or a viewer, drag them out, open, upload and download them
+- Files: drop them on a terminal, a file browser or a viewer, drag them out, open, upload and download them. From a computer to another, they go through this one.
 - Quick Look: pictures, text and folders, without leaving the terminal
 - Servers on other computers, several at once: over `ssh`, HTTPS or a socket. Their sessions are in the sidebar and in the list of sessions, and come back by themselves after a cut.
 - Each host with its color and its icon, in your order: drag them. The sidebar shows all of them, the online ones, or the ones that you tick.

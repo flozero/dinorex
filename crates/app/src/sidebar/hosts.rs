@@ -2,11 +2,11 @@
 //! disconnected are together at the end. With only this computer, nothing of it is shown.
 
 use super::Sidebar;
+use super::row_view::{hover_share, plus_button};
 use super::rows::{place, place_hosts};
 use crate::core::Core;
 use crate::hosts::{self, Host, HostId, HostStatus, order};
 use crate::tab_parts::part;
-use crate::workspace::Workspace;
 use dinorex_ui::{
     Icon, Metrics, Motion, PillKind, Settings, TextRole, Theme, Tooltip, Typography, fading_text,
     pill_button, working,
@@ -113,9 +113,13 @@ impl Sidebar {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let metrics = Metrics::get(cx);
+        let key = heading_key(id);
+        let hover = hover_share(&key, self.hovered.as_ref() == Some(&key), window, cx);
         let host = hosts::get(id, cx)?;
         let (core, status) = (host.core.clone()?, hosts::status(host, cx));
-        let heading = self.host_heading(host, &status, cx).into_any_element();
+        let heading = self
+            .host_heading(host, &status, hover, cx)
+            .into_any_element();
         let (rows, height) = self.list(&core, top, width, window, cx);
         let rows = match rows.is_empty() && core.read(cx).state().sessions.is_empty() {
             true => self.instead(id, &status, cx).into_any_element(),
@@ -140,6 +144,7 @@ impl Sidebar {
         &self,
         host: &Host,
         status: &HostStatus,
+        hover: f32,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = Theme::get(cx);
@@ -158,11 +163,21 @@ impl Sidebar {
         let tooltip = (!is_well).then(|| Tooltip::new(status.text()).build());
         let (click, menu) = (host.id.clone(), host.id.clone());
         let needs_user = !is_well && !status.is_connected();
+        let new = status.is_connected().then(|| {
+            let host = host.id.clone();
+            plus_button(part(&host, "new-session"), "New Session", hover, cx).on_click(
+                cx.listener(move |this, _, window, cx| this.new_session_on(&host, window, cx)),
+            )
+        });
         order::drags(heading_row(part(&host.id, "host"), cx), host)
+            .pr(Metrics::get(cx).sidebar_inset + px(4.))
             .text_color(color)
             .child(icon)
             .child(div().min_w_0().child(fading_text(host.name())))
             .children(connecting)
+            .child(div().flex_1())
+            .children(new)
+            .on_hover(self.follow_hover(&heading_key(&host.id), cx))
             .when_some(tooltip, |row, tooltip| row.tooltip(tooltip))
             .on_click(cx.listener(move |this, _, window, cx| {
                 match needs_user {
@@ -173,6 +188,12 @@ impl Sidebar {
                 }
             }))
             .on_mouse_down(MouseButton::Right, self.open_host_menu(menu))
+    }
+
+    pub fn new_session_on(&mut self, host: &HostId, window: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |workspace, cx| {
+            workspace.on_host(host, window, cx, |w, _, cx| w.new_session(None, cx));
+        });
     }
 
     /// What stands for the sessions of a host that has none to show.
@@ -195,12 +216,7 @@ impl Sidebar {
             pill_button(part(id, "help"), label, PillKind::Quiet, cx).on_click(cx.listener(
                 move |this, _, window, cx| {
                     if is_connected {
-                        this.workspace.update(cx, |workspace, cx| {
-                            let run = |w: &mut Workspace, _: &mut Window, cx: &mut Context<_>| {
-                                w.new_session(None, cx)
-                            };
-                            workspace.on_host(&host, window, cx, run);
-                        });
+                        this.new_session_on(&host, window, cx);
                     } else if retries {
                         let hosts = hosts::shared(cx).clone();
                         hosts.update(cx, |hosts, cx| hosts.retry(&host, cx));
@@ -303,6 +319,11 @@ impl Sidebar {
             });
         }
     }
+}
+
+/// What the pointer is on, when it is on the heading of this host.
+fn heading_key(host: &HostId) -> SharedString {
+    format!("host:{host}").into()
 }
 
 fn heading_row(id: impl Into<gpui::ElementId>, cx: &App) -> gpui::Stateful<Div> {

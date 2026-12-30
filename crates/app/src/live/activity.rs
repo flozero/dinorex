@@ -52,7 +52,7 @@ impl Outside {
 }
 
 /// What a program writes to say that it is in a state.
-fn status(state: &str, message: &str) -> String {
+pub fn status(state: &str, message: &str) -> String {
     let message = BASE64_STANDARD.encode(message);
     format!("\x1b]7501;state={state}:msg={message}\x1b\\")
 }
