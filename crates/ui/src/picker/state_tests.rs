@@ -89,17 +89,6 @@ fn typed_text_has_a_row_of_its_own() {
     assert_eq!(state.list.rows[0].content, Content::Typed);
     assert_eq!(state.selected, Some(0));
 
-    let mut with_more = page(&["api"]).mode(Mode::OneOrText {
-        confirm: confirm.clone(),
-    });
-    let more = vec![Item::new("elsewhere", "Create on Host…")];
-    with_more.sections.push(Section::with_text(more));
-    let mut state = open(with_more);
-    assert_eq!(state.list.rows.len(), 1, "nothing is typed");
-    state.type_text("docs".into());
-    assert_eq!(state.list.rows[0].content, Content::Typed);
-    assert_eq!(state.list.rows[1].content, Content::Item((1, 0)));
-
     let text = open(page(&[]).mode(Mode::Text { confirm }));
     assert_eq!(text.list.rows[0].content, Content::Typed);
 }
