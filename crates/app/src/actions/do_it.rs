@@ -278,13 +278,40 @@ pub fn mute_tab(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
     });
 }
 
+/// Without argument, it goes from one to the other.
 pub fn mark_unread(w: &mut Workspace, args: &Args, _: &mut Window, cx: Cx) {
     let panes = match (args.text("block_id"), args.text("window_id")) {
         (Some(pane), _) => vec![BlockId::new(pane)],
         (None, Some(tab)) => panes_of(w, &WindowId::new(tab), cx),
         (None, None) => w.panes_to_mark(cx),
     };
-    w.mark_unread(&panes, args.yes("unread").unwrap_or(true), cx);
+    let unread = args.yes("unread").unwrap_or(!w.has_unread(&panes, cx));
+    w.mark_unread(&panes, unread, cx);
+}
+
+/// A script can name a tab or a pane of any session.
+pub fn no_such_place(args: &Args, w: &Workspace, cx: &App) -> WhyNot {
+    let sessions = &w.core().read(cx).state().sessions;
+    let has_tab = |tab| {
+        sessions
+            .iter()
+            .any(|session| session.window(&tab).is_some())
+    };
+    let has_pane = |pane| {
+        sessions
+            .iter()
+            .any(|session| session.block(&pane).is_some())
+    };
+    if args
+        .text("window_id")
+        .is_some_and(|tab| !has_tab(WindowId::new(tab)))
+    {
+        return Some("There is no such tab.");
+    }
+    let is_gone = args
+        .text("block_id")
+        .is_some_and(|pane| !has_pane(BlockId::new(pane)));
+    is_gone.then_some("There is no such pane.")
 }
 
 fn panes_of(w: &Workspace, tab: &WindowId, cx: &App) -> Vec<BlockId> {

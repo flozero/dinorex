@@ -5,6 +5,7 @@ use super::remote::ask;
 use super::*;
 use crate::actions::Call;
 use crate::core::kinds::{BROWSER, VIEWER};
+use crate::hosts;
 use dinorex_ui::CALM;
 use gpui::{ExternalPaths, FileDropEvent, MouseButton, PlatformInput, Point, px};
 use gpui::{Modifiers, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
@@ -349,6 +350,47 @@ fn a_file_dragged_from_another_computer_is_copied_first(cx: &mut TestAppContext)
     test.drop_files(&carried);
     let text = test.text();
     assert_eq!(text.trim(), format!("{home}/apple.txt"));
+}
+
+/// Through this computer: the two servers do not know each other.
+#[gpui::test]
+#[ignore = "needs the rex command"]
+fn a_file_is_dragged_from_a_computer_to_another(cx: &mut TestAppContext) {
+    let mut test = Keyboard::with_files(false, cx);
+    let home = test.home();
+    test.open_type(BROWSER, "tab", json!({ "working_dir": home }));
+    test.shows("apple.txt");
+    let bench = Server::start();
+    let folder = bench.folder.join("home/project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let there = TestApp::other(&bench);
+    session(&there, 1);
+    let host = test.app.add_host("Bench", &bench.socket());
+    test.app
+        .wait_host(&host, "the connection", hosts::HostStatus::is_connected);
+    test.press("escape");
+
+    test.press_line("apple.txt");
+    test.move_away();
+    test.app.rest();
+    let carried = test.carried();
+    test.release();
+    test.app.enter(&host);
+    test.rex = there;
+
+    test.open_type(SHELL_FLAVOR, "tab", json!({ "cwd": folder }));
+    test.shows("$");
+    test.drop_files(&carried);
+    assert_eq!(test.text().trim(), "./apple.txt");
+    let arrived = std::fs::read_to_string(folder.join("apple.txt")).unwrap();
+    assert_eq!(arrived, "this is apple.txt\n");
+
+    std::fs::remove_file(folder.join("apple.txt")).unwrap();
+    test.open_type(BROWSER, "tab", json!({ "working_dir": folder }));
+    test.app.rest_for(Duration::from_secs(1));
+    test.drop_files(&carried);
+    test.shows("apple.txt");
+    assert!(folder.join("apple.txt").exists());
 }
 
 #[gpui::test]
