@@ -5,6 +5,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,19 @@ use crate::client::Client;
 use crate::server::Server;
 
 const PASSPHRASE: &str = "correct horse";
+
+/// A port that nothing else takes before `sshd` does: the system gives the ones above 32768 to
+/// any connection.
+fn free_port() -> u16 {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    loop {
+        let next = std::process::id() * 64 + COUNT.fetch_add(1, Ordering::Relaxed);
+        let port = 10_000 + (next % 20_000) as u16;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+}
 
 /// Another computer: its home, its `sshd`, and the key that opens it.
 struct Host {
@@ -31,11 +45,9 @@ impl Host {
     /// `variables`: more of the environment over there, such as `A=1`.
     fn with(rex: Option<&str>, variables: &str) -> Self {
         let server = Server::prepare(&[]);
-        let port = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = port.local_addr().unwrap().port();
         let mut host = Host {
             server,
-            port,
+            port: free_port(),
             sshd: None,
         };
         host.write_files(rex, variables);

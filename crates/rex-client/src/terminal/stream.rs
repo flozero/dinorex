@@ -193,6 +193,8 @@ impl Stream {
             }
             Some(Reply::Rejected(ALREADY_OPEN)) => {
                 self.is_taken = true;
+                // The way is good: it only has to wait for its turn.
+                self.avoids_peer = false;
                 Err(Error::Stream("the terminal is already open".into()))
             }
             Some(Reply::Rejected(reason)) => {
